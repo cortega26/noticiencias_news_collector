@@ -32,7 +32,7 @@ jobs:
       - name: Upload SARIF
         continue-on-error: true
         if: always()
-        uses: github/codeql-action/upload-sarif@e4c79b4e9ebfe577d446333c2e31ed81079e7b03 # v4
+        uses: github/codeql-action/upload-sarif@394261f58ca899c6084b9e4e4e20d50ca22a19f7 # v4
         with:
           sarif_file: audit.sarif
       - name: Post placeholder summary
