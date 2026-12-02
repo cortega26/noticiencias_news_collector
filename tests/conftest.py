@@ -38,9 +38,7 @@ def _primary_source_gate_passes_by_default():
     for the reason in the autouse notes below.
     """
     from news_collector.logic.workflows import target_repo_publication
-    from news_collector.logic.workflows.primary_source_gate import (
-        PrimarySourceVerdict,
-    )
+    from news_collector.logic.workflows.primary_source_gate import PrimarySourceVerdict
 
     original = target_repo_publication.primary_source_verdict
     target_repo_publication.primary_source_verdict = (
