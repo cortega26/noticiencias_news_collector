@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from datetime import datetime, timezone
+from typing import Dict, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 SourceOperationalState = Literal[
     "healthy_full_text",
@@ -74,3 +75,28 @@ class SourceHealthRecord(BaseModel):
     circuit_status: Optional[str] = None
     circuit_next_retry_at: Optional[str] = None
     circuit_consecutive_failures: Optional[int] = None
+
+
+class SourceHealthSnapshot(BaseModel):
+    """One completed collector run, ready for durable serving-side storage."""
+
+    generated_at: datetime
+    sources: Dict[str, SourceHealthRecord] = Field(min_length=1, max_length=256)
+
+    @field_validator("generated_at")
+    @classmethod
+    def generated_at_must_be_timezone_aware(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("generated_at must include a timezone")
+        return value.astimezone(timezone.utc)
+
+    @model_validator(mode="after")
+    def source_ids_match_mapping_keys(self) -> SourceHealthSnapshot:
+        mismatched = [
+            source_key
+            for source_key, record in self.sources.items()
+            if source_key != record.source_id
+        ]
+        if mismatched:
+            raise ValueError("source mapping keys must match each record source_id")
+        return self

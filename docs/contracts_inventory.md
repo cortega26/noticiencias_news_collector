@@ -138,10 +138,10 @@ For contract shapes and failure semantics, see
 ### 14. Source health
 
 - **Module**: `contracts/source_health.py`
-- **Contracts**: `SourceHealthRecord`, `SourceOperationalState`,
-  `SourceFailureTaxonomy`
+- **Contracts**: `SourceHealthRecord`, `SourceHealthSnapshot`,
+  `SourceOperationalState`, `SourceFailureTaxonomy`
 - **Status**: Enforced. Stable record shape for `data/exports/source_health.json`
-  (runtime artifact, not versioned).
+  and authenticated snapshot envelope (runtime artifact, not versioned).
 - **Tests**: `tests/unit/contracts/test_source_health_circuit.py`,
   `tests/test_source_health_schema.py`
 
@@ -150,8 +150,9 @@ For contract shapes and failure semantics, see
 - **Module**: `contracts/admin.py`
 - **Contracts**: 42 classes for `/v1/admin/*`; primary shapes include
   `AdminArticleListEnvelope`, `AdminArticleDetail`, `AdminSourceHealthEnvelope`,
-  `AdminDashboardHealthEnvelope`, `AdminCollectStarted`, `AdminPublishStarted`,
-  `AdminWebhookReceiptEnvelope`, `AdminImageQueueEnvelope`, `AdminSourceUpsert`
+  `AdminSourceHealthIngestResult`, `AdminDashboardHealthEnvelope`,
+  `AdminCollectStarted`, `AdminPublishStarted`, `AdminWebhookReceiptEnvelope`,
+  `AdminImageQueueEnvelope`, `AdminSourceUpsert`
 - **Status**: Enforced. Pydantic models are the source of `apps/admin/openapi.json`;
   the generated admin types are never edited by hand.
 - **Tests**: `tests/unit/contracts/test_admin_batch_contract.py`,

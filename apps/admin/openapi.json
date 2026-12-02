@@ -2738,18 +2738,67 @@
         "type": "object"
       },
       "AdminSourceHealthEnvelope": {
-        "description": "Source health records parsed from the collector export artifact.",
+        "description": "Source health records and freshness state parsed from the collector export.",
         "properties": {
+          "generated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
           "sources": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/SourceHealthRecord"
             },
             "title": "Sources",
             "type": "array"
+          },
+          "status": {
+            "default": "missing",
+            "enum": [
+              "available",
+              "missing",
+              "invalid",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
           }
         },
         "title": "AdminSourceHealthEnvelope",
+        "type": "object"
+      },
+      "AdminSourceHealthIngestResult": {
+        "description": "Acknowledgement returned after atomically storing a collector snapshot.",
+        "properties": {
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "source_count": {
+            "minimum": 1.0,
+            "title": "Source Count",
+            "type": "integer"
+          },
+          "status": {
+            "const": "stored",
+            "default": "stored",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "generated_at",
+          "source_count"
+        ],
+        "title": "AdminSourceHealthIngestResult",
         "type": "object"
       },
       "AdminSourceListEnvelope": {
@@ -3623,6 +3672,342 @@
           "notes"
         ],
         "title": "ReportDecisionRequest",
+        "type": "object"
+      },
+      "SourceHealthRecord": {
+        "description": "Stable record shape for `data/exports/source_health.json`.",
+        "properties": {
+          "articles_found": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Articles Found",
+            "type": "integer"
+          },
+          "articles_saved": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Articles Saved",
+            "type": "integer"
+          },
+          "avg_content_length": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Avg Content Length",
+            "type": "number"
+          },
+          "avg_enrichment_time": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Avg Enrichment Time",
+            "type": "number"
+          },
+          "circuit_consecutive_failures": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Circuit Consecutive Failures"
+          },
+          "circuit_next_retry_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Circuit Next Retry At"
+          },
+          "circuit_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Circuit Status"
+          },
+          "content_mode": {
+            "default": "unknown",
+            "title": "Content Mode",
+            "type": "string"
+          },
+          "content_ok": {
+            "default": false,
+            "title": "Content Ok",
+            "type": "boolean"
+          },
+          "enrichment_strategy": {
+            "default": "http",
+            "title": "Enrichment Strategy",
+            "type": "string"
+          },
+          "failure_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Failure Count",
+            "type": "integer"
+          },
+          "failure_taxonomy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "feed_fetch_failure",
+                  "article_fetch_blocked",
+                  "content_too_short",
+                  "js_render_required",
+                  "anti_bot_block",
+                  "extraction_parser_mismatch",
+                  "editorial_relevance_rejection",
+                  "publication_contract_failure",
+                  "unknown_failure"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Taxonomy"
+          },
+          "feed_ok": {
+            "default": false,
+            "title": "Feed Ok",
+            "type": "boolean"
+          },
+          "fetch_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetch Mode"
+          },
+          "headless_attempts": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Headless Attempts",
+            "type": "integer"
+          },
+          "headless_seconds_used": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Headless Seconds Used",
+            "type": "number"
+          },
+          "http_attempts": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Http Attempts",
+            "type": "integer"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "last_error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error Message"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run"
+          },
+          "latency": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Latency",
+            "type": "number"
+          },
+          "operational_state": {
+            "enum": [
+              "healthy_full_text",
+              "healthy_summary_only",
+              "partial_yield_flaky",
+              "failing_suppressed_candidate",
+              "unknown"
+            ],
+            "title": "Operational State",
+            "type": "string"
+          },
+          "pipeline_ok": {
+            "default": false,
+            "title": "Pipeline Ok",
+            "type": "boolean"
+          },
+          "plain_http_attempts": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Plain Http Attempts",
+            "type": "integer"
+          },
+          "plain_http_success": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Plain Http Success",
+            "type": "integer"
+          },
+          "plain_http_success_rate": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Plain Http Success Rate",
+            "type": "number"
+          },
+          "proxy_attempts": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Proxy Attempts",
+            "type": "integer"
+          },
+          "proxy_requests_used": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Proxy Requests Used",
+            "type": "integer"
+          },
+          "publishable_ratio": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Publishable Ratio",
+            "type": "number"
+          },
+          "save_ratio": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Save Ratio",
+            "type": "number"
+          },
+          "scholarly_attempts": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Scholarly Attempts",
+            "type": "integer"
+          },
+          "scrapling_http_attempts": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Scrapling Http Attempts",
+            "type": "integer"
+          },
+          "scrapling_http_success": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Scrapling Http Success",
+            "type": "integer"
+          },
+          "scrapling_http_success_rate": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Scrapling Http Success Rate",
+            "type": "number"
+          },
+          "scrapling_stealth_attempts": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Scrapling Stealth Attempts",
+            "type": "integer"
+          },
+          "scrapling_stealth_success": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Scrapling Stealth Success",
+            "type": "integer"
+          },
+          "scrapling_stealth_success_rate": {
+            "default": 0.0,
+            "minimum": 0.0,
+            "title": "Scrapling Stealth Success Rate",
+            "type": "number"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "total_enrichment_attempted": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Enrichment Attempted",
+            "type": "integer"
+          },
+          "total_publishable": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Total Publishable",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_id",
+          "operational_state"
+        ],
+        "title": "SourceHealthRecord",
+        "type": "object"
+      },
+      "SourceHealthSnapshot": {
+        "description": "One completed collector run, ready for durable serving-side storage.",
+        "properties": {
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "sources": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SourceHealthRecord"
+            },
+            "maxProperties": 256,
+            "minProperties": 1,
+            "title": "Sources",
+            "type": "object"
+          }
+        },
+        "required": [
+          "generated_at",
+          "sources"
+        ],
+        "title": "SourceHealthSnapshot",
         "type": "object"
       },
       "ValidationError": {
@@ -5541,6 +5926,63 @@
           }
         },
         "summary": "Admin Source Health"
+      },
+      "put": {
+        "operationId": "admin_ingest_source_health_v1_admin_sources_health_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceHealthSnapshot"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSourceHealthIngestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "description": "Source-health snapshot body exceeds the 1 MiB limit."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Ingest Source Health"
       }
     },
     "/v1/admin/sources/{source_id}": {

@@ -35,7 +35,7 @@ import logging
 import os
 import shutil
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -44,6 +44,7 @@ from typing import (
     Dict,
     Iterable,
     List,
+    Literal,
     Optional,
     Sequence,
     Tuple,
@@ -114,12 +115,17 @@ from news_collector.contracts.admin import (
     AdminRunProgress,
     AdminRunStatus,
     AdminSourceHealthEnvelope,
+    AdminSourceHealthIngestResult,
     AdminSourceListEnvelope,
     AdminSourceListItem,
     AdminSourceToggleRequest,
     AdminSourceUpsert,
     AdminWebhookReceipt,
     AdminWebhookReceiptEnvelope,
+)
+from news_collector.contracts.source_health import (
+    SourceHealthRecord,
+    SourceHealthSnapshot,
 )
 from news_collector.logic.workflows.collection_run_workflow import CollectionRunWorkflow
 from news_collector.logic.workflows.publication_run_workflow import (
@@ -137,6 +143,7 @@ from news_collector.serving.bounded_body import bounded_body_route
 from news_collector.serving.dashboard_health import build_dashboard_health
 from news_collector.storage.database import DatabaseManager, get_database_manager
 from news_collector.storage.models import Article, ScoreLog, WorkflowRun
+from news_collector.storage.source_health_snapshot import write_source_health_snapshot
 from news_collector.utils.logger import get_logger
 from news_collector.utils.pydantic_compat import get_pydantic_module
 
@@ -145,6 +152,8 @@ logger = get_logger().create_module_logger("serving.api")
 # Collector export artifact consumed by the admin source-health endpoint.
 # Overridable in tests via monkeypatch.
 ADMIN_SOURCE_HEALTH_PATH = "data/exports/source_health.json"
+SOURCE_HEALTH_STALE_AFTER = timedelta(hours=96)
+SOURCE_HEALTH_MAX_BODY_BYTES = 1024 * 1024
 
 # Plan 148: static admin reads (prompts.yaml, sources.yaml, the source-health
 # export) are cached by (path, mtime_ns, size) so page reloads stop re-reading
@@ -292,6 +301,67 @@ def _merge_circuit_into_health_record(
     elif isinstance(failures, int):
         merged["circuit_consecutive_failures"] = failures
     return merged
+
+
+def _parse_source_health_timestamp(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str):
+        try:
+            parsed = date_parser.isoparse(value)
+        except (OverflowError, TypeError, ValueError):
+            return None
+    else:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _parse_source_health_records(raw_sources: Any) -> List[SourceHealthRecord]:
+    if isinstance(raw_sources, dict):
+        if not raw_sources:
+            raise ValueError("source health export contains no sources")
+        records: List[SourceHealthRecord] = []
+        for source_key in sorted(raw_sources):
+            record = SourceHealthRecord.model_validate(raw_sources[source_key])
+            if source_key != record.source_id:
+                raise ValueError("source health mapping key does not match source_id")
+            records.append(record)
+        return records
+    if isinstance(raw_sources, list) and raw_sources:
+        records = [SourceHealthRecord.model_validate(record) for record in raw_sources]
+        records.sort(key=lambda record: record.source_id)
+        return records
+    raise ValueError("source health export has an invalid sources field")
+
+
+def _source_health_snapshot_freshness(
+    generated_at_value: Any,
+    records: List[SourceHealthRecord],
+    *,
+    now: datetime | None = None,
+) -> Tuple[Literal["available", "stale"], datetime | None]:
+    generated_at = _parse_source_health_timestamp(generated_at_value)
+    if generated_at is None:
+        timestamps = [
+            timestamp
+            for record in records
+            if (timestamp := _parse_source_health_timestamp(record.last_run))
+            is not None
+        ]
+        generated_at = max(timestamps, default=None)
+
+    current_time = now or datetime.now(timezone.utc)
+    if generated_at is not None and generated_at > current_time + timedelta(minutes=5):
+        raise ValueError("source health timestamp is in the future")
+    freshness: Literal["available", "stale"] = (
+        "stale"
+        if generated_at is None
+        or current_time - generated_at > SOURCE_HEALTH_STALE_AFTER
+        else "available"
+    )
+    return freshness, generated_at
 
 
 # Plan 151: the three published-content routes (GET /v1/admin/content,
@@ -1148,6 +1218,34 @@ def verify_admin_token(
         )
 
 
+def verify_source_health_ingest_token(
+    authorization: Optional[str] = Header(None, alias="Authorization"),
+) -> None:
+    """Authorize source-health replacement with its dedicated Bearer token."""
+    ingest_token = os.environ.get("SOURCE_HEALTH_INGEST_TOKEN", "")
+    if not ingest_token:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Source-health ingestion is not configured",
+        )
+    if not authorization:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing Authorization header",
+        )
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Authorization header format. Use: Bearer <token>",
+        )
+    if not hmac.compare_digest(token, ingest_token):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid source-health ingestion token",
+        )
+
+
 def _access_status(args: tuple[Any, ...]) -> int | None:
     """First integer-looking status code in uvicorn access-record args."""
     for candidate in args:
@@ -1799,6 +1897,43 @@ def create_app(  # noqa: C901
             )
             return AdminArticleDetail(**detail)
 
+    source_health_router = APIRouter(
+        route_class=bounded_body_route(
+            verify_source_health_ingest_token,
+            lambda: SOURCE_HEALTH_MAX_BODY_BYTES,
+            lambda _size, limit: HTTPException(
+                status_code=413,
+                detail=f"Source-health snapshot exceeds {limit} bytes",
+            ),
+        )
+    )
+
+    @source_health_router.put(
+        "/v1/admin/sources/health",
+        response_model=AdminSourceHealthIngestResult,
+        responses={
+            413: {"description": "Source-health snapshot body exceeds the 1 MiB limit."}
+        },
+    )
+    def admin_ingest_source_health(
+        snapshot: SourceHealthSnapshot,
+        _: None = Depends(verify_source_health_ingest_token),
+    ) -> AdminSourceHealthIngestResult:
+        try:
+            write_source_health_snapshot(Path(ADMIN_SOURCE_HEALTH_PATH), snapshot)
+        except OSError as exc:
+            logger.error("Failed to store source health snapshot: {}", exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Source-health snapshot storage is unavailable",
+            ) from exc
+        return AdminSourceHealthIngestResult(
+            generated_at=snapshot.generated_at,
+            source_count=len(snapshot.sources),
+        )
+
+    app.include_router(source_health_router)
+
     @app.get("/v1/admin/sources/health", response_model=AdminSourceHealthEnvelope)
     def admin_source_health(
         manager: DatabaseManager = Depends(get_db),
@@ -1806,27 +1941,44 @@ def create_app(  # noqa: C901
     ) -> AdminSourceHealthEnvelope:
         health_path = Path(ADMIN_SOURCE_HEALTH_PATH)
         if not health_path.exists():
-            return AdminSourceHealthEnvelope(sources=[])
+            return AdminSourceHealthEnvelope(status="missing")
         try:
             data = _cached_file_value(
                 health_path,
                 lambda: json.loads(health_path.read_text(encoding="utf-8")),
             )
-        except (OSError, ValueError) as exc:
+            if not isinstance(data, dict):
+                raise ValueError("source health export must be an object")
+            raw_sources = data.get("sources")
+            if raw_sources is None:
+                raw_sources = {
+                    key: value for key, value in data.items() if key != "generated_at"
+                }
+            records = _parse_source_health_records(raw_sources)
+            snapshot_status, generated_at = _source_health_snapshot_freshness(
+                data.get("generated_at"), records
+            )
+        except (OSError, ValueError, ValidationError) as exc:
             logger.warning("Failed to read source health export: {}", exc)
-            return AdminSourceHealthEnvelope(sources=[])
-        records = data.values() if isinstance(data, dict) else data
+            return AdminSourceHealthEnvelope(status="invalid")
         try:
             circuits = manager.get_all_circuit_states()
         except Exception as exc:  # export stays useful without live state
             logger.warning("Failed to read circuit states: {}", exc)
             circuits = {}
         merged = [
-            _merge_circuit_into_health_record(record, circuits)
+            SourceHealthRecord.model_validate(
+                _merge_circuit_into_health_record(
+                    record.model_dump(mode="json"), circuits
+                )
+            )
             for record in records
-            if isinstance(record, dict)
         ]
-        return AdminSourceHealthEnvelope(sources=merged)
+        return AdminSourceHealthEnvelope(
+            status=snapshot_status,
+            generated_at=generated_at,
+            sources=merged,
+        )
 
     @app.get("/v1/admin/analytics", response_model=AdminAnalyticsEnvelope)
     def admin_analytics(

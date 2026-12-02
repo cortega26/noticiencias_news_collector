@@ -157,6 +157,11 @@ The serving layer exposes public reads and authenticated admin workflow dispatch
   audit-status/reject mutations that dispatch to existing idempotent
   storage transitions — authenticated with a distinct `ADMIN_API_KEY`
   (constant-time Bearer, fail-closed outside `development`)
+- source-health delivery: the collector can replace the latest validated
+  snapshot with `PUT /v1/admin/sources/health` using the dedicated
+  `SOURCE_HEALTH_INGEST_TOKEN`; request bodies are capped at 1 MiB before JSON
+  parsing. The read endpoint reports available, missing, invalid, or stale data
+  and retains the snapshot's UTC generation time
 - admin GUI (`apps/admin/`, Phase 2): Astro 7 + Tailwind 4 client of the
   admin surface; cross-origin access allowed only for origins listed in
   `ADMIN_CORS_ORIGINS` (default localhost:4321/4322)

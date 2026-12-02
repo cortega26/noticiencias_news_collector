@@ -304,6 +304,14 @@ it, so it could silently describe a stale surface.
 - `.github/workflows/manual-lock-sync.yml` — manual lockfile refresh (regenerates
   and commits the same four)
 - `.github/workflows/daily_collector.yml` — scheduled collection
+  - Keeps article and source-health exports on the ephemeral runner. It never
+    commits them. When configured, it uploads only the source-health snapshot
+    to `PUT /v1/admin/sources/health` over HTTPS using repository variable
+    `SOURCE_HEALTH_UPLOAD_URL` and secret `SOURCE_HEALTH_INGEST_TOKEN`; the
+    serving host must have the same route-specific token configured. The API
+    rejects request bodies larger than 1 MiB before parsing. If either
+    repository value is absent, the collection job emits a warning and
+    continues without the upload.
 - `.github/workflows/mutation.yml` — mutation testing (weekly, Mon 06:00 UTC, plus a path-filtered `pull_request` run when a PR touches `editorial/categories.py`, `editorial/health_scope.py`, `logic/workflows/publication_identity.py` or `validation/rules.py`): `mutmut run` over the critical pure modules, then `scripts/mutation_score.py --check` fails below the per-module floors in `[tool.mutation.floors]` (local: `make mutation`; measured ~3.5 min for the 9 floored modules with `--max-children 2`)
 - `.github/workflows/test-health-weekly.yml` — test health (weekly, Mon 07:00 UTC; manual input `days`, default 14): the whole suite with the clock moved forward (`TIME_SHIFT_DAYS`, `tests/_plugins/time_shift_plugin.py`) so time-dependent tests and accepted-risk exceptions about to expire (pip-audit allowlist) fail here first; not a PR gate (local: `TIME_SHIFT_DAYS=14 make test-timeshift`)
 - `.github/workflows/live-source-drift.yml` — live feed cohort sweep
