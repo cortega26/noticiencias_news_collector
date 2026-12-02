@@ -14,6 +14,8 @@ The tests cover:
 - scoped Bearer authentication and fail-closed behavior
 - typed payload rejection before storage
 - atomic replacement and read round-trip
+- preservation of the previous file and temp cleanup on replace failure
+- temp creation failure without a partial artifact
 - wrapped and legacy flat-map snapshot formats
 - available, missing, invalid, and stale states
 - oversized upload rejection before JSON parsing

@@ -4,9 +4,11 @@
 
 - Focused source-health regression set:
   `.venv/bin/pytest tests/unit/serving/test_source_health_api.py tests/test_source_health_schema.py tests/unit/test_diagnostics.py tests/unit/storage/test_source_health_snapshot.py -q --no-cov`
-  — **19 passed**. GET status coverage includes legacy snapshots without a
+  — **21 passed**. GET status coverage includes legacy snapshots without a
   usable timestamp (`stale`) and timestamps more than five minutes in the
   future (`invalid`).
+- Atomic snapshot storage has **100% line and branch coverage** after adding
+  replace-failure cleanup and temporary-file creation failure cases.
 - `make test-contracts` — **311 passed**, 90.84% contract coverage.
 - `make test-boundaries` — **3 passed**.
 - `make lint` — all checks passed.
@@ -16,6 +18,11 @@
 - `make admin-test` — **102 passed** across 5 files.
 - `make admin-build` — Astro check reported 0 errors, warnings, or hints; all
   10 static admin pages built.
+- Current npm security gates initially found patched transitive releases for
+  both Admin and editorial eval. Lockfile-only updates clear the Admin audit;
+  scoped editorial-eval overrides clear its audit while preserving Promptfoo
+  `0.126.0`. `make editorial-eval-replay` passed with its expected negative
+  control exit of 100.
 - Workflow YAML parsed and its upload shell block passed `bash -n`.
 - `git diff --check` — clean.
 
