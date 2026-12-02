@@ -15,6 +15,8 @@
 - `make typecheck` — no issues in the configured fast typecheck set.
 - `make docs-check` — 15 docs checked; no drift.
 - `make admin-contracts-generate` completed; `make admin-contracts-check` passed.
+- `npm run lint --prefix apps/admin` — passed after a line-level comment
+  explains the secret-scanner false positive on the OpenAPI schema name.
 - `make admin-test` — **102 passed** across 5 files.
 - `make admin-build` — Astro check reported 0 errors, warnings, or hints; all
   10 static admin pages built.

@@ -63,6 +63,7 @@ export interface AdminArticleListEnvelope {
 }
 
 export interface AdminSourceHealthEnvelope {
+  // eslint-disable-next-line no-secrets/no-secrets -- OpenAPI schema name, not a credential.
   status: components['schemas']['AdminSourceHealthEnvelope']['status'];
   generated_at: string | null;
   sources: components['schemas']['SourceHealthRecord'][];
