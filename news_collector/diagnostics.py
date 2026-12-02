@@ -4,7 +4,7 @@ Diagnostics module for tracking source health and collection statistics.
 
 import json
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Literal, Optional
 
@@ -121,7 +121,7 @@ class SourceHealthTracker:
     def export_json(self, path: str):
         self.finalize_status()
         output: Dict[str, Dict[str, Any]] = {}
-        now = datetime.now().isoformat()
+        now = datetime.now(timezone.utc).isoformat()
         metrics_by_source = enrichment_metrics.get_all_metrics()
 
         source_ids = sorted(set(ALL_SOURCES) | set(self.sources))
@@ -159,7 +159,7 @@ class SourceHealthTracker:
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
 
-        payload: Dict[str, Any] = {"sources": output}
+        payload: Dict[str, Any] = {"generated_at": now, "sources": output}
 
         with open(p, "w", encoding="utf-8") as f:
             json.dump(payload, f, indent=2)

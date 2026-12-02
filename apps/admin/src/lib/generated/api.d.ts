@@ -618,7 +618,8 @@ export interface paths {
         };
         /** Admin Source Health */
         get: operations["admin_source_health_v1_admin_sources_health_get"];
-        put?: never;
+        /** Admin Ingest Source Health */
+        put: operations["admin_ingest_source_health_v1_admin_sources_health_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1746,13 +1747,38 @@ export interface components {
         };
         /**
          * AdminSourceHealthEnvelope
-         * @description Source health records parsed from the collector export artifact.
+         * @description Source health records and freshness state parsed from the collector export.
          */
         AdminSourceHealthEnvelope: {
+            /** Generated At */
+            generated_at?: string | null;
             /** Sources */
-            sources?: {
-                [key: string]: unknown;
-            }[];
+            sources?: components["schemas"]["SourceHealthRecord"][];
+            /**
+             * Status
+             * @default missing
+             * @enum {string}
+             */
+            status: "available" | "missing" | "invalid" | "stale";
+        };
+        /**
+         * AdminSourceHealthIngestResult
+         * @description Acknowledgement returned after atomically storing a collector snapshot.
+         */
+        AdminSourceHealthIngestResult: {
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Source Count */
+            source_count: number;
+            /**
+             * Status
+             * @default stored
+             * @constant
+             */
+            status: "stored";
         };
         /** AdminSourceListEnvelope */
         AdminSourceListEnvelope: {
@@ -2062,6 +2088,202 @@ export interface components {
             kind: "triage" | "decision";
             /** Notes */
             notes: string;
+        };
+        /**
+         * SourceHealthRecord
+         * @description Stable record shape for `data/exports/source_health.json`.
+         */
+        SourceHealthRecord: {
+            /**
+             * Articles Found
+             * @default 0
+             */
+            articles_found: number;
+            /**
+             * Articles Saved
+             * @default 0
+             */
+            articles_saved: number;
+            /**
+             * Avg Content Length
+             * @default 0
+             */
+            avg_content_length: number;
+            /**
+             * Avg Enrichment Time
+             * @default 0
+             */
+            avg_enrichment_time: number;
+            /** Circuit Consecutive Failures */
+            circuit_consecutive_failures?: number | null;
+            /** Circuit Next Retry At */
+            circuit_next_retry_at?: string | null;
+            /** Circuit Status */
+            circuit_status?: string | null;
+            /**
+             * Content Mode
+             * @default unknown
+             */
+            content_mode: string;
+            /**
+             * Content Ok
+             * @default false
+             */
+            content_ok: boolean;
+            /**
+             * Enrichment Strategy
+             * @default http
+             */
+            enrichment_strategy: string;
+            /**
+             * Failure Count
+             * @default 0
+             */
+            failure_count: number;
+            /** Failure Taxonomy */
+            failure_taxonomy?: ("feed_fetch_failure" | "article_fetch_blocked" | "content_too_short" | "js_render_required" | "anti_bot_block" | "extraction_parser_mismatch" | "editorial_relevance_rejection" | "publication_contract_failure" | "unknown_failure") | null;
+            /**
+             * Feed Ok
+             * @default false
+             */
+            feed_ok: boolean;
+            /** Fetch Mode */
+            fetch_mode?: string | null;
+            /**
+             * Headless Attempts
+             * @default 0
+             */
+            headless_attempts: number;
+            /**
+             * Headless Seconds Used
+             * @default 0
+             */
+            headless_seconds_used: number;
+            /**
+             * Http Attempts
+             * @default 0
+             */
+            http_attempts: number;
+            /** Language */
+            language?: string | null;
+            /** Last Error Message */
+            last_error_message?: string | null;
+            /** Last Run */
+            last_run?: string | null;
+            /**
+             * Latency
+             * @default 0
+             */
+            latency: number;
+            /**
+             * Operational State
+             * @enum {string}
+             */
+            operational_state: "healthy_full_text" | "healthy_summary_only" | "partial_yield_flaky" | "failing_suppressed_candidate" | "unknown";
+            /**
+             * Pipeline Ok
+             * @default false
+             */
+            pipeline_ok: boolean;
+            /**
+             * Plain Http Attempts
+             * @default 0
+             */
+            plain_http_attempts: number;
+            /**
+             * Plain Http Success
+             * @default 0
+             */
+            plain_http_success: number;
+            /**
+             * Plain Http Success Rate
+             * @default 0
+             */
+            plain_http_success_rate: number;
+            /**
+             * Proxy Attempts
+             * @default 0
+             */
+            proxy_attempts: number;
+            /**
+             * Proxy Requests Used
+             * @default 0
+             */
+            proxy_requests_used: number;
+            /**
+             * Publishable Ratio
+             * @default 0
+             */
+            publishable_ratio: number;
+            /**
+             * Save Ratio
+             * @default 0
+             */
+            save_ratio: number;
+            /**
+             * Scholarly Attempts
+             * @default 0
+             */
+            scholarly_attempts: number;
+            /**
+             * Scrapling Http Attempts
+             * @default 0
+             */
+            scrapling_http_attempts: number;
+            /**
+             * Scrapling Http Success
+             * @default 0
+             */
+            scrapling_http_success: number;
+            /**
+             * Scrapling Http Success Rate
+             * @default 0
+             */
+            scrapling_http_success_rate: number;
+            /**
+             * Scrapling Stealth Attempts
+             * @default 0
+             */
+            scrapling_stealth_attempts: number;
+            /**
+             * Scrapling Stealth Success
+             * @default 0
+             */
+            scrapling_stealth_success: number;
+            /**
+             * Scrapling Stealth Success Rate
+             * @default 0
+             */
+            scrapling_stealth_success_rate: number;
+            /** Source Id */
+            source_id: string;
+            /** Source Name */
+            source_name?: string | null;
+            /**
+             * Total Enrichment Attempted
+             * @default 0
+             */
+            total_enrichment_attempted: number;
+            /**
+             * Total Publishable
+             * @default 0
+             */
+            total_publishable: number;
+        };
+        /**
+         * SourceHealthSnapshot
+         * @description One completed collector run, ready for durable serving-side storage.
+         */
+        SourceHealthSnapshot: {
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Sources */
+            sources: {
+                [key: string]: components["schemas"]["SourceHealthRecord"];
+            };
         };
         /** ValidationError */
         ValidationError: {
@@ -3187,6 +3409,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AdminSourceHealthEnvelope"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_ingest_source_health_v1_admin_sources_health_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceHealthSnapshot"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSourceHealthIngestResult"];
+                };
+            };
+            /** @description Source-health snapshot body exceeds the 1 MiB limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -48,3 +48,31 @@ jobs:
       - name: Verify export was produced (not committed)
         run: |
           test -f data/exports/latest_articles.json && echo "export OK (local only, not committed)."
+          test -s data/exports/source_health.json && echo \
+            "source-health snapshot OK (local only, not committed)."
+
+      - name: Upload source-health snapshot when configured
+        env:
+          SOURCE_HEALTH_UPLOAD_URL: ${{ vars.SOURCE_HEALTH_UPLOAD_URL }}
+          SOURCE_HEALTH_INGEST_TOKEN: ${{ secrets.SOURCE_HEALTH_INGEST_TOKEN }}
+        run: |
+          if [[ -z "$SOURCE_HEALTH_UPLOAD_URL" ]] || \
+            [[ -z "$SOURCE_HEALTH_INGEST_TOKEN" ]]; then
+            upload_warning="Source-health upload is not configured. Set the "
+            upload_warning+="SOURCE_HEALTH_UPLOAD_URL variable, "
+            upload_warning+="SOURCE_HEALTH_INGEST_TOKEN secret, and the "
+            upload_warning+="matching token on the serving service."
+            echo "::warning::$upload_warning"
+            exit 0
+          fi
+          if [[ "$SOURCE_HEALTH_UPLOAD_URL" != https://* ]]; then
+            echo "::error::SOURCE_HEALTH_UPLOAD_URL must use HTTPS."
+            exit 1
+          fi
+          printf 'Authorization: Bearer %s\nContent-Type: application/json\n' \
+            "$SOURCE_HEALTH_INGEST_TOKEN" |
+            curl --fail-with-body --silent --show-error \
+              --retry 2 --retry-all-errors --max-time 30 \
+              --header @- \
+              --data-binary @data/exports/source_health.json \
+              "$SOURCE_HEALTH_UPLOAD_URL"

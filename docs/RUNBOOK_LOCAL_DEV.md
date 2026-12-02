@@ -67,6 +67,10 @@ and the serving auth code. The client uses localStorage with a build-time
 `PUBLIC_ADMIN_API_KEY` fallback. A `PUBLIC_*` value is client-visible, so
 it is not a server-side secret; see [Astro environment variables](https://docs.astro.build/en/guides/environment-variables/). Production serving requires `ADMIN_API_KEY`;
 configure CORS through `ADMIN_CORS_ORIGINS` when using cross-origin requests.
+The collector's source-health upload uses the separate server-only
+`SOURCE_HEALTH_INGEST_TOKEN`; configure the same generated value in GitHub
+Actions and the serving environment. That credential authorizes only snapshot
+replacement and is not a browser or admin token.
 
 In a separate terminal, start from the backend root and enter its sibling:
 

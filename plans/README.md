@@ -698,5 +698,6 @@ Priorizar 215 para recuperar los gates. El resto puede prepararse en paralelo en
 | 220 | [Recuperación de intentos históricos de publicación](220/spec.md) | C05 | P1 | M | DONE (local) — KEEP: contrato de recuperación y evidencia |
 | 221 | [Continuación de la importación de reportes](221/spec.md) | C08 | P1 | M | DONE (local) — KEEP: contrato operativo de continuación y evidencia |
 | 222 | [Contrato de URLs de reportes](222/spec.md) | C09 | P2 | S–M | PARTIAL — verificado localmente; integración pendiente |
+| 224 | [Entrega del snapshot de salud de fuentes a serving](224/spec.md) | — | P1 | M | PARTIAL (local) — implementation and scoped validation complete; production credential/URL provisioning and live handoff pending |
 
 Coordinar 220 con 217 si coinciden cambios en las transiciones de publicación. En 222, coordinar el Worker con 021 e integrar primero el fixture del frontend. La [segunda selección del frontend](../../noticiencias/plans/README.md#segunda-selección-del-23-de-noviembre-de-2026) incluye además los planes 026 y 027.

@@ -93,6 +93,7 @@ def test_export_json(tmp_path: Path):
         tracker.export_json(str(export_path))
 
     payload = json.loads(export_path.read_text(encoding="utf-8"))
+    assert payload["generated_at"].endswith("+00:00")
 
     sources = payload.get(
         "sources", payload
