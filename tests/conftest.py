@@ -29,6 +29,30 @@ _FIXED_PAYLOAD_INSTANT = datetime(2026, 1, 15, 12, 0, tzinfo=timezone.utc)
 
 
 @pytest.fixture(autouse=True)
+def _primary_source_gate_passes_by_default():
+    """Let publication tests reach the publish path by default.
+
+    The primary-source gate has its own suite (test_primary_source_gate.py).
+    Many publication fixtures cite no sources, so the gate is replaced here by
+    a passing verdict. The original is restored by hand, not via monkeypatch,
+    for the reason in the autouse notes below.
+    """
+    from news_collector.logic.workflows import target_repo_publication
+    from news_collector.logic.workflows.primary_source_gate import (
+        PrimarySourceVerdict,
+    )
+
+    original = target_repo_publication.primary_source_verdict
+    target_repo_publication.primary_source_verdict = (
+        lambda _content: PrimarySourceVerdict(True, "test seam")
+    )
+    try:
+        yield
+    finally:
+        target_repo_publication.primary_source_verdict = original
+
+
+@pytest.fixture(autouse=True)
 def _allow_example_com_source_images():
     """Publication tests mock the downloader and use https://example.com images.
 
