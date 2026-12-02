@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from datetime import datetime, timezone
+from typing import Dict, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 SourceOperationalState = Literal[
     "healthy_full_text",
     "healthy_summary_only",
     "partial_yield_flaky",
     "failing_suppressed_candidate",
+    "unknown",
 ]
 
 SourceFailureTaxonomy = Literal[
@@ -65,6 +67,7 @@ class SourceHealthRecord(BaseModel):
     latency: float = Field(default=0.0, ge=0.0)
     last_error_message: Optional[str] = None
     failure_taxonomy: Optional[SourceFailureTaxonomy] = None
+    failure_count: int = Field(default=0, ge=0)
     operational_state: SourceOperationalState
     # Live circuit-breaker state merged at read time (plan 110). Absent
     # (None) for export files written before the merge or sources with no
@@ -72,3 +75,28 @@ class SourceHealthRecord(BaseModel):
     circuit_status: Optional[str] = None
     circuit_next_retry_at: Optional[str] = None
     circuit_consecutive_failures: Optional[int] = None
+
+
+class SourceHealthSnapshot(BaseModel):
+    """One completed collector run, ready for durable serving-side storage."""
+
+    generated_at: datetime
+    sources: Dict[str, SourceHealthRecord] = Field(min_length=1, max_length=256)
+
+    @field_validator("generated_at")
+    @classmethod
+    def generated_at_must_be_timezone_aware(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("generated_at must include a timezone")
+        return value.astimezone(timezone.utc)
+
+    @model_validator(mode="after")
+    def source_ids_match_mapping_keys(self) -> SourceHealthSnapshot:
+        mismatched = [
+            source_key
+            for source_key, record in self.sources.items()
+            if source_key != record.source_id
+        ]
+        if mismatched:
+            raise ValueError("source mapping keys must match each record source_id")
+        return self

@@ -1,8 +1,48 @@
-from news_collector.contracts.source_health import SourceHealthRecord
+from datetime import datetime, timezone
+
+import pytest
+from pydantic import ValidationError
+
+from news_collector.contracts.source_health import (
+    SourceHealthRecord,
+    SourceHealthSnapshot,
+)
 from news_collector.system.source_health import (
     build_source_health_record,
     serialize_source_health_report,
 )
+
+
+def test_source_health_snapshot_requires_aware_time_and_matching_source_keys():
+    generated_at = datetime.now(timezone.utc)
+    valid = {
+        "generated_at": generated_at.isoformat(),
+        "sources": {
+            "nature": {
+                "source_id": "nature",
+                "operational_state": "healthy_full_text",
+            }
+        },
+    }
+    snapshot = SourceHealthSnapshot.model_validate(valid)
+    assert snapshot.generated_at.tzinfo == timezone.utc
+
+    naive = dict(valid)
+    naive["generated_at"] = generated_at.replace(tzinfo=None).isoformat()
+    with pytest.raises(ValidationError):
+        SourceHealthSnapshot.model_validate(naive)
+
+    mismatched = {
+        **valid,
+        "sources": {
+            "nature": {
+                "source_id": "esa",
+                "operational_state": "healthy_full_text",
+            }
+        },
+    }
+    with pytest.raises(ValidationError):
+        SourceHealthSnapshot.model_validate(mismatched)
 
 
 def test_source_health_report_serialization_includes_all_configured_sources():

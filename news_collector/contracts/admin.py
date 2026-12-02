@@ -13,6 +13,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
+from .source_health import SourceHealthRecord
+
 
 class AdminArticleListItem(BaseModel):
     """One row of the admin triage queue (explicit projection)."""
@@ -95,9 +97,19 @@ class AdminArticleDetail(BaseModel):
 
 
 class AdminSourceHealthEnvelope(BaseModel):
-    """Source health records parsed from the collector export artifact."""
+    """Source health records and freshness state parsed from the collector export."""
 
-    sources: List[Dict[str, Any]] = Field(default_factory=list)
+    status: Literal["available", "missing", "invalid", "stale"] = "missing"
+    generated_at: Optional[datetime] = None
+    sources: List[SourceHealthRecord] = Field(default_factory=list)
+
+
+class AdminSourceHealthIngestResult(BaseModel):
+    """Acknowledgement returned after atomically storing a collector snapshot."""
+
+    status: Literal["stored"] = "stored"
+    generated_at: datetime
+    source_count: int = Field(ge=1)
 
 
 DashboardHealthStatus = Literal["pass", "warning", "fail", "unknown"]
