@@ -7,10 +7,7 @@ from news_collector.components.editorial.evidence_repair import (
     run_evidence_repair,
 )
 from news_collector.components.editorial.fact_check_correction import DerivedArticle
-from news_collector.editorial.evidence_gate import (
-    evaluate_evidence_gate,
-    gate_markdown,
-)
+from news_collector.editorial.evidence_gate import evaluate_evidence_gate, gate_markdown
 from news_collector.editorial.grounding import check_grounding
 
 SOURCE = (
@@ -86,7 +83,9 @@ def test_failed_repair_returns_the_original_for_the_engine_gate():
 
 
 def test_partial_improvement_is_kept_but_reported_as_still_blocked():
-    partial = "Hasta 200,000 personas podrán participar. La ESA y la JAXA ya lo probaron."
+    partial = (
+        "Hasta 200,000 personas podrán participar. La ESA y la JAXA ya lo probaron."
+    )
     outcome = run_evidence_repair(article(BLOCKED), SOURCE, Hooks(partial).build())
     assert outcome.repaired and outcome.article.content == partial
     assert outcome.record["decision"] == "improved_still_blocked"

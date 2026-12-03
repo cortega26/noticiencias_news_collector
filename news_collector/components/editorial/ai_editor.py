@@ -44,16 +44,16 @@ from news_collector.components.editorial.editorial_publication_artifact import (
     prepare_editorial_draft,
 )
 from news_collector.components.editorial.editorial_stages import EditorialStage
+from news_collector.components.editorial.evidence_repair import (
+    EvidenceRepairHooks,
+    run_evidence_repair,
+)
 from news_collector.components.editorial.fact_check_correction import (
     DerivedArticle,
     DisputedClaim,
     FactCheckCorrectionHooks,
     SeverityJudgement,
     run_fact_check_correction,
-)
-from news_collector.components.editorial.evidence_repair import (
-    EvidenceRepairHooks,
-    run_evidence_repair,
 )
 from news_collector.contracts.editorial_draft import EditorialDraft
 from news_collector.editorial.category_resolver import EditorialCategoryResolver
