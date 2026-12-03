@@ -6,4 +6,4 @@
 - [x] Integración en `prepare_article` (etapa 6b), caché y notas de revisión.
 - [x] Tests unitarios.
 - [x] Prueba en vivo sobre el corpus y registro de resultados (4/5 desbloqueados).
-- [ ] Lint, suite unitaria, PR, CI, merge y despliegue.
+- [x] Lint, suite unitaria, PR #453, CI (Codacy menor), merge y despliegue 2026-12-03.
