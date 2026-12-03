@@ -19,5 +19,5 @@
       regression test that checks the workflow method.
 - [x] Deploy the reviewed source-health backport and configure the dedicated
       service/Actions token and production URL after explicit authorization.
-- [ ] Rerun collection and verify an authenticated GET returns the uploaded
+- [x] Rerun collection and verify an authenticated GET returns the uploaded
       snapshot with status=available.

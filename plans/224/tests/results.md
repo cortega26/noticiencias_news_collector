@@ -64,5 +64,11 @@ local sync-handler threadpool remains unverified.
 - The upload now passes `--request PUT`. A focused regression test failed
   before this fix and passes afterward; the upload shell passes `bash -n`, and
   targeted Ruff/Black checks pass.
-- One successful production upload and the resulting authenticated GET remain
-  pending a rerun of the collector workflow.
+- After the PUT fix merged as `c4b01886fd40c2f0492fcf87d3b2813c5920da72`,
+  workflow-dispatch run `47003257090` completed successfully. Collection,
+  ephemeral export verification, and the authenticated source-health upload
+  all passed.
+- The production admin GET returned HTTP 200 with `status=available` and
+  `generated_at=2026-12-03T00:28:55.209158Z`, confirming the uploaded snapshot
+  is readable by the serving API. The workflow did not commit the ephemeral
+  article export.
