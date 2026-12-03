@@ -282,3 +282,63 @@ def assign_source_roles(
     if not notes and report_missing:
         notes.append("Sin fuente primaria identificable en la página original.")
     return out, notes
+
+
+# --- Plan 230: primary-source text as editorial evidence ---------------------
+MAX_EVIDENCE_CHARS_PER_SOURCE = 8000
+MAX_EVIDENCE_CHARS_TOTAL = 14000
+MIN_EVIDENCE_CHARS = 400
+_JATS_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def clean_jats(abstract: str) -> str:
+    """Crossref abstracts come as JATS XML: keep the text, drop the tags."""
+    text = _JATS_TAG_RE.sub(" ", abstract or "")
+    text = re.sub(r"^\s*(abstract|resumen)\s*", "", " ".join(text.split()), flags=re.I)
+    return text.strip()
+
+
+def page_text(html: str, *, limit: int = MAX_EVIDENCE_CHARS_PER_SOURCE) -> str:
+    """Main text of an institutional page (article/main), whitespace-collapsed."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html or "", "html.parser")
+    for tag in soup(
+        ["script", "style", "nav", "footer", "header", "aside", "noscript", "form"]
+    ):
+        tag.decompose()
+    scope = soup.find("article") or soup.find("main") or soup.body or soup
+    paragraphs = [
+        " ".join(p.get_text(" ", strip=True).split()) for p in scope.find_all("p")
+    ]
+    text = "\n".join(p for p in paragraphs if len(p) > 40)
+    if not text:
+        text = " ".join(scope.get_text(" ", strip=True).split())
+    if len(text) > limit:
+        cut = text[:limit]
+        text = cut[: cut.rfind(".") + 1] or cut
+    return text
+
+
+def with_primary_evidence(content: str, evidence: Any) -> str:
+    """Source text plus the primary sources' own text, labelled and bounded.
+
+    The same composition feeds the editor and every evidence check (grounding,
+    evidence gate, source grounding), so a fact taken from the MIT release or
+    the paper's abstract is supported, and checkable through its cited URL.
+    """
+    blocks: list[str] = []
+    budget = MAX_EVIDENCE_CHARS_TOTAL
+    for item in evidence or []:
+        if not isinstance(item, Mapping):
+            continue
+        text = str(item.get("text") or "").strip()
+        if len(text) < MIN_EVIDENCE_CHARS or budget <= 0:
+            continue
+        text = text[:budget]
+        budget -= len(text)
+        label = str(item.get("title") or item.get("url") or "").strip()
+        blocks.append(f"Fuente primaria: {label} ({item.get('url')})\n{text}")
+    if not blocks:
+        return content
+    return (content or "").rstrip() + "\n\n---\n" + "\n\n---\n".join(blocks)

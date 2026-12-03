@@ -5,7 +5,7 @@ import time
 from datetime import date as dt_date
 from datetime import datetime as dt_datetime
 from pathlib import Path
-from typing import Any, Mapping, TypeGuard, cast
+from typing import Any, Callable, Mapping, TypeGuard, cast
 
 from news_collector.infrastructure.llm.factory import get_provider
 from news_collector.infrastructure.llm.model_registry import resolve_ollama_model_map
@@ -65,6 +65,15 @@ from news_collector.editorial.evidence_gate import (
 from news_collector.editorial.evidence_gate import UnsupportedSpecific
 from news_collector.editorial.grounding import build_source_text
 from news_collector.editorial.health_claims import find_guarantee_language
+from news_collector.editorial.primary_sources import with_primary_evidence
+from news_collector.editorial.quote_fidelity import SYSTEM_PROMPT as QUOTE_SYSTEM_PROMPT
+from news_collector.editorial.quote_fidelity import QuoteVerdict
+from news_collector.editorial.quote_fidelity import build_prompt as build_quote_prompt
+from news_collector.editorial.quote_fidelity import extract_quotes
+from news_collector.editorial.quote_fidelity import (
+    parse_verdicts as parse_quote_verdicts,
+)
+from news_collector.editorial.quote_fidelity import unsupported as unsupported_quotes
 from news_collector.editorial.readability import check_english_spillover, check_headline
 from news_collector.editorial.voice_tics import check_voice_tics
 
@@ -2467,6 +2476,59 @@ class EditorAgent:
             )
         return repaired
 
+    def _unsupported_quotes(self, body: str, evidence: str) -> list[QuoteVerdict]:
+        quotes = extract_quotes(body)
+        if not quotes:
+            return []
+        try:
+            response = self._send_fact_check_prompt(
+                build_quote_prompt(quotes, evidence),
+                _system_with_untrusted_data_policy(QUOTE_SYSTEM_PROMPT),
+            )
+            return unsupported_quotes(parse_quote_verdicts(response, quotes))
+        except Exception as exc:  # noqa: BLE001 - unverified quotes never publish
+            raise GeneratedArticleValidationError(
+                f"No se pudieron verificar las citas textuales: {exc}",
+                error_code="editorial_quotes_unverified",
+            ) from exc
+
+    def _enforce_quote_fidelity(
+        self,
+        derived: DerivedArticle,
+        evidence: str,
+        context: dict | None,
+        rederive: Callable[[str], DerivedArticle],
+    ) -> DerivedArticle:
+        """Plan 230: every direct quote must be in the evidence it came from."""
+        self.last_quote_check = {"checked": 0, "repaired": False}
+        bad = self._unsupported_quotes(derived.content, evidence)
+        self.last_quote_check["checked"] = len(extract_quotes(derived.content))
+        if not bad:
+            return derived
+        logger.warning(
+            "Unsupported direct quotes, repairing: {}", [v.quote[:80] for v in bad]
+        )
+        repaired = self._repair_unsupported_specifics(
+            derived.content,
+            tuple(UnsupportedSpecific("cita", v.quote, "body") for v in bad),
+            evidence,
+            context,
+        )
+        candidate = rederive(repaired)
+        still = self._unsupported_quotes(candidate.content, evidence)
+        self.last_quote_check.update(
+            repaired=True,
+            removed=[v.quote for v in bad],
+            remaining=[v.quote for v in still],
+        )
+        if still:
+            raise GeneratedArticleValidationError(
+                "Citas textuales sin respaldo en la fuente tras reparación: "
+                + " | ".join(f"«{v.quote[:120]}»" for v in still),
+                error_code="E_EDITORIAL_EVIDENCE",
+            )
+        return candidate
+
     def _claim_still_asserted(self, content: str, claim: DisputedClaim) -> bool | None:
         """Plan 205 residual check: does the corrected body still assert it?
 
@@ -2813,6 +2875,7 @@ class EditorAgent:
         self.last_critic_verdict = None
         self.last_review_notes = ""
         self.last_evidence_repair: dict | None = None
+        self.last_quote_check: dict[str, Any] = {}
         self.last_technical_verdict = {
             "approved": False,
             "verification_status": "unverified",
@@ -2859,13 +2922,18 @@ class EditorAgent:
         title = clean_html(title) if title else ""
         content = clean_html(content) if content else ""
 
-        input_text = f"Title: {title}\nContent: {content}"
-
-        # Validation: content length
+        # Validation: content length (of the ingested source itself)
         if len(content.strip()) < self.min_content_length:
             raise ValueError(
                 f"Content too short ({len(content)} chars). Likely paywalled or empty."
             )
+        # Plan 230: add the primary sources' own text (institutional release,
+        # paper abstract) so the article can explain method, results and limits
+        # from checkable evidence instead of a short news brief.
+        if isinstance(raw_text, dict):
+            content = with_primary_evidence(content, raw_text.get("primary_evidence"))
+
+        input_text = f"Title: {title}\nContent: {content}"
 
         # Situational context for the editor and the editorial critic.
         # Gives the LLM the original title, summary, source, and category so
@@ -3370,6 +3438,16 @@ class EditorAgent:
                 article_id,
                 evidence_repair.record.get("attempts"),
             )
+        # --- STAGE 6c: Direct-quote fidelity (plan 230) ---
+        # The lexical gate cannot see an invented sentence put in a person's
+        # mouth; the independent verifier compares every direct quote with the
+        # evidence. One bounded repair, then the draft is held.
+        derived = self._enforce_quote_fidelity(
+            derived, content, editor_context, _derive_publishable
+        )
+        if self.last_quote_check.get("repaired"):
+            self._write_editorial_cache_if_valid(cache_s2, derived.content)
+            cache_s2_5.unlink(missing_ok=True)
         final_content = derived.content
         headlines = derived.headlines
         enrichment_fields = derived.enrichment_fields
@@ -3529,6 +3607,12 @@ class EditorAgent:
                     )
                     if (self.last_evidence_repair or {}).get("decision", "clean")
                     != "clean"
+                    else ""
+                )
+                + (
+                    "\n\nVerificación de citas textuales (plan 230):\n\n"
+                    + json.dumps(self.last_quote_check, ensure_ascii=False, indent=2)
+                    if self.last_quote_check.get("checked")
                     else ""
                 )
                 + "\n\nAporte observado y asuntos pendientes:\n\n"

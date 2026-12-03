@@ -628,7 +628,11 @@ def build_source_text(article: Mapping[str, Any]) -> str:
     parts = [p for p in (title, content) if p]
     if summary and summary not in content:
         parts.append(summary)
-    return "\n".join(parts)
+    # Plan 230: the primary sources' own text is evidence too (same composition
+    # the editor wrote from).
+    from news_collector.editorial.primary_sources import with_primary_evidence
+
+    return with_primary_evidence("\n".join(parts), article.get("primary_evidence"))
 
 
 def check_grounding(

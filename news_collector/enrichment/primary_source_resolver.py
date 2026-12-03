@@ -18,8 +18,10 @@ import requests
 
 from news_collector.editorial.primary_sources import (
     PrimaryLink,
+    clean_jats,
     extract_primary_links,
     link_kind,
+    page_text,
 )
 from news_collector.utils.logger import get_logger
 from news_collector.utils.security import validate_url_safety
@@ -54,11 +56,12 @@ def _crossref(doi: str, get: Callable[..., Any]) -> dict[str, Any]:
     date = ""
     if parts and len(parts[0]) == 3:
         date = "{:04d}-{:02d}-{:02d}".format(*parts[0])
-    return {"title": title, "publisher": container, "date": date}
+    abstract = clean_jats(str(message.get("abstract") or ""))
+    return {"title": title, "publisher": container, "date": date, "abstract": abstract}
 
 
-def _page_title(url: str, get: Callable[..., Any]) -> str:
-    """The linked page's own title (og:title, then <title>); empty on failure."""
+def _page_details(url: str, get: Callable[..., Any]) -> tuple[str, str]:
+    """``(title, main text)`` of a linked page; empty strings on failure."""
     from bs4 import BeautifulSoup
 
     try:
@@ -69,17 +72,23 @@ def _page_title(url: str, get: Callable[..., Any]) -> str:
             headers={"User-Agent": USER_AGENT, "Accept": "text/html"},
         )
         if response.status_code != 200:
-            return ""
-        soup = BeautifulSoup(response.content[:MAX_PAGE_BYTES], "html.parser")
+            return "", ""
+        html = response.content[:MAX_PAGE_BYTES]
+        soup = BeautifulSoup(html, "html.parser")
     except (requests.RequestException, ValueError) as err:
-        logger.warning("Could not read the title of {}: {}", url, err)
-        return ""
+        logger.warning("Could not read {}: {}", url, err)
+        return "", ""
+    title = ""
     og = soup.find("meta", attrs={"property": "og:title"})
     if og and og.get("content"):
-        return " ".join(str(og["content"]).split())[:300]
-    if soup.title and soup.title.string:
-        return " ".join(soup.title.string.split())[:300]
-    return ""
+        title = " ".join(str(og["content"]).split())[:300]
+    elif soup.title and soup.title.string:
+        title = " ".join(soup.title.string.split())[:300]
+    return title, page_text(html.decode("utf-8", errors="replace"))
+
+
+def _page_title(url: str, get: Callable[..., Any]) -> str:
+    return _page_details(url, get)[0]
 
 
 def resolve_primary_sources(
@@ -116,6 +125,7 @@ def resolve_primary_sources(
 
     links: list[PrimaryLink] = extract_primary_links(html, source_url)
     resolved: list[dict[str, Any]] = []
+    evidence: list[dict[str, Any]] = []
     for link in links:
         entry = link.as_dict()
         if link.doi:
@@ -124,14 +134,23 @@ def resolve_primary_sources(
                 # Unconfirmed DOI (typo, not yet registered): never cite it.
                 logger.warning("DOI {} not confirmed by Crossref; skipped", link.doi)
                 continue
+            abstract = meta.pop("abstract", "")
             entry.update({k: v for k, v in meta.items() if v})
             entry["url"] = f"https://doi.org/{link.doi}"
+            if abstract:
+                evidence.append(
+                    {"url": entry["url"], "title": entry["title"], "text": abstract}
+                )
         else:
-            title = _page_title(link.url, get)
+            title, text = _page_details(link.url, get)
             entry["title"] = title or link.anchor
+            if text:
+                evidence.append(
+                    {"url": link.url, "title": entry["title"], "text": text}
+                )
         resolved.append(entry)
     if not resolved:
         logger.warning("No primary source linked from {}", source_url)
         return {"status": "none_found", "links": [], "detail": source_url}
     logger.info("Primary sources for {}: {}", source_url, [r["url"] for r in resolved])
-    return {"status": "resolved", "links": resolved, "detail": ""}
+    return {"status": "resolved", "links": resolved, "evidence": evidence, "detail": ""}

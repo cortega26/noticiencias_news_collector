@@ -577,10 +577,15 @@ class RefineryEngine:
             status=outcome.get("status"),
             first_party=first_party,
             links=[link.get("url") for link in outcome.get("links") or []],
+            evidence_chars=sum(
+                len(e.get("text") or "") for e in outcome.get("evidence") or []
+            ),
         )
         return {
             **article,
             "primary_sources": list(outcome.get("links") or []),
+            # Plan 230: the primary sources' own text, used as evidence.
+            "primary_evidence": list(outcome.get("evidence") or []),
             "primary_resolution": outcome.get("status"),
             "source_first_party": first_party,
         }
