@@ -1,0 +1,236 @@
+"""Plan 228: primary-source resolution rules and the resolver edge."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from news_collector.editorial.primary_sources import (
+    assign_source_roles,
+    doi_of,
+    extract_primary_links,
+    is_institutional_host,
+    link_kind,
+)
+from news_collector.enrichment import primary_source_resolver as resolver
+
+DECODER = "https://the-decoder.com/mit-team-discovers-unrealistic-training-data/"
+
+# Shape of the real 2026-11-25 The Decoder page behind PR #464.
+PAGE = """
+<html><body>
+<nav><a href="https://www.nature.com/">Nature</a></nav>
+<article>
+  <p>The method was described by
+    <a href="https://news.mit.edu/2026/new-research-climate-prediction-1112">MIT News</a>
+    and published in
+    <a href="https://doi.org/10.1073/pnas.2620731123">PNAS</a>.</p>
+  <p>See also <a href="https://the-decoder.com/other-story/">our earlier story</a>,
+     <a href="https://twitter.com/share?u=x">share</a> and
+     <a href="https://www.cam.ac.uk/">Cambridge</a>.</p>
+  <p>Background: <a href="https://www.esa.int/Science_Exploration/gaia">ESA</a>.
+     Earlier work: doi:10.1038/s41586-026-11143-w.</p>
+</article>
+<footer><a href="https://www.nasa.gov/about">NASA</a></footer>
+</body></html>
+"""
+
+
+def test_link_kinds():
+    assert link_kind("https://doi.org/10.1073/pnas.2620731123") == "doi"
+    assert link_kind("https://arxiv.org/abs/2511.00001") == "research"
+    assert link_kind("https://www.nature.com/articles/abc") == "research"
+    assert link_kind("https://news.mit.edu/2026/x") == "institutional"
+    assert link_kind("https://www.esa.int/x") == "institutional"
+    assert link_kind("https://www.eurekalert.org/news-releases/1") == "institutional"
+    assert link_kind("https://the-decoder.com/x") is None
+    assert link_kind("https://www.sciencenews.org/x") is None  # not science.org
+
+
+@pytest.mark.parametrize(
+    "host,expected",
+    [
+        ("ox.ac.uk", True),
+        ("unam.edu.mx", True),
+        ("conicet.gov.ar", True),
+        ("www.gob.mx", True),
+        ("space.com", False),
+        ("ac.example.com", False),
+    ],
+)
+def test_institutional_hosts_cover_latam_and_spain(host, expected):
+    assert is_institutional_host(host) is expected
+
+
+def test_extract_ranks_doi_first_and_ignores_nav_self_social_homepages():
+    links = extract_primary_links(PAGE, DECODER, limit=5)
+    urls = [link.url for link in links]
+    assert urls[0] == "https://doi.org/10.1073/pnas.2620731123"
+    assert "https://doi.org/10.1038/s41586-026-11143-w" in urls  # DOI in text
+    assert "https://news.mit.edu/2026/new-research-climate-prediction-1112" in urls
+    assert not any("nature.com" in u or "nasa.gov" in u for u in urls)  # nav/footer
+    assert not any("the-decoder.com" in u or "twitter" in u for u in urls)
+    assert "https://www.cam.ac.uk/" not in urls  # bare homepage
+    assert links[0].doi == "10.1073/pnas.2620731123"
+
+
+def test_extract_respects_limit():
+    assert len(extract_primary_links(PAGE, DECODER, limit=2)) == 2
+
+
+def test_doi_of_strips_trailing_punctuation():
+    assert doi_of("see 10.1073/pnas.2620731123).") == "10.1073/pnas.2620731123"
+    assert doi_of("no doi here") is None
+
+
+def test_roles_assigned_and_primary_appended_when_missing():
+    sources, notes = assign_source_roles(
+        [{"title": "The Decoder", "url": DECODER}],
+        primary_links=[
+            {
+                "url": "https://doi.org/10.1073/pnas.2620731123",
+                "title": "Optimal scenario design for climate emulation",
+                "publisher": "PNAS",
+                "doi": "10.1073/pnas.2620731123",
+            },
+            {"url": "https://news.mit.edu/2026/x", "title": "MIT release"},
+            {"url": "https://www.esa.int/x", "title": "third"},
+        ],
+        source_url=DECODER,
+    )
+    assert sources[0]["role"] == "secondary"
+    assert sources[1] == {
+        "title": "Optimal scenario design for climate emulation",
+        "url": "https://doi.org/10.1073/pnas.2620731123",
+        "role": "primary",
+        "publisher": "PNAS",
+        "doi": "10.1073/pnas.2620731123",
+    }
+    assert sources[2]["role"] == "primary"
+    assert len(sources) == 3  # max_added=2
+    assert len(notes) == 2
+
+
+def test_existing_primary_source_is_kept_and_nothing_is_added():
+    sources, notes = assign_source_roles(
+        [{"title": "Paper", "url": "https://arxiv.org/abs/1"}],
+        primary_links=[{"url": "https://news.mit.edu/x", "title": "t"}],
+    )
+    assert [s["role"] for s in sources] == ["primary"] and notes == []
+
+
+def test_first_party_source_page_is_primary():
+    url = "https://machinelearning.apple.com/research/electric-sheep"
+    sources, _ = assign_source_roles(
+        [{"title": "Apple ML", "url": url}], source_url=url, source_first_party=True
+    )
+    assert sources[0]["role"] == "primary"
+
+
+def test_doi_on_a_secondary_item_is_dropped_and_none_found_is_noted():
+    sources, notes = assign_source_roles(
+        [{"title": "Outlet", "url": DECODER, "doi": None}], source_url=DECODER
+    )
+    assert sources[0]["role"] == "secondary" and "doi" not in sources[0]
+    assert notes == ["Sin fuente primaria identificable en la página original."]
+
+
+class FakeResponse:
+    def __init__(self, status=200, body=b"", payload=None):
+        self.status_code = status
+        self.content = body
+        self.encoding = "utf-8"
+        self._payload = payload
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            import requests
+
+            raise requests.HTTPError(f"HTTP {self.status_code}")
+
+    def json(self):
+        return self._payload
+
+
+class FakeSession:
+    def __init__(self, routes):
+        self.routes = routes
+        self.calls = []
+
+    def get(self, url, **kwargs):
+        self.calls.append(url)
+        for prefix, response in self.routes.items():
+            if url.startswith(prefix):
+                return response
+        return FakeResponse(404)
+
+
+@pytest.fixture(autouse=True)
+def _no_dns(monkeypatch):
+    monkeypatch.setattr(resolver, "validate_url_safety", lambda url: None)
+
+
+def test_resolver_confirms_dois_with_crossref_and_reads_page_titles():
+    session = FakeSession(
+        {
+            DECODER: FakeResponse(body=PAGE.encode()),
+            "https://api.crossref.org/works/10.1073/pnas.2620731123": FakeResponse(
+                payload={
+                    "message": {
+                        "title": ["Optimal scenario design for climate emulation"],
+                        "container-title": ["PNAS"],
+                        "published": {"date-parts": [[2026, 11, 10]]},
+                    }
+                }
+            ),
+            "https://news.mit.edu/": FakeResponse(
+                body=b'<meta property="og:title" content="New research could lead">'
+            ),
+        }
+    )
+    outcome = resolver.resolve_primary_sources(DECODER, session=session)
+    assert outcome["status"] == "resolved"
+    titles = {link["url"]: link.get("title") for link in outcome["links"]}
+    assert titles["https://doi.org/10.1073/pnas.2620731123"] == (
+        "Optimal scenario design for climate emulation"
+    )
+    # The DOI in the text is not confirmed by Crossref (404): never cited.
+    assert "https://doi.org/10.1038/s41586-026-11143-w" not in titles
+    assert titles["https://news.mit.edu/2026/new-research-climate-prediction-1112"] == (
+        "New research could lead"
+    )
+
+
+def test_resolver_reports_fetch_failures_and_self_primary_sources():
+    failed = resolver.resolve_primary_sources(DECODER, session=FakeSession({}))
+    assert failed["status"] == "fetch_failed" and failed["links"] == []
+    own = resolver.resolve_primary_sources(
+        "https://arxiv.org/abs/2511.1", session=FakeSession({})
+    )
+    assert own["status"] == "self_primary"
+    empty = resolver.resolve_primary_sources(
+        DECODER, session=FakeSession({DECODER: FakeResponse(body=b"<p>none</p>")})
+    )
+    assert empty["status"] == "none_found"
+
+
+def test_engine_attaches_resolution_once():
+    from news_collector.logic.workflows.refinery_engine import RefineryEngine
+
+    calls = []
+    engine = SimpleNamespace(
+        primary_source_resolver=lambda url: calls.append(url)
+        or {"status": "resolved", "links": [{"url": "https://news.mit.edu/x"}]}
+    )
+    run = SimpleNamespace(
+        stages=[], record_stage=lambda *a, **k: run.stages.append((a, k))
+    )
+    article = {"url": DECODER, "source_id": "the_decoder"}
+    out = RefineryEngine._attach_primary_sources(engine, article, run)
+    assert out["primary_resolution"] == "resolved"
+    assert out["primary_sources"] == [{"url": "https://news.mit.edu/x"}]
+    assert out["source_first_party"] is False
+    again = RefineryEngine._attach_primary_sources(engine, out, run)
+    assert again is out and calls == [DECODER]
+    assert run.stages[0][0][0] == "primary_sources"
