@@ -1178,6 +1178,10 @@ class DailyPublishConfig(StrictModel):
         le=600,
         description="Plan 225: overall budget for one day's run (keep < systemd timeout).",
     )
+    alert_github_issue: bool = Field(
+        default=True,
+        description="Plan 225: open/comment a GitHub issue on a day without a PR.",
+    )
     retry_cooldown_days: int = Field(
         default=14,
         ge=0,

@@ -241,13 +241,94 @@ def test_conflict_on_start_reports_active_publication(tmp_path):
     assert run(client, tmp_path, collect=False)["outcome"] == "publication_active"
 
 
-def test_active_publication_skips_the_day(tmp_path):
+def test_active_publication_is_awaited_then_the_day_continues(tmp_path):
+    """An active run at 07:30 used to end the day silently with exit 0."""
+    client = FakeClient([item(3, "medicine", 0.8)], outcomes={3: ["succeeded"]})
+    states = iter([True, True, False])
+    original = client.get
+
+    def get(path, **params):
+        if path == "/v1/admin/publish/status" and "run_id" not in params:
+            return {"active": next(states, False)}
+        return original(path, **params)
+
+    client.get = get
+    result = run(client, tmp_path, collect=False)
+    assert result["outcome"] == "pr_created"
+
+
+def test_publication_still_active_at_the_deadline_alerts(tmp_path, monkeypatch):
     client = FakeClient([item(3, "medicine", 0.8)], active=True)
-    assert (
-        dp.run(client, CFG, today="d", marker_dir=tmp_path)["outcome"]
-        == "publication_active"
-    )
+    clock = iter([0, 0, 10_000])
+    monkeypatch.setattr(dp.time, "monotonic", lambda: next(clock, 10_000))
+    result = run(client, tmp_path, collect=False)
+    assert result["outcome"] == "publication_active"
+    assert "publication_active" not in dp.OK_OUTCOMES
+    assert (tmp_path / "ALERT-2026-10-28.json").exists()
     assert client.posts == []
+
+
+class FakeGh:
+    def __init__(self, open_issues=()):
+        self.open_issues = list(open_issues)
+        self.calls = []
+
+    def __call__(self, argv, **kwargs):
+        self.calls.append(argv[1:])
+        out = ""
+        if argv[1:3] == ["issue", "list"]:
+            out = json.dumps(self.open_issues)
+        return SimpleNamespace(returncode=0, stdout=out, stderr="")
+
+
+def test_alert_opens_one_issue_then_comments_on_repeats():
+    gh = FakeGh()
+    dp.notify(dp.GitHubIssueNotifier(gh), "d1", {"outcome": "no_pr"}, None)
+    assert gh.calls[-1][:2] == ["issue", "create"]
+    assert dp.ALERT_MARKER in gh.calls[-1][-1]
+    gh2 = FakeGh([{"number": 7, "body": dp.ALERT_MARKER}])
+    dp.notify(dp.GitHubIssueNotifier(gh2), "d2", {"outcome": "no_pr"}, None)
+    assert gh2.calls[-1][:3] == ["issue", "comment", "7"]
+
+
+def test_recovery_closes_the_open_alert_and_quiet_days_do_nothing():
+    gh = FakeGh([{"number": 7, "body": dp.ALERT_MARKER}])
+    dp.notify(
+        dp.GitHubIssueNotifier(gh), "d", {"outcome": "pr_created", "pr_url": "u"}, None
+    )
+    assert gh.calls[-1][:3] == ["issue", "close", "7"]
+    quiet = FakeGh()
+    dp.notify(dp.GitHubIssueNotifier(quiet), "d", {"outcome": "already_done"}, None)
+    assert quiet.calls == []
+
+
+def test_unhealthy_image_tool_alerts_even_on_a_good_day():
+    gh = FakeGh()
+    dp.notify(
+        dp.GitHubIssueNotifier(gh),
+        "d",
+        {"outcome": "pr_created"},
+        {"error": "Error loading rules"},
+    )
+    assert gh.calls[-1][:2] == ["issue", "create"]
+    assert "Error loading rules" in gh.calls[-1][-1]
+
+
+def test_image_tool_health_reads_the_generator_state(tmp_path):
+    assert dp.image_tool_health(tmp_path / "missing.json") is None
+    path = tmp_path / "_environment.json"
+    path.write_text(json.dumps({"error": "quota"}))
+    assert dp.image_tool_health(path) == {"error": "quota"}
+    path.write_text("{broken")
+    assert "unreadable" in dp.image_tool_health(path)["error"]
+
+
+def test_broken_gh_never_raises(capsys):
+    def boom(argv, **kwargs):
+        raise OSError("gh missing")
+
+    dp.GitHubIssueNotifier(boom).alert("d", {"outcome": "no_pr"})
+    assert "ALERT CHANNEL FAILED" in capsys.readouterr().err
 
 
 def test_no_candidate_publishes_nothing_and_alerts(tmp_path):
@@ -317,7 +398,10 @@ def test_main_reports_unreachable_api(monkeypatch, capsys):
 
     cfg = SimpleNamespace(
         daily_publish=SimpleNamespace(
-            enabled=True, api_url="http://127.0.0.1:9", **vars(CFG)
+            enabled=True,
+            api_url="http://127.0.0.1:9",
+            alert_github_issue=False,
+            **vars(CFG),
         )
     )
     monkeypatch.setattr("noticiencias.config_manager.load_config", lambda: cfg)
@@ -336,7 +420,10 @@ def test_main_reports_hung_api(monkeypatch, capsys, tmp_path):
 
     cfg = SimpleNamespace(
         daily_publish=SimpleNamespace(
-            enabled=True, api_url="http://127.0.0.1:8000", **vars(CFG)
+            enabled=True,
+            api_url="http://127.0.0.1:8000",
+            alert_github_issue=False,
+            **vars(CFG),
         )
     )
     monkeypatch.setattr("noticiencias.config_manager.load_config", lambda: cfg)

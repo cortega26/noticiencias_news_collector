@@ -43,6 +43,13 @@
 3. `[daily_publish]`: campos nuevos `max_attempts`, `image_wait_minutes`,
    `deadline_minutes` y `retry_cooldown_days`.
 
+4. Canal de alerta (seguimiento): `GitHubIssueNotifier` mantiene un único
+   issue abierto «Publicación diaria: día sin PR de artículo». Comenta cada
+   día fallido o cada herramienta de imágenes rota, y se cierra solo con el
+   siguiente PR. `[daily_publish].alert_github_issue` (activo por defecto).
+5. Una publicación activa a la hora del temporizador se espera hasta
+   `deadline_minutes`; si sigue activa, es una alerta, no un día «ok».
+
 ## Fuera de alcance
 
 - Reparar el gate de evidencia (plan 226).

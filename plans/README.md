@@ -699,7 +699,7 @@ Priorizar 215 para recuperar los gates. El resto puede prepararse en paralelo en
 | 221 | [Continuación de la importación de reportes](221/spec.md) | C08 | P1 | M | DONE (local) — KEEP: contrato operativo de continuación y evidencia |
 | 222 | [Contrato de URLs de reportes](222/spec.md) | C09 | P2 | S–M | PARTIAL — verificado localmente; integración pendiente |
 | 224 | [Entrega del snapshot de salud de fuentes a serving](224/spec.md) | — | P1 | M | PARTIAL (local) — implementation and scoped validation complete; production credential/URL provisioning and live handoff pending |
-| 225 | [Un PR de artículo por día, sin días perdidos en silencio](225/spec.md) | — | P0 | S | IN PROGRESS — reintento con siguiente candidato, ledger de intentos, alertas y fallos de entorno del generador |
-| 226 | [Reparación acotada antes del gate de evidencia](226/spec.md) | — | P0 | S | IN PROGRESS — falsos positivos (magnitudes, EEUU) y una reparación del redactor antes del gate, que sigue fallando cerrado |
+| 225 | [Un PR de artículo por día, sin días perdidos en silencio](225/spec.md) | — | P0 | S | DONE — reintento con siguiente candidato, ledger de intentos, alertas por issue de GitHub y fallos de entorno del generador; desplegado 2026-12-03 |
+| 226 | [Reparación acotada antes del gate de evidencia](226/spec.md) | — | P0 | S | DONE — falsos positivos (magnitudes, EEUU) y una reparación del redactor antes del gate, que sigue fallando cerrado; desplegado 2026-12-03 |
 
 Coordinar 220 con 217 si coinciden cambios en las transiciones de publicación. En 222, coordinar el Worker con 021 e integrar primero el fixture del frontend. La [segunda selección del frontend](../../noticiencias/plans/README.md#segunda-selección-del-23-de-noviembre-de-2026) incluye además los planes 026 y 027.
