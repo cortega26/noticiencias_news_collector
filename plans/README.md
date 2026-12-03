@@ -704,5 +704,6 @@ Priorizar 215 para recuperar los gates. El resto puede prepararse en paralelo en
 | 227 | [Cadena LLM editorial: respaldo local real y OpenCode Go](227/spec.md) | — | P0 | S | IN PROGRESS — qwen3.6 local con contexto/thinking configurables; Go primero en redacción; benchmark de Go el 2026-12-10 |
 | 228 | [Resolver la fuente primaria desde el origen](228/spec.md) | — | P0 | M | IN PROGRESS — enlaces primarios de la página original, DOI confirmados por Crossref, `role` en cada fuente |
 | 229 | [Elegir el artículo del día por interés del público](229/spec.md) | — | P0 | M | IN PROGRESS — rúbrica LLM de audiencia LATAM/España + demanda Wikipedia + fuente primaria probable sobre el shortlist |
+| 230 | [Artículos con profundidad, desde la fuente primaria](230/spec.md) | — | P0 | M | IN PROGRESS — texto de fuentes primarias como evidencia, extensión objetivo y verificación de citas textuales |
 
 Coordinar 220 con 217 si coinciden cambios en las transiciones de publicación. En 222, coordinar el Worker con 021 e integrar primero el fixture del frontend. La [segunda selección del frontend](../../noticiencias/plans/README.md#segunda-selección-del-23-de-noviembre-de-2026) incluye además los planes 026 y 027.

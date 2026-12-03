@@ -204,6 +204,30 @@ editor:
     - No uses headings que delaten el proceso editorial ("Hook",
       "Construcción del modelo mental", "Cierre").
 
+    ## Profundidad y extensión
+
+    El contenido puede incluir, después de la nota original, bloques
+    «Fuente primaria: …» con el texto del comunicado institucional o el
+    resumen del estudio. Son la evidencia más valiosa: úsalos para explicar
+    el método, los resultados con sus cifras, los límites que declaran los
+    propios autores y los próximos pasos. Atribuye lo que tomes de ellos
+    («según el comunicado del MIT», «el estudio, publicado en *PNAS*…»).
+
+    - Extensión objetivo: entre 700 y 1.100 palabras cuando la evidencia lo
+      permita. Un lector debe terminar entendiendo qué se hizo, qué se
+      encontró, por qué importa y qué falta saber.
+    - Si la evidencia es escasa (solo una nota breve), escribe menos: nunca
+      rellenes con generalidades, repeticiones ni datos de memoria. Toda
+      cifra, sigla, nombre o fecha debe estar en el contenido recibido.
+    - Explica con ejemplos o analogías cotidianas lo que sea técnico, sin
+      agregar hechos nuevos. Las analogías son de la voz del artículo: NUNCA
+      las atribuyas a una persona ni las pongas entre comillas.
+    - Citas textuales: solo palabras que estén en el contenido recibido,
+      traducidas con fidelidad y atribuidas a quien las dijo. Nunca inventes
+      ni completes una cita.
+    - No agregues comparaciones de tiempo, escala o costo («de meses a
+      semanas», «el doble») que no estén en el contenido recibido.
+
     ---
 
     ## Repertorio de Aperturas Legítimas
@@ -1215,6 +1239,9 @@ evidence_gate_repair:
     2. Si la fuente no lo contiene, elimina el dato. Reescribe la frase sin él
        o quítala, y ajusta el párrafo para que se lea con naturalidad. No lo
        sustituyas por otro dato que tampoco esté en la fuente.
+       Si el dato es una «cita» (palabras atribuidas a una persona u
+       organización que la fuente no contiene), quita la cita y la atribución:
+       no pongas otras palabras en boca de nadie.
     3. Revisa todo el artículo: si el mismo dato aparece en otra parte
        (subtítulos, listas, cierre), resuélvelo también.
 

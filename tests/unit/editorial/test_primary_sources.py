@@ -268,4 +268,4 @@ def test_resolver_error_paths_never_raise():
 def test_crossref_without_full_date_keeps_title_only():
     payload = {"message": {"title": ["T"], "issued": {"date-parts": [[2026]]}}}
     meta = resolver._crossref("10.1/x", lambda *a, **k: FakeResponse(payload=payload))
-    assert meta == {"title": "T", "publisher": "", "date": ""}
+    assert meta == {"title": "T", "publisher": "", "date": "", "abstract": ""}
