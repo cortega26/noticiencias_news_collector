@@ -74,6 +74,7 @@ from news_collector.logic.workflows.image_handler import (
     publication_safe_image_alt,
 )
 from news_collector.logic.workflows.pr_orchestrator import PROrchestrator
+from news_collector.logic.workflows.primary_source_gate import primary_source_verdict
 from news_collector.logic.workflows.publication_attempts import (
     PublicationAttempt,
     artifact_name,
@@ -1343,12 +1344,43 @@ class RefineryEngine:
         # checkpoint) passes here, before any branch, commit or PR exists.
         if not self._enforce_evidence_gate(article, refined_content, run):
             return False
+        # Primary-source hold, before the image step: a held post must not
+        # spend an image generation (the target-repo check stays as backstop).
+        if not self._enforce_primary_source(article, refined_content, run):
+            return False
 
         # Persist canonical slug AFTER policy approval (B-02 / F-0018)
         # Only needed for new articles; P1/P2 identities already have DB entries.
         if identity.is_new and run.final_slug:
             self.identity_resolver.register_slug(article_id, run.final_slug)
         return True
+
+    def _enforce_primary_source(
+        self, article: Dict[str, Any], refined_content: Any, run: "_PublicationRun"
+    ) -> bool:
+        """Hold a draft whose sources include no primary source.
+
+        Same verdict as the target-repo gate, applied before the image step.
+        The article leaves the candidate pool (Plan 205 rejection writer) so
+        the daily job does not pick it again; release is manual.
+        """
+        if not isinstance(refined_content, str):
+            return True
+        verdict = primary_source_verdict(refined_content)
+        run.record_stage("primary_source", verdict.ok, reason=verdict.reason)
+        if verdict.ok:
+            return True
+        article_id = str(article.get("id") or "")
+        message = f"Sin fuente primaria: {verdict.reason}"
+        logger.warning(f"Blocked before publish (missing_primary_source): {message}")
+        self._last_blocked_error = {
+            "error": message,
+            "message": message,
+            "error_code": "missing_primary_source",
+        }
+        self._record_editorial_rejection(article_id, "missing_primary_source", message)
+        run.persist_attempt(False)
+        return False
 
     def _enforce_evidence_gate(
         self, article: Dict[str, Any], refined_content: Any, run: "_PublicationRun"

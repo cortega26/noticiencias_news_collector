@@ -37,17 +37,20 @@ def _primary_source_gate_passes_by_default():
     a passing verdict. The original is restored by hand, not via monkeypatch,
     for the reason in the autouse notes below.
     """
-    from news_collector.logic.workflows import target_repo_publication
+    from news_collector.logic.workflows import refinery_engine, target_repo_publication
     from news_collector.logic.workflows.primary_source_gate import PrimarySourceVerdict
 
-    original = target_repo_publication.primary_source_verdict
-    target_repo_publication.primary_source_verdict = (
-        lambda _content: PrimarySourceVerdict(True, "test seam")
-    )
+    modules = (target_repo_publication, refinery_engine)
+    originals = [m.primary_source_verdict for m in modules]
+    for module in modules:
+        module.primary_source_verdict = lambda _content: PrimarySourceVerdict(
+            True, "test seam"
+        )
     try:
         yield
     finally:
-        target_repo_publication.primary_source_verdict = original
+        for module, original in zip(modules, originals):
+            module.primary_source_verdict = original
 
 
 @pytest.fixture(autouse=True)

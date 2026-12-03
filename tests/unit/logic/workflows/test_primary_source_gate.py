@@ -164,3 +164,41 @@ def test_publish_holds_news_only_post_before_any_side_effect(tmp_path: Path) -> 
     deps.db.reject_article_editorially.assert_called_once_with(
         42, error_code="missing_primary_source", reason=ANY
     )
+
+
+def test_engine_holds_before_the_image_step_and_leaves_the_pool(monkeypatch):
+    """A held draft must not spend an image generation (plan 228 follow-up)."""
+    from types import SimpleNamespace
+
+    from news_collector.logic.workflows import primary_source_gate, refinery_engine
+
+    monkeypatch.setattr(
+        refinery_engine,
+        "primary_source_verdict",
+        primary_source_gate.primary_source_verdict,
+    )
+    rejections, stages = [], []
+    engine = SimpleNamespace(
+        _record_editorial_rejection=lambda *a: rejections.append(a),
+        _last_blocked_error=None,
+    )
+    run = SimpleNamespace(
+        record_stage=lambda *a, **k: stages.append((a, k)),
+        persist_attempt=lambda ok: stages.append(("persist", ok)),
+    )
+    news_only = (
+        "---\ntitle: T\nsources:\n  - title: Outlet\n"
+        "    url: https://the-decoder.com/x/\n---\n\nCuerpo."
+    )
+    ok = refinery_engine.RefineryEngine._enforce_primary_source(
+        engine, {"id": 8530}, news_only, run
+    )
+    assert ok is False
+    assert rejections[0][:2] == ("8530", "missing_primary_source")
+    assert engine._last_blocked_error["error_code"] == "missing_primary_source"
+    with_primary = news_only.replace(
+        "url: https://the-decoder.com/x/", "url: https://news.mit.edu/2026/x"
+    )
+    assert refinery_engine.RefineryEngine._enforce_primary_source(
+        engine, {"id": 1}, with_primary, run
+    )

@@ -42,8 +42,14 @@
 | Space.com, Gaia | `esa.int`: «Gaia unveils two-billion-star map of our galaxy and beyond» |
 | The Decoder, DeepMind (#463) | `none_found` (correcto: no enlaza ninguna fuente primaria) |
 
-## Siguiente
+## Fase 2: gate de fuente primaria (#447, rebasado sobre este plan)
 
-- Fusionar #447 (gate de fuente primaria) sobre esta base.
-- Frontend: excluir del link checker los DOI confirmados por Crossref, porque
-  muchas editoriales devuelven 403 a los runners.
+- `primary_source_gate` usa la misma clasificación (`link_kind`) que el
+  resolvedor: un solo criterio de «fuente primaria» en todo el backend.
+- `RefineryEngine._enforce_primary_source` corre en los gates editoriales,
+  antes del paso de imagen. Un borrador retenido no gasta una generación de
+  portada. Sale del pool de candidatos (escritor de rechazo del plan 205) y
+  `daily_publish` prueba el siguiente candidato el mismo día (plan 225). El
+  chequeo de `target_repo_publication` queda como respaldo.
+- Frontend #465: el link checker excluye los DOI, porque el backend solo cita
+  los que Crossref confirma.
