@@ -349,3 +349,29 @@ def test_extract_json_strategies():
     assert p._extract_json("nada") == {}
     assert p._extract_braced_segment("sin llaves") is None
     assert json.loads('{"ok": true}') == {"ok": True}
+
+
+def test_payload_sends_configured_context_and_disables_thinking():
+    """Plan 227: 8192 truncated full editorial prompts; thinking on CPU is slow."""
+    default = OllamaProvider(model="qwen3.6:35b")._prepare_payload("p")
+    assert default["options"]["num_ctx"] == 32768
+    assert default["think"] is False
+    custom = OllamaProvider(model="qwen3.6:35b", num_ctx=8192, think=True)
+    payload = custom._prepare_payload("p", system="s", json_mode=True)
+    assert payload["options"]["num_ctx"] == 8192 and payload["think"] is True
+    assert payload["format"] == "json" and payload["system"] == "s"
+
+
+def test_committed_config_points_ollama_at_an_installed_style_model():
+    """The local last resort named a model that was no longer installed."""
+    import tomllib
+    from pathlib import Path
+
+    cfg = tomllib.loads(
+        (Path(__file__).resolve().parents[4] / "config.toml").read_text()
+    )
+    assert "qwen3-next" not in cfg["ollama"]["model"]
+    assert cfg["ollama"]["think"] is False
+    chains = cfg["llm"]["purpose_chains"]
+    assert "gemini" not in chains["editing"]
+    assert chains["editing"][0] == "opencode_go"

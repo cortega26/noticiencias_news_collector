@@ -84,7 +84,8 @@ class TestOllamaFix:
             "model": "llama3.3:latest",
             "prompt": "Test",
             "stream": False,
-            "options": {"num_ctx": 8192},
+            "options": {"num_ctx": 32768},
+            "think": False,
         }
 
         mock_post.assert_called_once()

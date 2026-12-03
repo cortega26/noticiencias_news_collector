@@ -71,11 +71,15 @@ class OllamaProvider:
         model: Optional[str] = None,
         timeout: int = 3600,
         max_retries: int = 2,  # Default 2 retries (3 attempts total)
+        num_ctx: int = 32768,
+        think: bool = False,
     ):
         self.api_url = api_url or "http://127.0.0.1:11434/api/generate"
         self.model = model
         self.timeout = timeout
         self.max_retries = max_retries
+        self.num_ctx = num_ctx
+        self.think = think
 
         if self.model is not None:
             raw_model = str(self.model)
@@ -165,11 +169,13 @@ class OllamaProvider:
             "model": use_model,
             "prompt": prompt,
             "stream": stream,
-            # Increase context window so long editorial prompts don't get truncated.
-            # 8192 comfortably fits ~2500 tokens of input + ~3000 tokens of article output.
+            # Plan 227: full editorial prompts outgrew 8192; configurable now.
             "options": {
-                "num_ctx": 8192,
+                "num_ctx": self.num_ctx,
             },
+            # Thinking models (qwen3.5+) otherwise reason first; on CPU that
+            # multiplies latency. Non-thinking models ignore the flag.
+            "think": self.think,
         }
         if system:
             payload["system"] = system

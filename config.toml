@@ -77,7 +77,7 @@ workers = 1
 reranker_seed = 1337
 source_cap_percentage = 0.5
 topic_cap_percentage = 0.6
-llm_model = "qwen3-next:80b-a3b-instruct-q4_K_M"
+llm_model = "qwen3.6:35b"
 rescore_days_back = 14
 candidate_max_age_days = 30
 llm_cycle_budget_seconds = 600
@@ -501,12 +501,17 @@ source_repo_url = "https://github.com/cortega26/noticiencias_news_collector.git"
 target_repo_url = "https://github.com/cortega26/noticiencias.git"
 
 [ollama]
+# Plan 227 (2026-12-03): qwen3-next:80b was no longer installed, so the local
+# last resort failed on every call. qwen3.6:35b (MoE, ~3B active) runs on this
+# CPU at ~10 tok/s: reliable last resort, below Nemotron Ultra in quality.
 api_url = "http://localhost:11434/api/generate"
-model = "qwen3-next:80b-a3b-instruct-q4_K_M"
+model = "qwen3.6:35b"
 timeout = 7200
-translator_model = "qwen3-next:80b-a3b-instruct-q4_K_M"
-editor_model = "qwen3-next:80b-a3b-instruct-q4_K_M"
-headlines_model = "qwen3-next:80b-a3b-instruct-q4_K_M"
+num_ctx = 32768
+think = false
+translator_model = "qwen3.6:35b"
+editor_model = "qwen3.6:35b"
+headlines_model = "qwen3.6:35b"
 
 [gemini]
 model = "gemini-2.5-flash"
@@ -560,6 +565,13 @@ scoring = ["groq", "openrouter", "nvidia", "gemini", "cloudflare"]
 # (`[ollama].fact_check_model`) stays the last resort. Plan 200: the local 80B
 # verifier was OOM-killed on every claim of the 2026-10-26 audit run.
 fact_check = ["groq", "gemini", "cloudflare"]
+# Plan 227: in November every editing call fell to gemini-2.5-flash (NVIDIA
+# degraded), the weakest writer in the 2026-12-03 comparison (173 words for a
+# 450-600 word brief). Editorial work now tries OpenCode Go (owner's
+# subscription; monthly allowance resets 2026-12-10), then Nemotron Ultra on
+# both hosts, then gpt-oss-120b, and Ollama last. Gemini stays out of editing.
+editing = ["opencode_go", "nvidia", "openrouter", "cloudflare"]
+image_brief = ["opencode_go", "nvidia", "openrouter", "cloudflare"]
 #
 # Validated 2026-09-19 (JSON mode, Spanish, p50 ~2s vs NIM 4-21s). Skipped
 # (one warning) when GROQ_API_KEY is not set, e.g. in CI.
@@ -601,6 +613,19 @@ model = "@cf/openai/gpt-oss-120b"
 api_key_env = "CLOUDFLARE_AI_API_KEY"
 max_tokens = 4096
 timeout = 120
+
+# OpenCode Go (owner's subscription, authorized 2026-12-03). OpenAI-compatible;
+# the API asks clients to identify themselves and send a stable session id.
+# Allowance: 20%/5h, 50%/week, 100%/month; when exhausted it answers 429 and the
+# chain moves on. Model chosen after the 2026-12-10 reset benchmark.
+[[llm_endpoints]]
+name = "opencode_go"
+base_url = "https://opencode.ai/zen/go/v1"
+model = "kimi-k3"
+api_key_env = "OPENCODE_GO_API_KEY"
+max_tokens = 8192
+timeout = 180
+extra_headers = { "User-Agent" = "noticiencias-editorial/1.0", "x-opencode-session" = "noticiencias-editorial" }
 
 # Gemini uses the native provider ([gemini] api_key / NOTICIENCIAS__GEMINI__API_KEY),
 # already second in the default chain; no OpenAI-compat entry needed.

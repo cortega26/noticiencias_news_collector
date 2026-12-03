@@ -643,7 +643,7 @@ def test_shipped_config_includes_cloudflare_endpoint():
 
     cfg = load_config(Path(__file__).resolve().parents[4] / "config.toml")
     names = [e.name for e in cfg.llm_endpoints]
-    assert names == ["groq", "openrouter", "cloudflare"]
+    assert names == ["groq", "openrouter", "cloudflare", "opencode_go"]
 
 
 class SlowProvider(FakeProvider):
@@ -765,7 +765,10 @@ def test_shipped_config_puts_groq_first_for_batch_purposes():
     assert cfg.llm.purpose_chains["scoring"][0] == "groq"
     # prescoring bursts ~20 calls; Groq's ~8000 tokens/min free cap would 429.
     assert "prescoring" not in cfg.llm.purpose_chains
-    assert "editing" not in cfg.llm.purpose_chains
+    # Plan 227: editing has its own chain, quality-first and never Gemini 2.5
+    # (it served every November editing call while NVIDIA was degraded).
+    assert cfg.llm.purpose_chains["editing"][0] == "opencode_go"
+    assert "gemini" not in cfg.llm.purpose_chains["editing"]
 
 
 def test_recorded_latency_excludes_rate_limiter_queue_wait():

@@ -741,6 +741,8 @@ def get_provider(
             model=use_ollama_model,
             timeout=timeout,
             max_retries=max_retries,
+            num_ctx=int(getattr(ollama_cfg, "num_ctx", 32768) or 32768),
+            think=bool(getattr(ollama_cfg, "think", False)),
         )
     )
 

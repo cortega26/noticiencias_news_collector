@@ -137,6 +137,8 @@
 | ollama.api_url | str | "http://localhost:11434" | Base URL for the Ollama API. |  |  |
 | ollama.model | str | "qwen3-next:80b-a3b-instruct-q4_K_M" | Model tag to use for generation. |  |  |
 | ollama.timeout | int | 300 | Request timeout in seconds. |  |  |
+| ollama.num_ctx | int | 32768 | Plan 227: context window sent to Ollama. 8192 truncated full editorial prompts (system + source + draft). |  |  |
+| ollama.think | bool | false | Plan 227: let thinking models (qwen3.5+) reason before answering. Off: on CPU (~10 tok/s) hidden reasoning multiplies latency. |  |  |
 | ollama.translator_model | Optional |  | Model override for translation phase. |  |  |
 | ollama.editor_model | Optional |  | Model override for editorial phase. |  |  |
 | ollama.headlines_model | Optional |  | Model override for headlines phase. |  |  |

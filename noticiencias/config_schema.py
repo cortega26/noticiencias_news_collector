@@ -840,6 +840,20 @@ class OllamaConfig(StrictModel):
         default=300,
         description="Request timeout in seconds.",
     )
+    num_ctx: PositiveInt = Field(
+        default=32768,
+        description=(
+            "Plan 227: context window sent to Ollama. 8192 truncated full "
+            "editorial prompts (system + source + draft)."
+        ),
+    )
+    think: bool = Field(
+        default=False,
+        description=(
+            "Plan 227: let thinking models (qwen3.5+) reason before answering. "
+            "Off: on CPU (~10 tok/s) hidden reasoning multiplies latency."
+        ),
+    )
     translator_model: Optional[str] = Field(
         default=None,
         description="Model override for translation phase.",
