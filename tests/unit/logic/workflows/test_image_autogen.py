@@ -69,15 +69,16 @@ class FakeCheckpoints:
 
 
 class FakeTool:
-    def __init__(self, content=None, error=None):
+    def __init__(self, content=None, error=None, error_type=RuntimeError):
         self.content = content or png()
         self.error = error
+        self.error_type = error_type
         self.calls = []
 
     def generate(self, prompt, checklist, workdir):
         self.calls.append({"prompt": prompt, "checklist": checklist})
         if self.error:
-            raise RuntimeError(self.error)
+            raise self.error_type(self.error)
         return GeneratedImage(self.content, "hero.png", True, [])
 
 
@@ -121,6 +122,67 @@ def test_failures_are_capped_per_article(tmp_path):
     assert gen.run_once() == 0
     assert len(tool.calls) == 2
     assert not store.ready_for_article("3941", "2026-10-24-nube-marciana")
+
+
+def test_environment_failure_spends_no_attempt_and_pauses(tmp_path):
+    """Plan 225: a broken Codex config parked two articles for a week."""
+    from news_collector.logic.workflows.image_autogen import ImageEnvironmentError
+
+    tool = FakeTool(
+        error="Error loading rules: parse error", error_type=ImageEnvironmentError
+    )
+    store, gen = generator(tmp_path, [checkpoint()], tool)
+    now = [1000.0]
+    gen._clock = lambda: now[0]
+    assert gen.run_once() == 0
+    assert gen.attempts("2026-10-24-nube-marciana") == 0
+    health = gen.environment_health()
+    assert health is not None and "rules" in health["error"] and health["failures"] == 1
+    # Paused: no new call until the backoff elapses.
+    assert gen.run_once() == 0 and len(tool.calls) == 1
+    now[0] += 31 * 60
+    tool.error = None
+    assert gen.run_once() == 1
+    assert gen.environment_health() is None
+    assert store.ready_for_article("3941", "2026-10-24-nube-marciana")
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "Error loading rules:\n/home/x/.codex/rules/default.rules:136: starlark error",
+        "ERROR: You\u2019ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits",
+        "Not logged in. Run codex login",
+    ],
+)
+def test_codex_environment_failures_are_classified(tmp_path, output):
+    from news_collector.logic.workflows.image_autogen import (
+        CodexImageTool,
+        ImageEnvironmentError,
+    )
+
+    script = f"cat >&2 <<'OUT'\n{output}\nOUT\nexit 1\n"
+    binary = fake_codex(tmp_path, script)
+    work = tmp_path / "work"
+    work.mkdir()
+    with pytest.raises(ImageEnvironmentError):
+        CodexImageTool(binary, 60).generate("p", [], work)
+
+
+def test_article_specific_codex_failure_still_counts(tmp_path):
+    from news_collector.logic.workflows.image_autogen import (
+        CodexImageTool,
+        ImageEnvironmentError,
+    )
+
+    binary = fake_codex(
+        tmp_path, "echo 'content policy refused the prompt' >&2; exit 1\n"
+    )
+    work = tmp_path / "work"
+    work.mkdir()
+    with pytest.raises(RuntimeError) as info:
+        CodexImageTool(binary, 60).generate("p", [], work)
+    assert not isinstance(info.value, ImageEnvironmentError)
 
 
 def test_invalid_image_counts_as_failed_attempt(tmp_path):

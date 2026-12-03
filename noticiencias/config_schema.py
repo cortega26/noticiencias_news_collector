@@ -1160,6 +1160,30 @@ class DailyPublishConfig(StrictModel):
     collect_timeout_minutes: int = Field(
         default=45, ge=5, le=240, description="Wait limit for the collection run."
     )
+    max_attempts: int = Field(
+        default=3,
+        ge=1,
+        le=10,
+        description="Plan 225: candidates tried per day when a run fails.",
+    )
+    image_wait_minutes: int = Field(
+        default=30,
+        ge=0,
+        le=180,
+        description="Plan 225: wait for the generated hero image before giving up.",
+    )
+    deadline_minutes: int = Field(
+        default=120,
+        ge=10,
+        le=600,
+        description="Plan 225: overall budget for one day's run (keep < systemd timeout).",
+    )
+    retry_cooldown_days: int = Field(
+        default=14,
+        ge=0,
+        le=365,
+        description="Plan 225: days before a failed candidate can be tried again.",
+    )
 
 
 class LLMHealthConfig(StrictModel):
