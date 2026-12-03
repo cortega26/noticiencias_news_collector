@@ -234,3 +234,38 @@ def test_engine_attaches_resolution_once():
     again = RefineryEngine._attach_primary_sources(engine, out, run)
     assert again is out and calls == [DECODER]
     assert run.stages[0][0][0] == "primary_sources"
+
+
+def test_resolver_error_paths_never_raise():
+    import requests
+
+    class Boom:
+        def get(self, url, **kwargs):
+            raise requests.ConnectionError("down")
+
+    assert resolver.resolve_primary_sources("", session=Boom())["status"] == (
+        "fetch_failed"
+    )
+    # Crossref down or non-JSON: the DOI is not confirmed, so it is skipped.
+    assert resolver._crossref("10.1/x", Boom().get) == {}
+    assert resolver._crossref("10.1/x", lambda *a, **k: FakeResponse(503)) == {}
+    bad_json = FakeResponse(payload=None)
+    bad_json.json = lambda: (_ for _ in ()).throw(ValueError("no json"))
+    assert resolver._crossref("10.1/x", lambda *a, **k: bad_json) == {}
+    # Titles: request failure, non-200, <title> fallback and nothing at all.
+    assert resolver._page_title("https://x.edu/a", Boom().get) == ""
+    assert (
+        resolver._page_title("https://x.edu/a", lambda *a, **k: FakeResponse(404)) == ""
+    )
+    titled = FakeResponse(body=b"<html><title> Plain  title </title></html>")
+    assert (
+        resolver._page_title("https://x.edu/a", lambda *a, **k: titled) == "Plain title"
+    )
+    blank = FakeResponse(body=b"<html><p>no title</p></html>")
+    assert resolver._page_title("https://x.edu/a", lambda *a, **k: blank) == ""
+
+
+def test_crossref_without_full_date_keeps_title_only():
+    payload = {"message": {"title": ["T"], "issued": {"date-parts": [[2026]]}}}
+    meta = resolver._crossref("10.1/x", lambda *a, **k: FakeResponse(payload=payload))
+    assert meta == {"title": "T", "publisher": "", "date": ""}
