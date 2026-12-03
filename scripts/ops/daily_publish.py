@@ -32,7 +32,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 import requests
 
@@ -200,6 +200,17 @@ def excluded_ids(
     return out
 
 
+def last_published_category(ledger: dict[str, dict[str, Any]]) -> Optional[str]:
+    """Category of the most recent attempt that opened a PR (variety rule)."""
+    done = [
+        v for v in ledger.values() if v.get("outcome") == "succeeded" and v.get("day")
+    ]
+    if not done:
+        return None
+    latest = max(done, key=lambda v: str(v.get("day")))
+    return str(latest.get("category") or "") or None
+
+
 RETRYABLE_OUTCOMES = frozenset({"failed", "interrupted", "cancelled", "timeout"})
 TERMINAL = frozenset({"succeeded", "failed", "interrupted", "cancelled"})
 
@@ -353,6 +364,9 @@ def run(
     marker_dir: Path = MARKER_DIR,
     collect: bool = True,
     sleep: Callable[[float], None] = time.sleep,
+    audience_rank: Optional[
+        Callable[[list[dict[str, Any]], Optional[str]], dict[str, Any]]
+    ] = None,
 ) -> dict[str, Any]:
     marker = marker_dir / f"{today}.json"
     if marker.exists():
@@ -380,6 +394,18 @@ def run(
     ranked = rank_candidates(
         listing.get("data", []), cfg.categories, cfg.min_score, excluded
     )
+    selection: dict[str, Any] = {"status": "final_score"}
+    if audience_rank is not None and ranked:
+        # Plan 229: reorder the shortlist by audience fit; the rest keeps its
+        # final_score order behind it.
+        pool = getattr(cfg, "audience_pool_size", 15)
+        audience = audience_rank(ranked[:pool], last_published_category(ledger))
+        ranked = list(audience["order"]) + ranked[pool:]
+        selection = {
+            "status": audience["status"],
+            "detail": audience.get("detail", ""),
+            "top": audience.get("explain", [])[:5],
+        }
     if not ranked:
         result = {"outcome": "no_candidate", "categories": cfg.categories}
         alert(marker_dir, today, result)
@@ -443,6 +469,7 @@ def run(
         if outcome in ("succeeded", "waiting_for_image"):
             result = {
                 **attempt,
+                "selection": selection,
                 "outcome": (
                     "pr_created" if outcome == "succeeded" else "waiting_for_image"
                 ),
@@ -458,9 +485,32 @@ def run(
                 alert(marker_dir, today, result)
             return result
 
-    result = {"outcome": "no_pr", "attempts": tried}
+    result = {"outcome": "no_pr", "attempts": tried, "selection": selection}
     alert(marker_dir, today, result)
     return result
+
+
+def build_audience_rank() -> (
+    Callable[[list[dict[str, Any]], Optional[str]], dict[str, Any]]
+):
+    """Plan 229 ranker wired to the real LLM chain and source catalog."""
+    from news_collector.config.sources import ALL_SOURCES
+    from news_collector.enrichment.audience_ranker import rank_by_audience
+    from news_collector.infrastructure.llm.factory import get_provider
+
+    def audience_rank(
+        candidates: list[dict[str, Any]], previous_category: Optional[str]
+    ) -> dict[str, Any]:
+        return rank_by_audience(
+            candidates,
+            provider_factory=lambda: get_provider(
+                purpose="audience", timeout=180, max_tokens=4096
+            ),
+            catalog=ALL_SOURCES,
+            previous_category=previous_category,
+        )
+
+    return audience_rank
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -482,11 +532,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     today = datetime.now().strftime("%Y-%m-%d")
     health = image_tool_health()
+    audience_rank = None
+    if getattr(cfg, "audience_fit", True):
+        audience_rank = build_audience_rank()
     try:
         result = run(
             client,
             cfg,
             today=today,
+            audience_rank=audience_rank,
             # Read at call time: the `run` default is bound at definition.
             marker_dir=MARKER_DIR,
             collect=not args.no_collect,

@@ -443,3 +443,41 @@ def test_main_disabled_does_nothing(monkeypatch, capsys):
     monkeypatch.setattr("noticiencias.config_manager.load_config", lambda: cfg)
     assert dp.main([]) == 0
     assert "disabled" in capsys.readouterr().out
+
+
+def test_audience_rank_reorders_the_shortlist_and_is_recorded(tmp_path):
+    client = FakeClient(
+        [item(1, "medicine", 0.95), item(2, "biology", 0.80), item(3, "biology", 0.7)],
+        outcomes={2: ["succeeded"]},
+    )
+    seen = {}
+
+    def audience_rank(candidates, previous_category):
+        seen["ids"] = [c["id"] for c in candidates]
+        seen["previous"] = previous_category
+        return {
+            "status": "ranked",
+            "order": [candidates[1], candidates[0], candidates[2]],
+            "explain": [{"id": 2, "reason": "local"}],
+        }
+
+    (tmp_path / dp.LEDGER_NAME).write_text(
+        json.dumps(
+            {"9": {"outcome": "succeeded", "day": "2026-10-27", "category": "medicine"}}
+        )
+    )
+    result = run(client, tmp_path, collect=False, audience_rank=audience_rank)
+    assert seen == {"ids": [1, 2, 3], "previous": "medicine"}
+    assert published(client) == [2]
+    assert result["selection"]["status"] == "ranked"
+    assert result["selection"]["top"] == [{"id": 2, "reason": "local"}]
+
+
+def test_last_published_category_ignores_failures():
+    ledger = {
+        "1": {"outcome": "succeeded", "day": "2026-10-20", "category": "biology"},
+        "2": {"outcome": "failed", "day": "2026-10-27", "category": "space"},
+        "3": {"outcome": "succeeded", "day": "2026-10-25", "category": "medicine"},
+    }
+    assert dp.last_published_category(ledger) == "medicine"
+    assert dp.last_published_category({}) is None

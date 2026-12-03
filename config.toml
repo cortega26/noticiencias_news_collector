@@ -571,6 +571,8 @@ fact_check = ["groq", "gemini", "cloudflare"]
 # subscription; monthly allowance resets 2026-12-10), then Nemotron Ultra on
 # both hosts, then gpt-oss-120b, and Ollama last. Gemini stays out of editing.
 editing = ["opencode_go", "nvidia", "openrouter", "cloudflare"]
+# Plan 229: the daily audience judgement uses the same quality-first chain.
+audience = ["opencode_go", "nvidia", "openrouter", "cloudflare"]
 image_brief = ["opencode_go", "nvidia", "openrouter", "cloudflare"]
 #
 # Validated 2026-09-19 (JSON mode, Spanish, p50 ~2s vs NIM 4-21s). Skipped
