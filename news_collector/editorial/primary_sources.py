@@ -160,6 +160,24 @@ class PrimaryLink:
 _KIND_RANK = {"doi": 0, "research": 1, "institutional": 2}
 
 
+def _anchor_link(anchor: Any, base_url: str, own_host: str) -> PrimaryLink | None:
+    """One ``<a>`` as a primary link, or None (self, social, homepage, media)."""
+    href = urljoin(base_url, str(anchor["href"]).strip())
+    host = host_of(href) if href.startswith(("http://", "https://")) else ""
+    if not host or host == own_host or _matches(host, _NOISE_HOSTS):
+        return None
+    doi = doi_of(href)
+    kind = link_kind(href)
+    if kind is None or (not doi and _is_homepage(href)):
+        return None
+    text = " ".join(anchor.get_text(" ", strip=True).split())[:200]
+    return PrimaryLink(href.split("#")[0], kind, text, doi)
+
+
+def _link_key(link: PrimaryLink) -> str:
+    return f"doi:{link.doi}" if link.doi else link.url.rstrip("/")
+
+
 def extract_primary_links(
     html: str, base_url: str, *, limit: int = MAX_PRIMARY_LINKS
 ) -> list[PrimaryLink]:
@@ -177,34 +195,17 @@ def extract_primary_links(
     scope = soup.find("article") or soup.find("main") or soup.body or soup
     own_host = host_of(base_url)
     found: dict[str, PrimaryLink] = {}
-    order: list[str] = []
     for anchor in scope.find_all("a", href=True):
-        href = urljoin(base_url, str(anchor["href"]).strip())
-        if not href.startswith(("http://", "https://")):
-            continue
-        host = host_of(href)
-        if not host or host == own_host or _matches(host, _NOISE_HOSTS):
-            continue
-        doi = doi_of(href)
-        if not doi and _is_homepage(href):
-            continue
-        kind = link_kind(href)
-        if kind is None:
-            continue
-        key = f"doi:{doi}" if doi else href.split("#")[0].rstrip("/")
-        if key in found:
-            continue
-        text = " ".join(anchor.get_text(" ", strip=True).split())[:200]
-        found[key] = PrimaryLink(href.split("#")[0], kind, text, doi)
-        order.append(key)
+        link = _anchor_link(anchor, base_url, own_host)
+        if link is not None:
+            found.setdefault(_link_key(link), link)
     # DOIs written in the text without a link ("doi:10.1038/...").
-    for doi in {
-        d.rstrip(_TRAILING).lower() for d in DOI_RE.findall(scope.get_text(" "))
-    }:
-        key = f"doi:{doi}"
-        if key not in found:
-            found[key] = PrimaryLink(f"https://doi.org/{doi}", "doi", "", doi)
-            order.append(key)
+    for raw in DOI_RE.findall(scope.get_text(" ")):
+        doi = raw.rstrip(_TRAILING).lower()
+        found.setdefault(
+            f"doi:{doi}", PrimaryLink(f"https://doi.org/{doi}", "doi", "", doi)
+        )
+    order = list(found)
     ranked = sorted(order, key=lambda k: (_KIND_RANK[found[k].kind], order.index(k)))
     return [found[k] for k in ranked[:limit]]
 
