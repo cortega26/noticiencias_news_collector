@@ -2500,9 +2500,10 @@ class EditorAgent:
         rederive: Callable[[str], DerivedArticle],
     ) -> DerivedArticle:
         """Plan 230: every direct quote must be in the evidence it came from."""
-        self.last_quote_check = {"checked": 0, "repaired": False}
+        check: dict[str, Any] = {"checked": 0, "repaired": False}
+        self.last_quote_check = check
         bad = self._unsupported_quotes(derived.content, evidence)
-        self.last_quote_check["checked"] = len(extract_quotes(derived.content))
+        check["checked"] = len(extract_quotes(derived.content))
         if not bad:
             return derived
         logger.warning(
@@ -2516,7 +2517,7 @@ class EditorAgent:
         )
         candidate = rederive(repaired)
         still = self._unsupported_quotes(candidate.content, evidence)
-        self.last_quote_check.update(
+        check.update(
             repaired=True,
             removed=[v.quote for v in bad],
             remaining=[v.quote for v in still],
@@ -2875,7 +2876,7 @@ class EditorAgent:
         self.last_critic_verdict = None
         self.last_review_notes = ""
         self.last_evidence_repair: dict | None = None
-        self.last_quote_check: dict[str, Any] = {}
+        self.last_quote_check = {}
         self.last_technical_verdict = {
             "approved": False,
             "verification_status": "unverified",
