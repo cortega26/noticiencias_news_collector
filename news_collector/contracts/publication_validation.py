@@ -17,6 +17,7 @@ PublicationFailureClass = Literal[
     "frontend_dist_failure",
     "frontend_audit_failure",
     "deploy_smoke_regression",
+    "missing_primary_source",
 ]
 
 

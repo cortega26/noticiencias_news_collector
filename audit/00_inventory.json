@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-03T18:09:46.951223+00:00",
+  "generated_at": "2026-12-03T19:06:07.879622+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -323,6 +323,7 @@
       "225",
       "226",
       "227",
+      "228",
       "README.md",
       "ROADMAP.md",
       "archive",
@@ -1565,6 +1566,8 @@
     "plans/226/todo.md",
     "plans/227/spec.md",
     "plans/227/todo.md",
+    "plans/228/spec.md",
+    "plans/228/todo.md",
     "plans/README.md",
     "plans/ROADMAP.md",
     "plans/archive/001-externalize-committed-secrets.md",

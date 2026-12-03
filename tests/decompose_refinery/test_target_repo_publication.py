@@ -57,7 +57,12 @@ def _request(tmp_path: Path, **overrides) -> PublicationRequest:
         "article_id": "42",
         "numeric_id": 42,
         "output_filename": "2024-01-25-test.md",
-        "refined_content": "---\ntitle: T\n---\nBody",
+        # Cites a primary source so the primary-source gate lets the post through.
+        "refined_content": (
+            "---\ntitle: T\nsources:\n"
+            "  - title: 'Fuente primaria'\n    url: 'https://www.nasa.gov/x'\n"
+            "---\nBody"
+        ),
         "grounding_notes": "notes",
         "target_repo_obj": MagicMock(),
         "target_dir": target_dir,

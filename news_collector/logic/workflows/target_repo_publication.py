@@ -31,6 +31,7 @@ from news_collector.logic.workflows.frontend_publication_validation import (
     run_frontend_publication_validation,
     validate_post_frontmatter_fast,
 )
+from news_collector.logic.workflows.primary_source_gate import primary_source_verdict
 from news_collector.logic.workflows.publication_attempts import artifact_name
 from news_collector.logic.workflows.target_repo_writer import PendingImageAsset
 from news_collector.utils.logger import get_logger
@@ -140,6 +141,20 @@ class TargetRepoPublicationWorkflow:
             )
             record_stage("output_filename", False)
             return PublicationOutcome(success=False)
+
+        # Primary-source hold (plan 2026-12-01): decided before any branch,
+        # lease or write exists, so a held post leaves no publication trace.
+        source_verdict = primary_source_verdict(request.refined_content)
+        if not source_verdict.ok:
+            logger.error(
+                f"Publication held for article {request.article_id}: "
+                f"missing primary source ({source_verdict.reason})"
+            )
+            record_stage("primary_source", False, reason=source_verdict.reason)
+            self._hold_for_primary_source(request, deps, source_verdict.reason)
+            return PublicationOutcome(
+                success=False, failure_class="missing_primary_source"
+            )
 
         output_filename = request.output_filename
         publication_attempt_id = uuid4().hex
@@ -491,6 +506,40 @@ class TargetRepoPublicationWorkflow:
             descriptions=list(repair.descriptions),
         )
         return True
+
+    def _hold_for_primary_source(
+        self,
+        request: PublicationRequest,
+        deps: PublicationDeps,
+        reason: str,
+    ) -> None:
+        """Take a post without a primary source out of the candidate pool.
+
+        Uses the Plan 205 editorial-rejection writer, so the article drops out
+        of the publishable shortlist. Without this, the daily job would select
+        the same top candidate every day and publish nothing. Release is
+        manual: clear `article_metadata.editorial_rejection` and restore the
+        status. Failure to record the hold is logged as an error because the
+        article would stay publishable.
+        """
+        if request.numeric_id is None or not hasattr(
+            deps.db, "reject_article_editorially"
+        ):
+            logger.error(
+                f"Primary-source hold NOT recorded for article {request.article_id}: "
+                "no numeric id or no editorial-rejection writer"
+            )
+            return
+        try:
+            deps.db.reject_article_editorially(
+                request.numeric_id,
+                error_code="missing_primary_source",
+                reason=f"Sin fuente primaria: {reason}",
+            )
+        except Exception as e:
+            logger.error(
+                f"Primary-source hold failed for article {request.article_id}: {e}"
+            )
 
     def _release_publishing_state(
         self,
