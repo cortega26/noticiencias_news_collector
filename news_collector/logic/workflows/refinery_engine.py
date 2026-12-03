@@ -264,6 +264,9 @@ class RefineryEngine:
         self.contract_validator = contract_validator
         self.checkpoint_run_id = checkpoint_run_id
         self.checkpoint_repository = checkpoint_repository
+        # Plan 228: network resolver for primary sources, injected by the
+        # publication pipeline. None (tests, legacy callers) skips resolution.
+        self.primary_source_resolver: Optional[Callable[[str], Dict[str, Any]]] = None
         self._prepared_draft: EditorialDraft | None = None
         self._last_waiting: dict | None = None
         from news_collector.editorial.policy import EditorialPolicy
@@ -546,6 +549,41 @@ class RefineryEngine:
         self._notify_progress(phase_key, step_key, "completed" if ok else "failed")
         return result
 
+    def _attach_primary_sources(
+        self, article: Dict[str, Any], run: "_PublicationRun"
+    ) -> Dict[str, Any]:
+        """Plan 228: resolve the study/institution behind a news source.
+
+        Runs once per article: a resumed snapshot already carries the result,
+        so a page that changed later never invalidates a saved draft.
+        """
+        if self.primary_source_resolver is None or "primary_resolution" in article:
+            return article
+        from news_collector.config.sources import ALL_SOURCES
+        from news_collector.editorial.primary_sources import FIRST_PARTY_GROUPS
+
+        source = ALL_SOURCES.get(str(article.get("source_id") or "")) or {}
+        first_party = source.get("_group") in FIRST_PARTY_GROUPS
+        url = str(article.get("url") or article.get("source_url") or "")
+        try:
+            outcome = self.primary_source_resolver(url)
+        except Exception as exc:  # noqa: BLE001 - recorded, gates decide
+            logger.error(f"Primary-source resolution crashed for {url}: {exc!r}")
+            outcome = {"status": "fetch_failed", "links": [], "detail": repr(exc)}
+        run.record_stage(
+            "primary_sources",
+            True,
+            status=outcome.get("status"),
+            first_party=first_party,
+            links=[link.get("url") for link in outcome.get("links") or []],
+        )
+        return {
+            **article,
+            "primary_sources": list(outcome.get("links") or []),
+            "primary_resolution": outcome.get("status"),
+            "source_first_party": first_party,
+        }
+
     def process_single_article(
         self, article: Dict[str, Any], target_repo_obj: Any, target_dir: Path
     ) -> bool:
@@ -565,6 +603,7 @@ class RefineryEngine:
             return False
 
         article = self._normalize_article_payload(article)
+        article = self._attach_primary_sources(article, run)
 
         if (
             self.checkpoint_repository is not None

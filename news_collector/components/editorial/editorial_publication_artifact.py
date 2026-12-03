@@ -29,6 +29,7 @@ from news_collector.contracts.editorial_draft import EditorialDraft
 from news_collector.contracts.frontend_schema import AstroPost
 from news_collector.editorial.health_scope import is_health_scope
 from news_collector.editorial.hero_alt import resolve_hero_alt_text
+from news_collector.editorial.primary_sources import assign_source_roles
 from news_collector.editorial.source_integrity import (
     downgrade_unattributed_certainty,
     find_name_inconsistencies,
@@ -493,6 +494,28 @@ def _advisory_integrity_notes(model_dict: dict[str, Any], body: str) -> list[str
     return notes
 
 
+def _assign_source_roles(
+    model_dict: dict[str, Any], data: PublicationArtifactInput
+) -> list[str]:
+    """Plan 228: role every source and add the resolved primary source.
+
+    Operator-supplied ``sources`` are never touched (same rule as plan 211).
+    """
+    raw = data.raw_text if isinstance(data.raw_text, dict) else {}
+    sources = model_dict.get("sources")
+    if raw.get("sources") or not isinstance(sources, list):
+        return []
+    roled, notes = assign_source_roles(
+        [s for s in sources if isinstance(s, dict)],
+        primary_links=raw.get("primary_sources") or [],
+        source_url=data.source_url,
+        source_first_party=bool(raw.get("source_first_party")),
+        report_missing="primary_resolution" in raw,
+    )
+    model_dict["sources"] = roled
+    return notes
+
+
 def _apply_source_integrity(
     model_dict: dict[str, Any],
     data: PublicationArtifactInput,
@@ -506,6 +529,7 @@ def _apply_source_integrity(
     ``verified_fact_check``.
     """
     notes = _ground_generated_sources(model_dict, data)
+    notes += _assign_source_roles(model_dict, data)
     notes += _lower_categorical_claims(model_dict, caveated=requires_uncertainty_note)
     body, body_notes = _sanitize_body(data.final_content)
     notes += body_notes

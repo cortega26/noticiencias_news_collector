@@ -738,6 +738,11 @@ def run_publication_pipeline(  # noqa: C901
         contract_validator=validate_collector_payload,
     )
     engine.stage_listener = stage_listener
+    from news_collector.enrichment.primary_source_resolver import (
+        resolve_primary_sources,
+    )
+
+    engine.primary_source_resolver = resolve_primary_sources
     engine.progress_listener = progress_listener
 
     try:
