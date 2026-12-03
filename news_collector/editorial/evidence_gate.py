@@ -59,6 +59,18 @@ _ACRONYM_EQUIVALENTS: Dict[str, Tuple[str, ...]] = {
     "rmn": ("mri",),
     "pib": ("gdp",),
     "uci": ("icu",),
+    # Plan 226: frequent Spanish forms the English sources spell differently.
+    "eeuu": ("us", "u.s", "usa", "united states", "american"),
+    "eua": ("us", "u.s", "usa", "united states", "american"),
+    "otan": ("nato",),
+    "ocde": ("oecd",),
+    "epoc": ("copd",),
+    "ela": ("als", "amyotrophic"),
+    "tdah": ("adhd",),
+    "vph": ("hpv",),
+    "vrs": ("rsv",),
+    "its": ("sti", "std"),
+    "ecg": ("ekg", "electrocardiogram"),
 }
 # Boilerplate or structural tokens that never need evidence: the AI image
 # disclosure ("generada con IA") and the "EE. UU." fragments.
@@ -212,6 +224,36 @@ def _distinct(items: Iterable[UnsupportedSpecific]) -> Tuple[UnsupportedSpecific
             seen.add(key)
             unique.append(item)
     return tuple(unique)
+
+
+def gate_markdown(
+    body: str, headlines: Dict[str, Any], enrichment: Dict[str, Any]
+) -> str:
+    """Markdown with the claim-bearing fields of a draft that has no frontmatter yet.
+
+    Lets the editor run the same gate before assembly (plan 226), with the
+    fields ``extract_claim_segments`` reads; media and identity are irrelevant.
+    """
+    import yaml
+
+    meta: Dict[str, Any] = {
+        "title": headlines.get("direct") or headlines.get("title") or "",
+        "excerpt": headlines.get("excerpt") or "",
+        "headlines_variants": {
+            key: headlines[key] for key in ("question", "benefit") if headlines.get(key)
+        },
+    }
+    for key in (
+        "summary_points",
+        "why_it_matters",
+        "fact_check",
+        "confidence",
+        "uncertainty_note",
+    ):
+        if enrichment.get(key):
+            meta[key] = enrichment[key]
+    front = yaml.safe_dump(meta, allow_unicode=True, sort_keys=False, width=1000)
+    return f"---\n{front}---\n\n{body}"
 
 
 def evaluate_evidence_gate(

@@ -143,6 +143,31 @@ _VAGUE = (
     (r"decenas", ("dozens", "tens of", "ten ")),
     (r"cientos|centenares", ("hundreds", "hundred")),
 )
+# Plan 226: a vague Spanish quantity is also grounded by an exact source figure
+# of that magnitude ("miles de usuarios" for "200,000 people"). Exponent range
+# of the figure (10**lo .. 10**hi) that each form summarizes.
+_VAGUE_MAGNITUDE = {
+    "miles": (3, 5),
+    "millones": (6, 8),
+    "billones": (9, 14),
+    "decenas": (1, 1),
+    "cientos": (2, 2),
+    "centenares": (2, 2),
+}
+_FIGURE_RE = re.compile(
+    r"(?<![\w.,])\d{1,3}(?:[,\u00a0 ]\d{3})+(?![\d])|(?<![\w.,])\d+(?![\d,.]\d)"
+)
+
+
+def _source_magnitudes(source: str) -> set[int]:
+    """Decimal exponents of the plain figures in ``source`` (12 -> 1, 200,000 -> 5)."""
+    out: set[int] = set()
+    for raw in _FIGURE_RE.findall(source):
+        digits = re.sub(r"\D", "", raw)
+        if digits and int(digits) > 0:
+            out.add(len(digits.lstrip("0")) - 1)
+    return out
+
 
 _SCOPE = (
     (
@@ -405,9 +430,18 @@ def _check_numbers(
 def _check_vague(field_name: str, text: str, source: str) -> List[GroundingFinding]:
     out = []
     folded = _fold(text)
+    magnitudes = _source_magnitudes(source)
     for pattern, alternatives in _VAGUE:
         for m in re.finditer(_WORD_BOUNDARY.format(f"(?:{pattern})"), folded):
             if any(a in source for a in alternatives):
+                continue
+            lo, hi = _VAGUE_MAGNITUDE.get(m.group(0), (99, 99))
+            if (
+                m.group(0) == "miles"
+                and folded[m.end() : m.end() + 12] == " de millones"
+            ):
+                lo, hi = 9, 11  # "miles de millones" is billions, not thousands
+            if any(lo <= mag <= hi for mag in magnitudes):
                 continue
             before = folded[max(0, m.start() - 16) : m.start()]
             if re.search(r"[\d$€]\s*$", before) or re.search(

@@ -44,6 +44,10 @@ from news_collector.components.editorial.editorial_publication_artifact import (
     prepare_editorial_draft,
 )
 from news_collector.components.editorial.editorial_stages import EditorialStage
+from news_collector.components.editorial.evidence_repair import (
+    EvidenceRepairHooks,
+    run_evidence_repair,
+)
 from news_collector.components.editorial.fact_check_correction import (
     DerivedArticle,
     DisputedClaim,
@@ -55,6 +59,11 @@ from news_collector.contracts.editorial_draft import EditorialDraft
 from news_collector.editorial.category_resolver import EditorialCategoryResolver
 from news_collector.editorial.draft_identity import editorial_text_sha256
 from news_collector.editorial.evidence_brief import build_evidence_brief
+from news_collector.editorial.evidence_gate import (
+    GATE_ERROR_CODE as EVIDENCE_GATE_ERROR_CODE,
+)
+from news_collector.editorial.evidence_gate import UnsupportedSpecific
+from news_collector.editorial.grounding import build_source_text
 from news_collector.editorial.health_claims import find_guarantee_language
 from news_collector.editorial.readability import check_english_spillover, check_headline
 from news_collector.editorial.voice_tics import check_voice_tics
@@ -2400,6 +2409,64 @@ class EditorAgent:
             )
         return corrected
 
+    def _repair_unsupported_specifics(
+        self,
+        content: str,
+        unsupported: tuple[UnsupportedSpecific, ...],
+        source_content: str,
+        context: dict | None,
+    ) -> str:
+        """Plan 226: remove or source-ground the specifics the gate would block.
+
+        Same contract as the fact-check correction: the drafting model gets the
+        source and the list, and the result must keep a publishable body and
+        pass the technical review (Stage 3).
+        """
+        system_prompt = self.prompts.get("evidence_gate_repair", {}).get("system", "")
+        if not system_prompt:
+            raise GeneratedArticleValidationError(
+                "prompt 'evidence_gate_repair' no configurado",
+                error_code=EVIDENCE_GATE_ERROR_CODE,
+            )
+        listing = "\n".join(
+            f"- {item.kind}: «{item.value}»"
+            + (f" (campo: {item.field})" if item.field and item.field != "body" else "")
+            for item in unsupported
+        )
+        prompt = (
+            "## Datos que la fuente no contiene\n\n"
+            f"{_format_untrusted_block(listing, 'DATOS_NO_CONFIABLES')}\n\n"
+            "## Contexto situacional\n\n"
+            f"{self._format_editor_context_block(context)}\n\n"
+            "## Contenido fuente original\n\n"
+            f"{_format_untrusted_block(_source_for_verification(source_content), 'FUENTE_NO_CONFIABLE')}\n\n"
+            "## Artículo a reparar\n\n"
+            f"{_format_untrusted_block(content, 'ARTICULO_BASE_NO_CONFIABLE')}"
+        )
+        logger.info(
+            "Repairing {} unsupported specific(s) before the evidence gate.",
+            len(unsupported),
+        )
+        repaired = self._extract_markdown_content(
+            self._send_prompt(
+                prompt,
+                system=_system_with_untrusted_data_policy(system_prompt),
+                model=self.editor_model,
+            )
+        )
+        if not _extract_publishable_body(repaired or ""):
+            raise GeneratedArticleValidationError(
+                "la reparación de respaldo no produjo un cuerpo publicable",
+                error_code=EVIDENCE_GATE_ERROR_CODE,
+            )
+        technical = self._critic_pass(repaired)
+        if not technical[0]:
+            raise GeneratedArticleValidationError(
+                f"la reparación de respaldo no supera la revisión técnica: {technical[1]}",
+                error_code=EVIDENCE_GATE_ERROR_CODE,
+            )
+        return repaired
+
     def _claim_still_asserted(self, content: str, claim: DisputedClaim) -> bool | None:
         """Plan 205 residual check: does the corrected body still assert it?
 
@@ -2745,6 +2812,7 @@ class EditorAgent:
         # prompt), so a stale verdict can never block a different article.
         self.last_critic_verdict = None
         self.last_review_notes = ""
+        self.last_evidence_repair: dict | None = None
         self.last_technical_verdict = {
             "approved": False,
             "verification_status": "unverified",
@@ -3269,6 +3337,39 @@ class EditorAgent:
             )
 
         derived = _derive_publishable(final_content)
+
+        # --- STAGE 6b: Evidence-gate repair (plan 226) ---
+        # The publication gate (plan 212) blocks drafts carrying specifics the
+        # source lacks. Run it here first and give the drafting model one
+        # bounded chance to remove them, so a fixable draft does not cost the
+        # day. The engine gate still runs later and still fails closed.
+        evidence_repair = run_evidence_repair(
+            derived,
+            build_source_text(raw_text) if isinstance(raw_text, dict) else content,
+            EvidenceRepairHooks(
+                repair=lambda body, unsupported: self._repair_unsupported_specifics(
+                    body, unsupported, content, editor_context
+                ),
+                rederive=_derive_publishable,
+            ),
+        )
+        self.last_evidence_repair = evidence_repair.record
+        if evidence_repair.repaired:
+            derived = evidence_repair.article
+            # A resume must not fall back to the unrepaired body.
+            self._write_editorial_cache_if_valid(cache_s2, derived.content)
+            cache_s2_5.unlink(missing_ok=True)
+            logger.info(
+                "Evidence repair for {}: {}",
+                article_id,
+                evidence_repair.record["decision"],
+            )
+        elif evidence_repair.record["decision"] != "clean":
+            logger.warning(
+                "Evidence repair for {} did not help: {}",
+                article_id,
+                evidence_repair.record.get("attempts"),
+            )
         final_content = derived.content
         headlines = derived.headlines
         enrichment_fields = derived.enrichment_fields
@@ -3419,6 +3520,15 @@ class EditorAgent:
                     "\n\nCorrecciones automáticas por verificación de respaldo:\n\n"
                     + json.dumps(correction.record, ensure_ascii=False, indent=2)
                     if correction.corrected
+                    else ""
+                )
+                + (
+                    "\n\nReparación previa al control de respaldo (plan 226):\n\n"
+                    + json.dumps(
+                        self.last_evidence_repair, ensure_ascii=False, indent=2
+                    )
+                    if (self.last_evidence_repair or {}).get("decision", "clean")
+                    != "clean"
                     else ""
                 )
                 + "\n\nAporte observado y asuntos pendientes:\n\n"
