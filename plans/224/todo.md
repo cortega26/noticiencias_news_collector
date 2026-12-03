@@ -13,5 +13,11 @@
 - [x] Run targeted, contract, serving-boundary, lint, typecheck, docs, and admin
       UI validation; record evidence in tests/results.md. Defer the broad suite
       during iteration to avoid slowing the improvement loop.
-- [x] Leave production deployment and credential provisioning for a separately
-      authorized operations step.
+- [x] Separate production deployment from local implementation and wait for
+      explicit authorization before activating it.
+- [x] Send HTTP PUT explicitly from the collector upload step and add a
+      regression test that checks the workflow method.
+- [x] Deploy the reviewed source-health backport and configure the dedicated
+      service/Actions token and production URL after explicit authorization.
+- [ ] Rerun collection and verify an authenticated GET returns the uploaded
+      snapshot with status=available.

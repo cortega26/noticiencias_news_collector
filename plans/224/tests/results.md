@@ -46,6 +46,23 @@ local sync-handler threadpool remains unverified.
 - Broad `make type` and `make test` were deferred to keep the nearly 5K-test
   suite out of the development loop. Run the broad suite at the CI or
   pre-integration checkpoint.
-- Production `SOURCE_HEALTH_INGEST_TOKEN`, GitHub secret, repository URL
-  variable, deployment, and live upload were not configured or executed. The
-  scheduled workflow will warn and skip upload until those values are set.
+- Production values were intentionally absent during the local implementation;
+  the later authorized activation and upload attempt are recorded below.
+
+## Production activation attempt and method fix
+
+- The authorized compatibility backport `bdd1f60b` is deployed to the
+  production serving host. Only source-health contracts, API handling, and
+  atomic snapshot files were replaced; no database schema or dependency was
+  changed. The service restarted with local and public `/readyz` returning
+  `{"status":"ready"}`.
+- The dedicated service/Actions token and repository URL variable are
+  configured. The secret value is not recorded here.
+- Workflow-dispatch run `47000967373` completed collection and produced the
+  local export, then failed the upload step with HTTP 405. The cause was that
+  `curl --data-binary` defaults to POST while the API endpoint accepts PUT.
+- The upload now passes `--request PUT`. A focused regression test failed
+  before this fix and passes afterward; the upload shell passes `bash -n`, and
+  targeted Ruff/Black checks pass.
+- One successful production upload and the resulting authenticated GET remain
+  pending a rerun of the collector workflow.
