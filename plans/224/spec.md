@@ -59,6 +59,8 @@ collector's current envelope when a file is present.
 - The workflow reads SOURCE_HEALTH_UPLOAD_URL from a repository variable and
   SOURCE_HEALTH_INGEST_TOKEN from a repository secret. Missing values produce
   a warning; configured upload URLs must use HTTPS.
+- The upload command explicitly sends HTTP PUT; curl's `--data-binary` option
+  alone defaults to POST. A workflow regression test protects this method.
 - Snapshot freshness threshold is 96 hours, matching the Mon/Wed/Fri schedule
   with one missed-run grace period.
 
