@@ -1192,6 +1192,16 @@ class DailyPublishConfig(StrictModel):
         le=600,
         description="Plan 225: overall budget for one day's run (keep < systemd timeout).",
     )
+    audience_fit: bool = Field(
+        default=True,
+        description="Plan 229: reorder the shortlist by audience fit (one LLM call/day).",
+    )
+    audience_pool_size: int = Field(
+        default=15,
+        ge=2,
+        le=50,
+        description="Plan 229: how many top candidates the audience ranking judges.",
+    )
     alert_github_issue: bool = Field(
         default=True,
         description="Plan 225: open/comment a GitHub issue on a day without a PR.",

@@ -190,6 +190,8 @@
 | daily_publish.max_attempts | int | 3 | Plan 225: candidates tried per day when a run fails. |  |  |
 | daily_publish.image_wait_minutes | int | 30 | Plan 225: wait for the generated hero image before giving up. |  |  |
 | daily_publish.deadline_minutes | int | 120 | Plan 225: overall budget for one day's run (keep < systemd timeout). |  |  |
+| daily_publish.audience_fit | bool | true | Plan 229: reorder the shortlist by audience fit (one LLM call/day). |  |  |
+| daily_publish.audience_pool_size | int | 15 | Plan 229: how many top candidates the audience ranking judges. |  |  |
 | daily_publish.alert_github_issue | bool | true | Plan 225: open/comment a GitHub issue on a day without a PR. |  |  |
 | daily_publish.retry_cooldown_days | int | 14 | Plan 225: days before a failed candidate can be tried again. |  |  |
 | llm_endpoints | list | [] | Extra OpenAI-compatible LLM endpoints (see LLMEndpointConfig). |  |  |
