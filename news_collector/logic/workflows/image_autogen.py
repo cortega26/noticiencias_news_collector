@@ -53,6 +53,35 @@ No hagas nada más.
 """
 
 
+# Output that proves the generator itself is unusable, not the article: a broken
+# Codex config, an exhausted ChatGPT quota or a logged-out CLI. These must not
+# spend an article's attempts (plan 225: a truncated ~/.codex/rules line parked
+# two articles for a week), and they pause the queue instead of hammering it.
+ENVIRONMENT_ERROR_MARKERS = (
+    "error loading rules",
+    "error loading config",
+    "usage limit",
+    "purchase more credits",
+    "you've hit",
+    "you\u2019ve hit",
+    "not logged in",
+    "please log in",
+    "401 unauthorized",
+    "codex cli not found",
+)
+ENVIRONMENT_BACKOFF_SECONDS = 30 * 60
+HEALTH_FILE = "_environment.json"
+
+
+class ImageEnvironmentError(RuntimeError):
+    """The image tool cannot work at all; no article is at fault."""
+
+
+def is_environment_error(text: str) -> bool:
+    lowered = (text or "").lower()
+    return any(marker in lowered for marker in ENVIRONMENT_ERROR_MARKERS)
+
+
 class ImageTool(Protocol):
     def generate(
         self, prompt: str, checklist: list[str], workdir: Path
@@ -117,7 +146,7 @@ class CodexImageTool:
     ) -> GeneratedImage:
         binary = shutil.which(self.codex_bin)
         if binary is None:
-            raise RuntimeError(f"Codex CLI not found: {self.codex_bin!r}")
+            raise ImageEnvironmentError(f"Codex CLI not found: {self.codex_bin!r}")
         (workdir / "prompt.txt").write_text(prompt, encoding="utf-8")
         (workdir / "checklist.txt").write_text("\n".join(checklist), encoding="utf-8")
         # Codex expects a repository; an empty one keeps it inside workdir.
@@ -153,9 +182,10 @@ class CodexImageTool:
         hero = workdir / "hero.png"
         if result.returncode != 0 or not hero.is_file():
             tail = (result.stderr or result.stdout or "").strip()[-300:]
-            raise RuntimeError(
-                f"Codex produced no image (exit {result.returncode}): {tail}"
-            )
+            message = f"Codex produced no image (exit {result.returncode}): {tail}"
+            if is_environment_error(f"{result.stderr}\n{result.stdout}"):
+                raise ImageEnvironmentError(message)
+            raise RuntimeError(message)
         review: dict[str, Any] = {}
         try:
             review = json.loads((workdir / "review.json").read_text(encoding="utf-8"))
@@ -190,6 +220,10 @@ class ImageAutoGenerator:
         self.provider_factory = provider_factory
         self.state_dir = Path(state_dir)
         self.max_attempts = max_attempts
+        self._paused_until = 0.0
+        self._clock: Callable[[], float] = lambda: datetime.now(
+            timezone.utc
+        ).timestamp()
 
     # -- attempt ledger -----------------------------------------------------
     def _state_path(self, slug: str) -> Path:
@@ -226,17 +260,59 @@ class ImageAutoGenerator:
                 found.append(cp)
         return found
 
+    # -- environment health ------------------------------------------------
+    def environment_health(self) -> dict[str, Any] | None:
+        """Last generator-wide failure, or None when the tool last worked."""
+        try:
+            return dict(
+                json.loads((self.state_dir / HEALTH_FILE).read_text(encoding="utf-8"))
+            )
+        except (OSError, ValueError):
+            return None
+
+    def _environment_failed(self, slug: str, err: Exception) -> None:
+        previous = self.environment_health() or {}
+        now = datetime.now(timezone.utc).isoformat()
+        payload = {
+            "error": str(err)[:500],
+            "since": previous.get("since") or now,
+            "last_seen": now,
+            "failures": int(previous.get("failures", 0)) + 1,
+            "article": slug,
+        }
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        (self.state_dir / HEALTH_FILE).write_text(json.dumps(payload), encoding="utf-8")
+        self._paused_until = self._clock() + ENVIRONMENT_BACKOFF_SECONDS
+        logger.error(
+            "Image autogen PAUSED {} min: the image tool is unusable ({}); "
+            "no article attempt was spent. Fix the tool, then it resumes.",
+            ENVIRONMENT_BACKOFF_SECONDS // 60,
+            payload["error"],
+        )
+
+    def _environment_ok(self) -> None:
+        path = self.state_dir / HEALTH_FILE
+        if path.exists():
+            path.unlink()
+            logger.info("Image autogen tool recovered")
+
     def run_once(self) -> int:
         """Generate at most one image; return how many were registered."""
+        if self._clock() < self._paused_until:
+            return 0
         for cp in self.pending():
             slug = cp.image_brief_slug
             try:
                 self.generate_for(cp)
+            except ImageEnvironmentError as err:
+                self._environment_failed(slug, err)
+                return 0
             except Exception as err:  # noqa: BLE001 - one article never stops the queue
                 logger.warning("Image autogen failed for {}: {}", slug, err)
                 self._record(slug, error=str(err)[:500])
                 continue
             self._record(slug, error=None)
+            self._environment_ok()
             return 1
         return 0
 

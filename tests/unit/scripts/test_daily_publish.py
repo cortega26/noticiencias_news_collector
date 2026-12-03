@@ -19,6 +19,10 @@ CFG = SimpleNamespace(
     categories=["medicine", "biology", "technology", "artificial_intelligence"],
     min_score=0.5,
     collect_timeout_minutes=1,
+    max_attempts=3,
+    image_wait_minutes=30,
+    deadline_minutes=120,
+    retry_cooldown_days=14,
 )
 
 
@@ -35,15 +39,48 @@ def item(id_, category, score, **extra):
 
 
 class FakeClient:
-    def __init__(self, items, *, active=False, collect_states=("succeeded",)):
+    """Admin API double.
+
+    ``outcomes`` maps article id -> list of run statuses the run walks
+    through when polled (the last one repeats). ``start`` maps article id ->
+    the POST /publish answer status (default ``queued``).
+    """
+
+    def __init__(
+        self,
+        items,
+        *,
+        active=False,
+        collect_states=("succeeded",),
+        outcomes=None,
+        start=None,
+        error_code="editorial_unsupported_specifics",
+    ):
         self.items = items
         self.active = active
         self.collect_states = list(collect_states)
+        self.outcomes = {k: list(v) for k, v in (outcomes or {}).items()}
+        self.start = start or {}
+        self.error_code = error_code
         self.posts = []
+        self.runs = {}
 
     def get(self, path, **params):
         if path == "/v1/admin/publish/status":
-            return {"active": self.active}
+            if "run_id" not in params:
+                return {"active": self.active}
+            article = self.runs[params["run_id"]]
+            seq = self.outcomes.get(article, ["succeeded"])
+            state = seq.pop(0) if len(seq) > 1 else seq[0]
+            return {
+                "run_id": params["run_id"],
+                "status": state,
+                "pr_url": f"https://pr/{article}" if state == "succeeded" else None,
+                "error": "blocked" if state == "failed" else None,
+                "summary": {
+                    "error_code": self.error_code if state == "failed" else None
+                },
+            }
         if path == "/v1/admin/collect/status":
             return {"status": self.collect_states.pop(0)}
         if path == "/v1/admin/articles":
@@ -53,7 +90,22 @@ class FakeClient:
 
     def post(self, path, payload):
         self.posts.append((path, payload))
-        return {"run_id": "77", "status": "queued"}
+        if path == "/v1/admin/publish":
+            article = payload["article_id"]
+            run_id = str(100 + len(self.runs))
+            self.runs[run_id] = article
+            return {"run_id": run_id, "status": self.start.get(article, "queued")}
+        return {"run_id": "c1", "status": "queued"}
+
+
+def run(client, tmp_path, today="2026-10-28", **kw):
+    return dp.run(
+        client, CFG, today=today, marker_dir=tmp_path, sleep=lambda s: None, **kw
+    )
+
+
+def published(client):
+    return [p[1]["article_id"] for p in client.posts if p[0] == "/v1/admin/publish"]
 
 
 def test_pick_candidate_filters_topic_score_and_state():
@@ -67,25 +119,126 @@ def test_pick_candidate_filters_topic_score_and_state():
     ]
     assert dp.pick_candidate(items, CFG.categories, 0.5)["id"] == 6
     assert dp.pick_candidate([item(1, "space", 0.9)], CFG.categories, 0.5) is None
+    assert dp.pick_candidate(items, CFG.categories, 0.5, {6})["id"] == 3
 
 
-def test_run_collects_publishes_and_marks_the_day(tmp_path):
+def test_run_collects_publishes_waits_for_the_pr_and_marks_the_day(tmp_path):
     client = FakeClient(
-        [item(3, "medicine", 0.8)], collect_states=["running", "succeeded"]
+        [item(3, "medicine", 0.8)],
+        collect_states=["running", "succeeded"],
+        outcomes={3: ["queued", "running", "succeeded"]},
     )
-    result = dp.run(
-        client, CFG, today="2026-10-28", marker_dir=tmp_path, sleep=lambda s: None
-    )
-    assert result["outcome"] == "publishing" and result["article_id"] == 3
+    result = run(client, tmp_path)
+    assert result["outcome"] == "pr_created" and result["article_id"] == 3
+    assert result["pr_url"] == "https://pr/3"
     assert client.posts == [
         ("/v1/admin/collect", {"dry_run": False}),
         ("/v1/admin/publish", {"article_id": 3}),
     ]
     marker = json.loads((tmp_path / "2026-10-28.json").read_text())
-    assert marker["run_id"] == "77"
-    # Same day again: nothing else happens.
-    again = dp.run(client, CFG, today="2026-10-28", marker_dir=tmp_path)
+    assert marker["run_id"] == "100" and marker["outcome"] == "pr_created"
+    again = run(client, tmp_path)
     assert again["outcome"] == "already_done" and len(client.posts) == 2
+
+
+def test_failed_run_tries_the_next_candidate_the_same_day(tmp_path):
+    """Nov 2026: one evidence-gate hold used to cost the whole day."""
+    client = FakeClient(
+        [item(1, "medicine", 0.9), item(2, "biology", 0.8)],
+        outcomes={1: ["running", "failed"], 2: ["succeeded"]},
+    )
+    result = run(client, tmp_path, collect=False)
+    assert published(client) == [1, 2]
+    assert result["outcome"] == "pr_created" and result["article_id"] == 2
+    assert [a["outcome"] for a in result["attempts"]] == ["failed", "succeeded"]
+    ledger = json.loads((tmp_path / dp.LEDGER_NAME).read_text())
+    assert ledger["1"]["error_code"] == "editorial_unsupported_specifics"
+
+
+def test_attempts_are_bounded_and_a_day_without_pr_alerts(tmp_path):
+    client = FakeClient(
+        [item(i, "medicine", 0.9 - i / 100) for i in range(1, 6)],
+        outcomes={i: ["failed"] for i in range(1, 6)},
+    )
+    result = run(client, tmp_path, collect=False)
+    assert published(client) == [1, 2, 3]
+    assert result["outcome"] == "no_pr"
+    assert (tmp_path / "ALERT-2026-10-28.json").exists()
+    assert not (tmp_path / "2026-10-28.json").exists()  # the day stays open
+
+
+def test_article_parked_for_an_image_is_never_picked_again(tmp_path):
+    """Dec 1-2 2026: article 8527, parked since Nov 26, took both days."""
+    (tmp_path / "2026-11-26.json").write_text(
+        json.dumps(
+            {"outcome": "publishing", "article_id": 8527, "run_status": "queued"}
+        )
+    )
+    client = FakeClient(
+        [item(8527, "artificial_intelligence", 0.91), item(9, "medicine", 0.8)],
+        outcomes={9: ["succeeded"]},
+    )
+    result = run(client, tmp_path, today="2026-12-01", collect=False)
+    assert published(client) == [9] and result["outcome"] == "pr_created"
+
+
+def test_existing_wait_answer_does_not_spend_an_attempt(tmp_path):
+    client = FakeClient(
+        [item(1, "medicine", 0.9), item(2, "biology", 0.8)],
+        start={1: "waiting_for_image"},
+        outcomes={2: ["succeeded"]},
+    )
+    result = run(client, tmp_path, collect=False)
+    assert published(client) == [1, 2]
+    assert result["article_id"] == 2 and len(result["attempts"]) == 1
+    assert json.loads((tmp_path / dp.LEDGER_NAME).read_text())["1"]["outcome"] == (
+        "waiting_for_image"
+    )
+
+
+def test_image_wait_that_resolves_counts_as_the_days_pr(tmp_path):
+    client = FakeClient(
+        [item(1, "medicine", 0.9)],
+        outcomes={
+            1: [
+                "running",
+                "waiting_for_image",
+                "waiting_for_image",
+                "running",
+                "succeeded",
+            ]
+        },
+    )
+    result = run(client, tmp_path, collect=False)
+    assert result["outcome"] == "pr_created" and result["pr_url"] == "https://pr/1"
+
+
+def test_unresolved_image_wait_marks_the_day_but_alerts(tmp_path, monkeypatch):
+    client = FakeClient([item(1, "medicine", 0.9)], outcomes={1: ["waiting_for_image"]})
+    clock = iter([0, 0, 0, 10_000, 10_000, 10_000, 10_000])
+    monkeypatch.setattr(dp.time, "monotonic", lambda: next(clock, 10_000))
+    result = run(client, tmp_path, collect=False)
+    assert result["outcome"] == "waiting_for_image"
+    assert (tmp_path / "2026-10-28.json").exists()
+    assert (tmp_path / "ALERT-2026-10-28.json").exists()
+
+
+def test_failed_candidate_cools_down_then_returns(tmp_path):
+    ledger = {"1": {"outcome": "failed", "day": "2026-10-20"}}
+    assert dp.excluded_ids(ledger, "2026-10-28", 14) == {1}
+    assert dp.excluded_ids(ledger, "2026-11-04", 14) == set()
+    assert dp.excluded_ids({"2": {"outcome": "succeeded"}}, "2027-01-01", 14) == {2}
+
+
+def test_unreadable_ledger_fails_loudly(tmp_path):
+    (tmp_path / dp.LEDGER_NAME).write_text("{not json")
+    with pytest.raises(dp.DailyPublishError, match="ledger unreadable"):
+        dp.load_ledger(tmp_path)
+
+
+def test_conflict_on_start_reports_active_publication(tmp_path):
+    client = FakeClient([item(1, "medicine", 0.9)], start={1: "running"})
+    assert run(client, tmp_path, collect=False)["outcome"] == "publication_active"
 
 
 def test_active_publication_skips_the_day(tmp_path):
@@ -97,25 +250,25 @@ def test_active_publication_skips_the_day(tmp_path):
     assert client.posts == []
 
 
-def test_no_candidate_publishes_nothing_and_leaves_no_marker(tmp_path):
+def test_no_candidate_publishes_nothing_and_alerts(tmp_path):
     client = FakeClient([item(1, "space", 0.9)])
-    result = dp.run(client, CFG, today="d", marker_dir=tmp_path, collect=False)
+    result = run(client, tmp_path, collect=False)
     assert result["outcome"] == "no_candidate"
-    assert client.posts == [] and not list(tmp_path.iterdir())
+    assert client.posts == []
+    assert [p.name for p in tmp_path.iterdir()] == ["ALERT-2026-10-28.json"]
 
 
 def test_failed_collection_still_uses_the_existing_pool(tmp_path):
     client = FakeClient([item(3, "biology", 0.6)], collect_states=["failed"])
-    result = dp.run(client, CFG, today="d", marker_dir=tmp_path, sleep=lambda s: None)
-    assert result["outcome"] == "publishing"
+    assert run(client, tmp_path)["outcome"] == "pr_created"
 
 
 def test_collection_timeout_raises(tmp_path, monkeypatch):
     client = FakeClient([], collect_states=["running"] * 5)
-    clock = iter([0, 0, 10_000, 10_000])
-    monkeypatch.setattr(dp.time, "monotonic", lambda: next(clock))
+    clock = iter([0, 0, 0, 10_000, 10_000])
+    monkeypatch.setattr(dp.time, "monotonic", lambda: next(clock, 10_000))
     with pytest.raises(dp.DailyPublishError, match="still running"):
-        dp.run(client, CFG, today="d", marker_dir=tmp_path, sleep=lambda s: None)
+        run(client, tmp_path)
 
 
 class FakeResponse:

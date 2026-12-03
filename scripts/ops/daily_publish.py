@@ -6,14 +6,20 @@ Runs once a day from a systemd timer, through the running admin API:
 1. skip if today's article was already launched (marker file) or a
    publication is active;
 2. run a collection cycle and wait for it;
-3. pick the best ready-to-publish candidate in ``[daily_publish].categories``
+3. rank the ready-to-publish candidates in ``[daily_publish].categories``
    with a score of at least ``min_score``;
-4. start its publication. The article still lands as a frontend PR for the
+4. publish the best one and wait for the outcome. The article still lands as a frontend PR for the
    owner to review; a missing image is drawn by the image generator (plan 202).
 
-Exit codes: 0 done or nothing to do, 1 an API step failed (including a 503
-when admin auth is required but ADMIN_API_KEY is unset), 2 the admin API is
-not reachable.
+Plan 225: candidates already tried (a parked image wait, an editorial hold)
+are skipped; when a run fails, the next candidate is tried, up to
+``max_attempts``; the day only counts as done once a run reaches a PR (or is
+parked waiting for its image after ``image_wait_minutes``). A day without a
+PR writes ``ALERT-<day>.json`` and exits 3.
+
+Exit codes: 0 a PR was opened (or the day was already done), 1 an API step
+failed (including a 503 when admin auth is required but ADMIN_API_KEY is
+unset), 2 the admin API is not reachable, 3 no PR today (alert written).
 """
 
 from __future__ import annotations
@@ -35,6 +41,8 @@ if str(REPO_ROOT) not in sys.path:
 
 MARKER_DIR = REPO_ROOT / "data" / "daily-publish"
 POLL_SECONDS = 20
+# Outcomes that end the day cleanly; anything else exits 3 (plan 225).
+OK_OUTCOMES = frozenset({"pr_created", "already_done", "publication_active"})
 
 
 class DailyPublishError(RuntimeError):
@@ -54,7 +62,8 @@ class AdminClient:
         )
         if response.status_code >= 400 and response.status_code != 409:
             raise DailyPublishError(f"{method} {path} -> HTTP {response.status_code}")
-        return response.json()
+        data = response.json()
+        return data if isinstance(data, dict) else {}
 
     def get(self, path: str, **params: Any) -> dict[str, Any]:
         return self._call("GET", path, params=params or None)
@@ -63,10 +72,18 @@ class AdminClient:
         return self._call("POST", path, json=payload)
 
 
-def pick_candidate(
-    items: list[dict[str, Any]], categories: list[str], min_score: float
-) -> dict[str, Any] | None:
-    """Best-scored publishable item in the focus topics, or None."""
+def rank_candidates(
+    items: list[dict[str, Any]],
+    categories: list[str],
+    min_score: float,
+    excluded: set[int] | frozenset[int] = frozenset(),
+) -> list[dict[str, Any]]:
+    """Publishable items in the focus topics, best score first.
+
+    ``excluded`` holds ids already tried by this script (a parked image wait,
+    an editorial hold or an earlier failure), so one stuck article can never
+    take every day's slot again (plan 225).
+    """
     allowed = {c.lower() for c in categories}
     eligible = [
         item
@@ -75,8 +92,20 @@ def pick_candidate(
         and not item.get("published_url")
         and str(item.get("category") or "").lower() in allowed
         and (item.get("final_score") or 0.0) >= min_score
+        and int(item.get("id") or 0) not in excluded
     ]
-    return max(eligible, key=lambda i: i.get("final_score") or 0.0, default=None)
+    return sorted(eligible, key=lambda i: i.get("final_score") or 0.0, reverse=True)
+
+
+def pick_candidate(
+    items: list[dict[str, Any]],
+    categories: list[str],
+    min_score: float,
+    excluded: set[int] | frozenset[int] = frozenset(),
+) -> dict[str, Any] | None:
+    """Best-scored publishable item in the focus topics, or None."""
+    ranked = rank_candidates(items, categories, min_score, excluded)
+    return ranked[0] if ranked else None
 
 
 def wait_for_collection(
@@ -96,6 +125,116 @@ def wait_for_collection(
         sleep(POLL_SECONDS)
 
 
+# -- attempt ledger -----------------------------------------------------------
+LEDGER_NAME = "attempts.json"
+
+
+def load_ledger(marker_dir: Path) -> dict[str, dict[str, Any]]:
+    """Article id -> last outcome recorded by this script.
+
+    Day markers written before plan 225 also name an article that was already
+    launched; they are folded in so the first new run does not repeat it.
+    """
+    ledger: dict[str, dict[str, Any]] = {}
+    if marker_dir.is_dir():
+        for marker in sorted(marker_dir.glob("????-??-??.json")):
+            try:
+                data = json.loads(marker.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if data.get("article_id") is not None:
+                ledger[str(data["article_id"])] = {
+                    "outcome": data.get("run_status") or data.get("outcome"),
+                    "day": marker.stem,
+                }
+    path = marker_dir / LEDGER_NAME
+    if path.is_file():
+        try:
+            ledger.update(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError) as err:
+            # Unreadable history must not silently re-enable stuck articles.
+            raise DailyPublishError(f"Attempt ledger unreadable: {path}: {err}")
+    return ledger
+
+
+def record_attempt(marker_dir: Path, article_id: int, outcome: dict[str, Any]) -> None:
+    ledger = load_ledger(marker_dir)
+    ledger[str(article_id)] = outcome
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    (marker_dir / LEDGER_NAME).write_text(
+        json.dumps(ledger, ensure_ascii=False, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+
+
+def excluded_ids(
+    ledger: dict[str, dict[str, Any]], today: str, cooldown_days: int
+) -> set[int]:
+    """Ids never to pick again today.
+
+    A parked or finished attempt is permanent: the publication either exists
+    or resumes on its own once its image is ready. A failure (editorial hold,
+    infrastructure error) cools down for ``cooldown_days`` before the article
+    can be tried again with whatever the pipeline has learned since.
+    """
+    today_date = datetime.strptime(today, "%Y-%m-%d").date()
+    out: set[int] = set()
+    for key, value in ledger.items():
+        if not key.isdecimal():
+            continue
+        outcome = str(value.get("outcome") or "")
+        if outcome in RETRYABLE_OUTCOMES:
+            try:
+                day = datetime.strptime(str(value.get("day")), "%Y-%m-%d").date()
+            except ValueError:
+                out.add(int(key))
+                continue
+            if (today_date - day).days < cooldown_days:
+                out.add(int(key))
+            continue
+        out.add(int(key))
+    return out
+
+
+RETRYABLE_OUTCOMES = frozenset({"failed", "interrupted", "cancelled", "timeout"})
+TERMINAL = frozenset({"succeeded", "failed", "interrupted", "cancelled"})
+
+
+def wait_for_run(
+    client: AdminClient,
+    run_id: str,
+    *,
+    until_not: frozenset[str],
+    deadline: float,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Poll one run until its status leaves ``until_not`` or time runs out."""
+    while True:
+        status = client.get("/v1/admin/publish/status", run_id=run_id)
+        if status.get("status") not in until_not:
+            return status
+        if time.monotonic() > deadline:
+            return {**status, "timed_out": True}
+        sleep(POLL_SECONDS)
+
+
+def alert(marker_dir: Path, today: str, result: dict[str, Any]) -> None:
+    """Make a day without a pull request loud (plan 225).
+
+    Writes ``ALERT-<day>.json`` next to the markers and prints to stderr (the
+    systemd journal); ``main`` then exits non-zero so the unit shows failed.
+    """
+    marker_dir.mkdir(parents=True, exist_ok=True)
+    (marker_dir / f"ALERT-{today}.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print(
+        "DAILY PUBLISH ALERT: no article PR today: "
+        + json.dumps(result, ensure_ascii=False),
+        file=sys.stderr,
+    )
+
+
 def run(
     client: AdminClient,
     cfg: Any,
@@ -110,6 +249,7 @@ def run(
         return {"outcome": "already_done", "marker": str(marker)}
     if client.get("/v1/admin/publish/status").get("active"):
         return {"outcome": "publication_active"}
+    deadline = time.monotonic() + getattr(cfg, "deadline_minutes", 120) * 60
 
     if collect:
         client.post("/v1/admin/collect", {"dry_run": False})
@@ -118,26 +258,92 @@ def run(
             # A failed cycle still leaves earlier candidates; carry on.
             print(f"Collection ended {collection.get('status')}; using existing pool")
 
+    ledger = load_ledger(marker_dir)
+    excluded = excluded_ids(ledger, today, getattr(cfg, "retry_cooldown_days", 14))
     listing = client.get("/v1/admin/articles", status="publishable", page_size=50)
-    candidate = pick_candidate(listing.get("data", []), cfg.categories, cfg.min_score)
-    if candidate is None:
-        return {"outcome": "no_candidate", "categories": cfg.categories}
-
-    started = client.post("/v1/admin/publish", {"article_id": candidate["id"]})
-    result = {
-        "outcome": "publishing",
-        "article_id": candidate["id"],
-        "title": candidate.get("title"),
-        "category": candidate.get("category"),
-        "final_score": candidate.get("final_score"),
-        "run_id": started.get("run_id"),
-        "run_status": started.get("status"),
-        "started_at": datetime.now(timezone.utc).isoformat(),
-    }
-    marker_dir.mkdir(parents=True, exist_ok=True)
-    marker.write_text(
-        json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+    ranked = rank_candidates(
+        listing.get("data", []), cfg.categories, cfg.min_score, excluded
     )
+    if not ranked:
+        result = {"outcome": "no_candidate", "categories": cfg.categories}
+        alert(marker_dir, today, result)
+        return result
+
+    max_attempts = getattr(cfg, "max_attempts", 3)
+    image_wait = getattr(cfg, "image_wait_minutes", 30) * 60
+    tried: list[dict[str, Any]] = []
+    for candidate in ranked:
+        if len(tried) >= max_attempts or time.monotonic() > deadline:
+            break
+        started = client.post("/v1/admin/publish", {"article_id": candidate["id"]})
+        base = {
+            "article_id": candidate["id"],
+            "title": candidate.get("title"),
+            "category": candidate.get("category"),
+            "final_score": candidate.get("final_score"),
+            "run_id": started.get("run_id"),
+            "day": today,
+        }
+        if started.get("status") in ("waiting_for_image", "succeeded"):
+            # An older request for the same article: it resumes (or already
+            # finished) on its own. Never spend today's slot on it.
+            record_attempt(
+                marker_dir, candidate["id"], {**base, "outcome": started["status"]}
+            )
+            continue
+        if started.get("status") == "running":
+            # HTTP 409: another publication owns the single-flight slot.
+            return {"outcome": "publication_active", "run_id": started.get("run_id")}
+        status = wait_for_run(
+            client,
+            str(started.get("run_id")),
+            until_not=frozenset({"queued", "running"}),
+            deadline=deadline,
+            sleep=sleep,
+        )
+        if status.get("status") == "waiting_for_image":
+            # The image generator draws it and the reconciler resumes the run.
+            status = wait_for_run(
+                client,
+                str(started.get("run_id")),
+                until_not=frozenset({"queued", "running", "waiting_for_image"}),
+                deadline=min(deadline, time.monotonic() + image_wait),
+                sleep=sleep,
+            )
+        outcome = (
+            "timeout"
+            if status.get("timed_out") and status.get("status") in ("queued", "running")
+            else str(status.get("status"))
+        )
+        attempt = {
+            **base,
+            "outcome": outcome,
+            "error_code": (status.get("summary") or {}).get("error_code"),
+            "error": (status.get("error") or "")[:300] or None,
+            "pr_url": status.get("pr_url"),
+        }
+        record_attempt(marker_dir, candidate["id"], attempt)
+        tried.append(attempt)
+        if outcome in ("succeeded", "waiting_for_image"):
+            result = {
+                **attempt,
+                "outcome": (
+                    "pr_created" if outcome == "succeeded" else "waiting_for_image"
+                ),
+                "attempts": tried,
+                "finished_at": datetime.now(timezone.utc).isoformat(),
+            }
+            marker_dir.mkdir(parents=True, exist_ok=True)
+            marker.write_text(
+                json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            if outcome == "waiting_for_image":
+                # Editorial work is saved, but no PR exists yet: still loud.
+                alert(marker_dir, today, result)
+            return result
+
+    result = {"outcome": "no_pr", "attempts": tried}
+    alert(marker_dir, today, result)
     return result
 
 
@@ -172,7 +378,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Daily publish failed: {err}", file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=False))
-    return 0
+    return 0 if result.get("outcome") in OK_OUTCOMES else 3
 
 
 if __name__ == "__main__":

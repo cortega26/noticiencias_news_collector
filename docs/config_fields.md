@@ -185,6 +185,10 @@
 | daily_publish.categories | list | ["medicine", "biology", "technology", "artificial_intelligence"] | Focus topics; only these categories are candidates. |  |  |
 | daily_publish.min_score | float | 0.0 | Below this final score nothing is published that day. |  |  |
 | daily_publish.collect_timeout_minutes | int | 45 | Wait limit for the collection run. |  |  |
+| daily_publish.max_attempts | int | 3 | Plan 225: candidates tried per day when a run fails. |  |  |
+| daily_publish.image_wait_minutes | int | 30 | Plan 225: wait for the generated hero image before giving up. |  |  |
+| daily_publish.deadline_minutes | int | 120 | Plan 225: overall budget for one day's run (keep < systemd timeout). |  |  |
+| daily_publish.retry_cooldown_days | int | 14 | Plan 225: days before a failed candidate can be tried again. |  |  |
 | llm_endpoints | list | [] | Extra OpenAI-compatible LLM endpoints (see LLMEndpointConfig). |  |  |
 | editorial_auditor | EditorialAuditorConfig |  |  |  |  |
 | editorial_auditor.enabled | bool | true | Enable the editorial auditor. |  |  |

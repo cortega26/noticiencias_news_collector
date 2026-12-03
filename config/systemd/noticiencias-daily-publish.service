@@ -8,5 +8,5 @@ Type=oneshot
 WorkingDirectory=/home/carlos/VS_Code_Projects/products/noticiencias/noticiencias_news_collector
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/home/carlos/VS_Code_Projects/products/noticiencias/noticiencias_news_collector/.venv/bin/python scripts/ops/daily_publish.py
-TimeoutStartSec=60min
+TimeoutStartSec=150min
 SyslogIdentifier=noticiencias-daily-publish
