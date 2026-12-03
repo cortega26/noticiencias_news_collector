@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess  # nosec B404 - fixed argv to the operator's gh CLI, no shell
 import sys
 import time
 from datetime import datetime, timezone
@@ -42,7 +43,10 @@ if str(REPO_ROOT) not in sys.path:
 MARKER_DIR = REPO_ROOT / "data" / "daily-publish"
 POLL_SECONDS = 20
 # Outcomes that end the day cleanly; anything else exits 3 (plan 225).
-OK_OUTCOMES = frozenset({"pr_created", "already_done", "publication_active"})
+OK_OUTCOMES = frozenset({"pr_created", "already_done"})
+IMAGE_TOOL_HEALTH = REPO_ROOT / "data" / "image-autogen" / "_environment.json"
+ALERT_MARKER = "<!-- noticiencias-daily-publish-alert -->"
+ALERT_TITLE = "Publicación diaria: día sin PR de artículo"
 
 
 class DailyPublishError(RuntimeError):
@@ -235,6 +239,112 @@ def alert(marker_dir: Path, today: str, result: dict[str, Any]) -> None:
     )
 
 
+class GitHubIssueNotifier:
+    """One open issue for daily-publish alerts; comments on repeats, closes on recovery.
+
+    Files and journal lines alone hid a broken image tool for a week (plan
+    225), so a day without a PR must reach the owner's GitHub notifications.
+    A failing ``gh`` call is printed to stderr and never raises.
+    """
+
+    def __init__(self, runner: Callable[..., Any] | None = None):
+        self._run = runner or subprocess.run
+
+    def _gh(self, *args: str) -> str | None:
+        try:
+            done = self._run(
+                ["gh", *args], capture_output=True, text=True, timeout=60, check=False
+            )
+        except (OSError, subprocess.SubprocessError) as err:
+            print(f"ALERT CHANNEL FAILED: gh {args[:2]}: {err}", file=sys.stderr)
+            return None
+        if done.returncode != 0:
+            print(
+                f"ALERT CHANNEL FAILED: gh {args[:2]}: {done.stderr.strip()[:300]}",
+                file=sys.stderr,
+            )
+            return None
+        return str(done.stdout)
+
+    def _open_issue(self) -> str | None:
+        out = self._gh(
+            "issue",
+            "list",
+            "--state",
+            "open",
+            "--search",
+            f"{ALERT_TITLE} in:title",
+            "--json",
+            "number,body",
+        )
+        if not out:
+            return None
+        for issue in json.loads(out):
+            if ALERT_MARKER in (issue.get("body") or ""):
+                return str(issue["number"])
+        return None
+
+    def alert(self, today: str, result: dict[str, Any]) -> None:
+        text = (
+            f"**{today}** — resultado `{result.get('outcome')}`\n\n"
+            "```json\n"
+            + json.dumps(result, ensure_ascii=False, indent=2)[:6000]
+            + "\n```"
+        )
+        number = self._open_issue()
+        if number:
+            self._gh("issue", "comment", number, "--body", text)
+        else:
+            self._gh(
+                "issue",
+                "create",
+                "--title",
+                ALERT_TITLE,
+                "--body",
+                f"{ALERT_MARKER}\nEl temporizador diario (plan 203/225) terminó sin "
+                "abrir un PR de artículo, o detectó una herramienta rota. Se "
+                "comenta cada repetición y se cierra solo al volver a abrir un PR.\n\n"
+                + text,
+            )
+
+    def resolve(self, today: str, result: dict[str, Any]) -> None:
+        number = self._open_issue()
+        if number:
+            self._gh(
+                "issue",
+                "close",
+                number,
+                "--comment",
+                f"{today}: recuperado, PR {result.get('pr_url')}",
+            )
+
+
+def image_tool_health(path: Path = IMAGE_TOOL_HEALTH) -> dict[str, Any] | None:
+    """The image generator's last environment failure (plan 225), if any."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as err:
+        return {"error": f"unreadable {path.name}: {err}"}
+    return data if isinstance(data, dict) else {"error": "unexpected content"}
+
+
+def notify(
+    notifier: Any, today: str, result: dict[str, Any], health: dict[str, Any] | None
+) -> None:
+    """Route one day's outcome to the owner's alert channel."""
+    if notifier is None:
+        return
+    if health:
+        result = {**result, "image_tool_unhealthy": health}
+    if result.get("outcome") in OK_OUTCOMES and not health:
+        if result.get("outcome") == "pr_created":
+            notifier.resolve(today, result)
+        return
+    notifier.alert(today, result)
+
+
 def run(
     client: AdminClient,
     cfg: Any,
@@ -247,9 +357,15 @@ def run(
     marker = marker_dir / f"{today}.json"
     if marker.exists():
         return {"outcome": "already_done", "marker": str(marker)}
-    if client.get("/v1/admin/publish/status").get("active"):
-        return {"outcome": "publication_active"}
     deadline = time.monotonic() + getattr(cfg, "deadline_minutes", 120) * 60
+    # A run still active at 07:30 (a manual publish, a resumed image wait) used
+    # to end the day silently; wait for it instead (plan 225 follow-up).
+    while client.get("/v1/admin/publish/status").get("active"):
+        if time.monotonic() > deadline:
+            result: dict[str, Any] = {"outcome": "publication_active"}
+            alert(marker_dir, today, result)
+            return result
+        sleep(POLL_SECONDS)
 
     if collect:
         client.post("/v1/admin/collect", {"dry_run": False})
@@ -361,11 +477,16 @@ def main(argv: list[str] | None = None) -> int:
         print("daily_publish disabled in config.toml; nothing to do")
         return 0
     client = AdminClient(cfg.api_url, os.environ.get("ADMIN_API_KEY", ""))
+    notifier = (
+        GitHubIssueNotifier() if getattr(cfg, "alert_github_issue", True) else None
+    )
+    today = datetime.now().strftime("%Y-%m-%d")
+    health = image_tool_health()
     try:
         result = run(
             client,
             cfg,
-            today=datetime.now().strftime("%Y-%m-%d"),
+            today=today,
             # Read at call time: the `run` default is bound at definition.
             marker_dir=MARKER_DIR,
             collect=not args.no_collect,
@@ -373,12 +494,17 @@ def main(argv: list[str] | None = None) -> int:
     except (requests.ConnectionError, requests.Timeout):
         # Also covers an API that accepts connections but never answers.
         print(f"Admin API not reachable at {cfg.api_url}", file=sys.stderr)
+        notify(notifier, today, {"outcome": "api_unreachable"}, health)
         return 2
     except DailyPublishError as err:
         print(f"Daily publish failed: {err}", file=sys.stderr)
+        notify(notifier, today, {"outcome": "api_error", "error": str(err)}, health)
         return 1
     print(json.dumps(result, ensure_ascii=False))
-    return 0 if result.get("outcome") in OK_OUTCOMES else 3
+    notify(notifier, today, result, health)
+    if health:
+        print(f"IMAGE TOOL UNHEALTHY: {health}", file=sys.stderr)
+    return 0 if result.get("outcome") in OK_OUTCOMES and not health else 3
 
 
 if __name__ == "__main__":
