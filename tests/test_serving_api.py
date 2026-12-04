@@ -159,6 +159,73 @@ def test_articles_filtering_and_why_ranked(api_client: TestClient):
     assert "health" in article["topics"]
 
 
+def test_ranked_articles_choose_one_highest_id_log_for_timestamp_ties(
+    api_client: TestClient, db_manager: DatabaseManager
+) -> None:
+    calculated_at = FIXED_NOW
+    with db_manager.get_session() as session:
+        article = Article(
+            title="Tied score-log article",
+            url="https://example.com/tied-score-log",
+            summary="Deterministic score-log selection",
+            source_id="nature",
+            source_name="Nature",
+            category="science",
+            final_score=0.88,
+            published_date=FIXED_NOW,
+            collected_date=FIXED_NOW,
+            processing_status="completed",
+            score_components={"source_credibility": 0.9},
+        )
+        control_article = Article(
+            title="Untied control article",
+            url="https://example.com/untied-control-article",
+            summary="Control article without score logs",
+            source_id="nature",
+            source_name="Nature",
+            category="science",
+            final_score=0.5,
+            published_date=FIXED_NOW,
+            collected_date=FIXED_NOW,
+            processing_status="completed",
+            score_components={"source_credibility": 0.7},
+        )
+        session.add(article)
+        session.add(control_article)
+        session.flush()
+        lower_id_log = ScoreLog(
+            article_id=article.id,
+            score_version="1.0",
+            calculated_at=calculated_at,
+            final_score=0.4,
+            score_explanation={"key_strengths": ["lower score-log id"]},
+            algorithm_weights={},
+        )
+        higher_id_log = ScoreLog(
+            article_id=article.id,
+            score_version="1.0",
+            calculated_at=calculated_at,
+            final_score=0.95,
+            score_explanation={"key_strengths": ["higher score-log id"]},
+            algorithm_weights={},
+        )
+        session.add_all([lower_id_log, higher_id_log])
+        session.flush()
+        assert lower_id_log.id < higher_id_log.id
+        article_id = article.id
+        control_article_id = control_article.id
+
+    response = api_client.get("/v1/articles", params={"page_size": 50})
+    assert response.status_code == 200
+    items = response.json()["data"]
+    item_ids = [item["id"] for item in items]
+    assert len(item_ids) == len(set(item_ids))
+    assert control_article_id in item_ids
+    matches = [item for item in items if item["id"] == article_id]
+    assert len(matches) == 1
+    assert matches[0]["why_ranked"] == ["higher score-log id"]
+
+
 def test_articles_pagination_is_stable(api_client: TestClient):
     first_page = api_client.get("/v1/articles", params={"page_size": 2})
     assert first_page.status_code == 200

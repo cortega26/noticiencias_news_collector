@@ -704,6 +704,73 @@ def test_admin_article_detail_unknown_id_returns_404(api_client: TestClient) -> 
         assert response.status_code == 404
 
 
+def test_admin_article_routes_choose_one_highest_id_log_for_timestamp_ties(
+    api_client: TestClient, db_manager: DatabaseManager
+) -> None:
+    calculated_at = datetime(2026, 8, 20, tzinfo=timezone.utc)
+    with db_manager.get_session() as session:
+        article = Article(
+            title="Tied admin score-log article",
+            url="https://example.com/tied-admin-score-log",
+            summary="Deterministic admin score-log selection",
+            source_id="nature",
+            source_name="Nature",
+            category="science",
+            final_score=0.82,
+            published_date=calculated_at,
+            collected_date=calculated_at,
+            processing_status="completed",
+            score_components={"source_credibility": 0.9},
+        )
+        session.add(article)
+        session.flush()
+        lower_id_log = ScoreLog(
+            article_id=article.id,
+            score_version="1.0",
+            calculated_at=calculated_at,
+            final_score=0.4,
+            score_explanation={"key_strengths": ["lower admin score-log id"]},
+            algorithm_weights={},
+        )
+        higher_id_log = ScoreLog(
+            article_id=article.id,
+            score_version="1.0",
+            calculated_at=calculated_at,
+            final_score=0.97,
+            score_explanation={"key_strengths": ["higher admin score-log id"]},
+            algorithm_weights={},
+        )
+        session.add_all([lower_id_log, higher_id_log])
+        session.flush()
+        assert lower_id_log.id < higher_id_log.id
+        article_id = article.id
+
+    with patch.dict(os.environ, {"ADMIN_API_KEY": "dev-admin-token"}):
+        list_response = api_client.get(
+            "/v1/admin/articles",
+            params={"status": "completed", "page_size": 50},
+            headers=_admin_headers(),
+        )
+        detail_response = api_client.get(
+            f"/v1/admin/articles/{article_id}", headers=_admin_headers()
+        )
+
+    assert list_response.status_code == 200
+    items = list_response.json()["data"]
+    item_ids = [item["id"] for item in items]
+    assert len(item_ids) == len(set(item_ids))
+    matches = [item for item in items if item["id"] == article_id]
+    assert len(matches) == 1
+    assert matches[0]["why_ranked"] == ["higher admin score-log id"]
+
+    assert detail_response.status_code == 200
+    detail = detail_response.json()
+    assert detail["latest_score"] == 0.97
+    assert detail["latest_score_explanation"]["key_strengths"] == [
+        "higher admin score-log id"
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Source health
 # ---------------------------------------------------------------------------
