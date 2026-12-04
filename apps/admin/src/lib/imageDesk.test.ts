@@ -71,6 +71,18 @@ describe('renderImageCard', () => {
     expect(host.textContent).toContain('Prompt no disponible');
   });
 
+  it('keeps the file picker keyboard reachable with a visible focus ring', () => {
+    const host = mount(brief);
+    const input = host.querySelector<HTMLInputElement>('input[type="file"]');
+    const label = input?.closest('label');
+
+    expect(input?.classList.contains('hidden')).toBe(false);
+    expect(input?.classList.contains('sr-only')).toBe(true);
+    expect(label?.className).toContain('focus-within:ring-2');
+    expect(label?.className).toContain('focus-within:ring-amber-500');
+    expect(label?.className).toContain('focus-within:ring-offset-ink-900');
+  });
+
   it('escapes quotes so brief fields cannot break out of attributes', () => {
     const host = mount({ ...brief, topic: 'x" data-evil="1' });
 

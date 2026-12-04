@@ -3,6 +3,7 @@ import { runInThisContext } from 'node:vm';
 import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pageSource from '../pages/triage.astro?raw';
+import * as collectPollGuard from './collectPollGuard';
 import * as publishProgress from './publishProgress';
 import * as publishWaiting from './publishWaiting';
 
@@ -12,7 +13,9 @@ const markup = pageSource.split('<AuthGate>')[1].split('</AuthGate>')[0];
 const mount = runInThisContext(
   `(function (require, exports) {
     ${
-      ts.transpileModule(script, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+      ts.transpileModule(script, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+      }).outputText
     }
   })`,
   { filename: 'triage.astro:test-script' }
@@ -46,18 +49,23 @@ function deferred<T>() {
 }
 
 const api = {
+  ConflictError: class ConflictError extends Error {},
+  NetworkError: class NetworkError extends Error {},
   listArticles: vi.fn(),
   getArticle: vi.fn(),
   updateAuditStatus: vi.fn(),
   rejectArticle: vi.fn(),
   clearToken: vi.fn(),
   showAuthGate: vi.fn(() => document.getElementById('auth-gate')?.classList.remove('hidden')),
+  getCollectStatus: vi.fn(),
+  startCollect: vi.fn(),
   startPublish: vi.fn(),
 };
 
 function start() {
   mount((name: string) => {
     if (name === '../lib/api') return api;
+    if (name === '../lib/collectPollGuard') return collectPollGuard;
     if (name === '../lib/publishProgress') return publishProgress;
     if (name === '../lib/publishWaiting') return publishWaiting;
     throw new Error(`Unexpected script import: ${name}`);
@@ -113,6 +121,174 @@ describe('Triage selection and queue identity', () => {
     }
     vi.restoreAllMocks();
     document.body.replaceChildren();
+  });
+
+  it('ignores overlapping ticks and responses from a superseded collect run', async () => {
+    const stale = deferred<{ status: string }>();
+    api.startCollect
+      .mockResolvedValueOnce({ detail: 'started', run_id: 'collect-1' })
+      .mockResolvedValueOnce({ detail: 'started', run_id: 'collect-2' });
+    api.getCollectStatus
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({ status: 'failed', error: 'run-2 failed' });
+
+    const ticks: Array<() => Promise<void>> = [];
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      ticks.push(handler as () => Promise<void>);
+      return ticks.length as unknown as ReturnType<typeof window.setInterval>;
+    });
+    vi.spyOn(window, 'clearInterval').mockImplementation(() => undefined);
+
+    start();
+    await vi.waitFor(() => expect(api.listArticles).toHaveBeenCalled());
+    click('#collect-btn');
+    await vi.waitFor(() => expect(ticks).toHaveLength(1));
+    const staleTick = ticks[0]();
+    await vi.waitFor(() => expect(api.getCollectStatus).toHaveBeenCalledTimes(1));
+
+    await ticks[0]();
+    expect(api.getCollectStatus).toHaveBeenCalledTimes(1);
+
+    await vi.waitFor(() =>
+      expect(requireElement<HTMLButtonElement>('#collect-btn').disabled).toBe(false)
+    );
+    click('#collect-btn');
+    await vi.waitFor(() => expect(ticks).toHaveLength(2));
+    await ticks[1]();
+    expect(requireElement('#collect-status').textContent).toContain(
+      'Falló la recopilación: run-2 failed'
+    );
+
+    stale.resolve({ status: 'queued' });
+    await staleTick;
+    expect(requireElement('#collect-status').textContent).toContain(
+      'Falló la recopilación: run-2 failed'
+    );
+    expect(api.getCollectStatus.mock.calls).toEqual([['collect-1'], ['collect-2']]);
+  });
+
+  it('ignores a stale authorization error from a superseded collect run', async () => {
+    const stale = deferred<{ status: string }>();
+    api.startCollect
+      .mockResolvedValueOnce({ detail: 'started', run_id: 'collect-1' })
+      .mockResolvedValueOnce({ detail: 'started', run_id: 'collect-2' });
+    api.getCollectStatus
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({ status: 'failed', error: 'run-2 failed' });
+
+    const ticks: Array<() => Promise<void>> = [];
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      ticks.push(handler as () => Promise<void>);
+      return ticks.length as unknown as ReturnType<typeof window.setInterval>;
+    });
+    vi.spyOn(window, 'clearInterval').mockImplementation(() => undefined);
+
+    start();
+    await vi.waitFor(() => expect(api.listArticles).toHaveBeenCalled());
+    click('#collect-btn');
+    await vi.waitFor(() => expect(ticks).toHaveLength(1));
+    const staleTick = ticks[0]();
+    await vi.waitFor(() => expect(api.getCollectStatus).toHaveBeenCalledTimes(1));
+
+    await vi.waitFor(() =>
+      expect(requireElement<HTMLButtonElement>('#collect-btn').disabled).toBe(false)
+    );
+    click('#collect-btn');
+    await vi.waitFor(() => expect(ticks).toHaveLength(2));
+    await ticks[1]();
+    expect(requireElement('#collect-status').textContent).toContain(
+      'Falló la recopilación: run-2 failed'
+    );
+
+    stale.reject(Object.assign(new Error('stale auth error'), { name: 'AuthError' }));
+    await staleTick;
+    expect(requireElement('#collect-status').textContent).toContain(
+      'Falló la recopilación: run-2 failed'
+    );
+    expect(api.clearToken).not.toHaveBeenCalled();
+    expect(api.showAuthGate).not.toHaveBeenCalled();
+    expect(requireElement('#auth-gate').classList.contains('hidden')).toBe(true);
+  });
+
+  it('keeps a newer collect status visible when an older completion timer fires', async () => {
+    api.startCollect
+      .mockResolvedValueOnce({ detail: 'started', run_id: 'collect-1' })
+      .mockResolvedValueOnce({ detail: 'started again', run_id: 'collect-2' });
+    api.getCollectStatus.mockResolvedValue({ status: 'succeeded' });
+
+    const ticks: Array<() => Promise<void>> = [];
+    const completionTimers: Array<() => void> = [];
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      ticks.push(handler as () => Promise<void>);
+      return ticks.length as unknown as ReturnType<typeof window.setInterval>;
+    });
+    vi.spyOn(window, 'clearInterval').mockImplementation(() => undefined);
+    vi.spyOn(window, 'setTimeout').mockImplementation((handler, timeout) => {
+      if (timeout === 1200 && typeof handler === 'function') {
+        completionTimers.push(handler as () => void);
+        return completionTimers.length as unknown as ReturnType<typeof window.setTimeout>;
+      }
+      return 1 as unknown as ReturnType<typeof window.setTimeout>;
+    });
+
+    start();
+    await vi.waitFor(() => expect(api.listArticles).toHaveBeenCalled());
+    click('#collect-btn');
+    await vi.waitFor(() => expect(ticks).toHaveLength(1));
+    await ticks[0]();
+    expect(completionTimers).toHaveLength(1);
+
+    click('#collect-btn');
+    await vi.waitFor(() => expect(ticks).toHaveLength(2));
+    expect(requireElement('#collect-status').textContent).toContain('started again');
+
+    completionTimers[0]();
+    expect(requireElement('#collect-status').textContent).toContain('started again');
+    expect(requireElement('#collect-status').classList.contains('hidden')).toBe(false);
+    await vi.waitFor(() => expect(api.listArticles).toHaveBeenCalledTimes(2));
+  });
+
+  it('refreshes the queue after a completed run without hiding a newer start error', async () => {
+    api.startCollect
+      .mockResolvedValueOnce({ detail: 'started', run_id: 'collect-1' })
+      .mockRejectedValueOnce(new Error('new start failed'));
+    api.getCollectStatus.mockResolvedValue({ status: 'succeeded' });
+
+    const ticks: Array<() => Promise<void>> = [];
+    const completionTimers: Array<() => void> = [];
+    vi.spyOn(window, 'setInterval').mockImplementation((handler) => {
+      ticks.push(handler as () => Promise<void>);
+      return ticks.length as unknown as ReturnType<typeof window.setInterval>;
+    });
+    vi.spyOn(window, 'clearInterval').mockImplementation(() => undefined);
+    vi.spyOn(window, 'setTimeout').mockImplementation((handler, timeout) => {
+      if (timeout === 1200 && typeof handler === 'function') {
+        completionTimers.push(handler as () => void);
+        return completionTimers.length as unknown as ReturnType<typeof window.setTimeout>;
+      }
+      return 1 as unknown as ReturnType<typeof window.setTimeout>;
+    });
+
+    start();
+    await vi.waitFor(() => expect(api.listArticles).toHaveBeenCalled());
+    click('#collect-btn');
+    await vi.waitFor(() => expect(ticks).toHaveLength(1));
+    await ticks[0]();
+    expect(completionTimers).toHaveLength(1);
+
+    click('#collect-btn');
+    await vi.waitFor(() =>
+      expect(requireElement('#collect-status').textContent).toContain(
+        'No se pudo iniciar la recopilación: new start failed'
+      )
+    );
+
+    completionTimers[0]();
+    expect(requireElement('#collect-status').textContent).toContain(
+      'No se pudo iniciar la recopilación: new start failed'
+    );
+    expect(requireElement('#collect-status').classList.contains('hidden')).toBe(false);
+    await vi.waitFor(() => expect(api.listArticles).toHaveBeenCalledTimes(2));
   });
 
   it('blocks stale buttons and shortcuts while a new detail is pending or failed', async () => {

@@ -18,12 +18,31 @@ import AdminLayout from '../layouts/AdminLayout.astro';
       </div>
     </header>
     <div id="meta" class="mb-6 flex flex-wrap gap-3"></div>
+    <div
+      id="bulk-result"
+      role="status"
+      aria-live="polite"
+      class="hidden mb-6 rounded-lg border border-ink-700 bg-ink-850/60 px-4 py-3"
+    >
+      <p id="bulk-result-summary" class="text-sm font-medium text-ink-100"></p>
+      <ul
+        id="bulk-result-details"
+        class="mt-2 list-inside list-disc space-y-1 text-sm text-ink-300"
+      >
+      </ul>
+    </div>
     <div class="card overflow-x-auto">
       <table class="w-full min-w-[720px] text-left">
         <thead>
           <tr class="border-b border-ink-700">
             <th class="px-5 py-3"
-              ><input id="select-all" type="checkbox" class="accent-amber-500" /></th
+              ><input
+                id="select-all"
+                type="checkbox"
+                class="accent-amber-500"
+                aria-label="Seleccionar hasta cinco artículos con ID de refinería"
+                title="Solo se pueden seleccionar hasta 5 artículos"
+              /></th
             >
             <th class="data-label px-5 py-3">TÍTULO</th>
             <th class="data-label px-5 py-3">ID REFINERÍA</th>
@@ -55,7 +74,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     showAuthGate,
     unpublishArticle,
   } from '../lib/api';
-  import type { AdminContentEnvelope } from '../lib/types';
+  import type { AdminBulkResetResult, AdminContentEnvelope } from '../lib/types';
 
   const rowsEl = document.getElementById('rows');
   const emptyEl = document.getElementById('empty');
@@ -63,8 +82,13 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   const toastEl = document.getElementById('toast');
   const bulkBtn = document.getElementById('bulk-reset');
   const bulkCountEl = document.getElementById('bulk-count');
+  const bulkResultEl = document.getElementById('bulk-result');
+  const bulkResultSummaryEl = document.getElementById('bulk-result-summary');
+  const bulkResultDetailsEl = document.getElementById('bulk-result-details');
   const selectAllEl = document.getElementById('select-all') as HTMLInputElement | null;
 
+  const MAX_BULK_RESET = 5;
+  const NO_REFINERY_ID_TITLE = 'Requiere refinery_id para despublicar desde el panel';
   let content: AdminContentEnvelope = { source_label: '', freshness_label: '', articles: [] };
   const selected = new Set<string>();
 
@@ -87,10 +111,54 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     window.setTimeout(() => toastEl?.classList.add('hidden'), 4000);
   }
 
+  function eligibleRefineryIds(): string[] {
+    const ids = content.articles
+      .map((article) => article.refinery_id)
+      .filter((id): id is string => typeof id === 'string' && Boolean(id.trim()));
+    return [...new Set(ids)];
+  }
+
   function updateBulkUi() {
     const count = selected.size;
     if (bulkCountEl) bulkCountEl.textContent = String(count);
     bulkBtn?.classList.toggle('hidden', count === 0);
+    if (selectAllEl) {
+      const ids = eligibleRefineryIds();
+      const selectedCount = ids.filter((id) => selected.has(id)).length;
+      selectAllEl.disabled = ids.length === 0;
+      selectAllEl.checked = ids.length > 0 && selectedCount === ids.length;
+      selectAllEl.indeterminate = selectedCount > 0 && selectedCount < ids.length;
+    }
+  }
+
+  function showBulkResult(result: AdminBulkResetResult) {
+    if (!bulkResultEl || !bulkResultSummaryEl || !bulkResultDetailsEl) return;
+
+    const failed = result.failed ?? [];
+    const notProcessed = result.not_processed ?? [];
+    const capNote = result.cap_note?.trim();
+    bulkResultSummaryEl.textContent = result.summary;
+    bulkResultDetailsEl.replaceChildren();
+
+    for (const item of failed) {
+      const detail = document.createElement('li');
+      detail.textContent = `${item.refinery_id}: ${item.error}`;
+      bulkResultDetailsEl.append(detail);
+    }
+    for (const id of notProcessed) {
+      const detail = document.createElement('li');
+      detail.textContent = `${id}: no procesado por el límite del lote`;
+      bulkResultDetailsEl.append(detail);
+    }
+    if (capNote) {
+      const detail = document.createElement('li');
+      detail.textContent = capNote;
+      bulkResultDetailsEl.append(detail);
+    }
+
+    bulkResultEl.classList.remove('hidden');
+    const hasFailures = failed.length > 0 || notProcessed.length > 0 || Boolean(capNote);
+    showToast(result.summary, hasFailures ? 'err' : 'ok');
   }
 
   async function load() {
@@ -108,24 +176,30 @@ import AdminLayout from '../layouts/AdminLayout.astro';
       rowsEl.innerHTML = content.articles
         .map((a) => {
           const id = a.refinery_id ?? a.file_name;
+          const hasRefineryId = Boolean(a.refinery_id?.trim());
           const checked = selected.has(id) ? 'checked' : '';
+          const disabled = hasRefineryId ? '' : `disabled title="${NO_REFINERY_ID_TITLE}"`;
           return `
           <tr class="border-b border-ink-800/70 transition-colors hover:bg-ink-800/40">
             <td class="px-5 py-3">
-              <input type="checkbox" class="row-check accent-amber-500" data-id="${esc(id)}" ${checked} />
+              <input type="checkbox" class="row-check accent-amber-500" data-id="${esc(id)}" data-resettable="${hasRefineryId}" ${checked} ${disabled} />
             </td>
             <td class="px-5 py-3">
               <div class="text-sm font-medium text-ink-100">${esc(a.title)}</div>
               <div class="font-mono text-[11px] text-ink-400">${esc(a.file_name)}</div>
             </td>
-            <td class="px-5 py-3 font-mono text-xs text-ink-300">${esc(a.refinery_id ?? '—')}</td>
+            <td class="px-5 py-3 font-mono text-xs text-ink-300">
+              ${esc(a.refinery_id ?? '—')}
+              ${hasRefineryId ? '' : '<span class="mt-1 block text-[11px] text-amber-400">Requiere ID de refinería para despublicar</span>'}
+            </td>
             <td class="px-5 py-3 font-mono text-xs text-ink-400">${esc(a.modified_at)}</td>
             <td class="px-5 py-3 text-right">
-              <button class="btn-danger !px-2.5 !py-1 text-xs" data-unpublish="${esc(id)}" type="button">Despublicar</button>
+              <button class="btn-danger !px-2.5 !py-1 text-xs" data-unpublish="${esc(id)}" type="button" ${disabled}>Despublicar</button>
             </td>
           </tr>`;
         })
         .join('');
+      updateBulkUi();
     } catch (e) {
       if (e instanceof Error && e.name === 'AuthError') {
         clearToken();
@@ -155,7 +229,13 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   rowsEl?.addEventListener('change', (event) => {
     const target = event.target as HTMLInputElement;
     if (!target.classList.contains('row-check')) return;
+    if (target.disabled || target.dataset.resettable !== 'true') return;
     const id = target.dataset.id ?? '';
+    if (target.checked && !selected.has(id) && selected.size >= MAX_BULK_RESET) {
+      target.checked = false;
+      showToast(`El lote admite hasta ${MAX_BULK_RESET} artículos.`, 'err');
+      return;
+    }
     if (target.checked) selected.add(id);
     else selected.delete(id);
     updateBulkUi();
@@ -163,11 +243,13 @@ import AdminLayout from '../layouts/AdminLayout.astro';
 
   rowsEl?.addEventListener('click', async (event) => {
     const target = (event.target as HTMLElement).closest('button');
-    if (!target?.dataset.unpublish) return;
+    if (!target?.dataset.unpublish || target.disabled) return;
     const id = target.dataset.unpublish;
     if (!window.confirm(`¿Despublicar "${id}"? Esto crea un commit y lo sube.`)) return;
     try {
       const result = await unpublishArticle(id);
+      selected.delete(id);
+      updateBulkUi();
       showToast(result.detail);
       await load();
     } catch (e) {
@@ -187,8 +269,8 @@ import AdminLayout from '../layouts/AdminLayout.astro';
       return;
     try {
       const result = await bulkResetContent(ids);
-      showToast(result.summary);
-      selected.clear();
+      showBulkResult(result);
+      for (const succeededId of result.succeeded ?? []) selected.delete(succeededId);
       updateBulkUi();
       await load();
     } catch (e) {
@@ -203,12 +285,23 @@ import AdminLayout from '../layouts/AdminLayout.astro';
 
   selectAllEl?.addEventListener('change', (event) => {
     const checked = (event.target as HTMLInputElement).checked;
+    const ids = eligibleRefineryIds();
+    const cappedSelectionIsActive =
+      ids.length > MAX_BULK_RESET &&
+      selected.size === MAX_BULK_RESET &&
+      ids.slice(0, MAX_BULK_RESET).every((id) => selected.has(id));
     selected.clear();
-    if (checked) {
-      content.articles.forEach((a) => selected.add(a.refinery_id ?? a.file_name));
+    if (checked && !cappedSelectionIsActive) {
+      ids.slice(0, MAX_BULK_RESET).forEach((id) => selected.add(id));
+      if (ids.length > MAX_BULK_RESET) {
+        showToast(
+          `Se seleccionaron ${MAX_BULK_RESET} de ${ids.length} artículos con ID de refinería; el lote admite hasta ${MAX_BULK_RESET}.`,
+          'err'
+        );
+      }
     }
     document.querySelectorAll<HTMLInputElement>('.row-check').forEach((cb) => {
-      cb.checked = checked;
+      cb.checked = selected.has(cb.dataset.id ?? '');
     });
     updateBulkUi();
   });

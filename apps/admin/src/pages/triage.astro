@@ -233,6 +233,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     startPublishBatch,
     updateAuditStatus,
   } from '../lib/api';
+  import { createCollectPollGuard } from '../lib/collectPollGuard';
   import {
     PUBLISH_PHASES,
     STALL_AFTER_SECONDS,
@@ -872,6 +873,8 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   const collectBtn = document.getElementById('collect-btn');
   const collectStatusEl = document.getElementById('collect-status');
   const dryRunInput = document.getElementById('dry-run') as HTMLInputElement | null;
+  const collectPollGuard = createCollectPollGuard();
+  let collectStatusGeneration = 0;
   let pollTimer: number | undefined;
 
   function renderCollectStatus(text: string) {
@@ -911,19 +914,23 @@ import AdminLayout from '../layouts/AdminLayout.astro';
 
   async function pollCollect(runId: string) {
     window.clearInterval(pollTimer);
+    const myToken = collectPollGuard.start();
     // A collection run writes files; with `uvicorn --reload` that can bounce
     // the API for a second or two. Tolerate a few transient failures instead
     // of abandoning a run that is still going.
     let transientFailures = 0;
     const MAX_TRANSIENT = 5;
     pollTimer = window.setInterval(async () => {
+      if (!collectPollGuard.tryStart(myToken)) return;
       try {
         const st = await getCollectStatus(runId);
+        if (!collectPollGuard.isCurrent(myToken)) return;
         transientFailures = 0;
         if (st.status === 'running' || st.status === 'queued') {
           renderCollectStatus(collectProgressText(runId, st));
           return;
         }
+        collectPollGuard.invalidate(myToken);
         window.clearInterval(pollTimer);
         if (st.status === 'succeeded') {
           const processed =
@@ -932,8 +939,11 @@ import AdminLayout from '../layouts/AdminLayout.astro';
           renderCollectStatus(
             `Recopilación terminada: ${processed} fuentes procesadas. Actualizando la cola…`
           );
+          const completedGeneration = collectStatusGeneration;
           setTimeout(() => {
-            collectStatusEl?.classList.add('hidden');
+            if (completedGeneration === collectStatusGeneration) {
+              collectStatusEl?.classList.add('hidden');
+            }
             resetQueue('pending');
           }, 1200);
         } else if (st.status === 'cancelled') {
@@ -946,7 +956,9 @@ import AdminLayout from '../layouts/AdminLayout.astro';
           renderCollectStatus(`Falló la recopilación: ${st.error ?? 'error desconocido'}`);
         }
       } catch (e) {
+        if (!collectPollGuard.isCurrent(myToken)) return;
         if (e instanceof Error && e.name === 'AuthError') {
+          collectPollGuard.invalidate(myToken);
           window.clearInterval(pollTimer);
           clearToken();
           showAuthGate();
@@ -961,11 +973,14 @@ import AdminLayout from '../layouts/AdminLayout.astro';
         }
         window.clearInterval(pollTimer);
         renderCollectStatus(`Falló la consulta de estado: ${(e as Error).message}`);
+      } finally {
+        collectPollGuard.finish(myToken);
       }
     }, 2000);
   }
 
   collectBtn?.addEventListener('click', async () => {
+    collectStatusGeneration += 1;
     collectBtn.setAttribute('disabled', 'true');
     try {
       const started = await startCollect(dryRunInput?.checked ?? false);

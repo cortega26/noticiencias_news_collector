@@ -86,9 +86,9 @@ export function renderImageCard(b: AdminImageBriefItem): string {
         </label>
         <div class="flex flex-wrap gap-2">
           <button class="btn-ghost !px-2.5 !py-1 text-xs" data-save="${escapeHtml(b.slug)}" type="button">Guardar cambios</button>
-          <label class="btn-ghost !px-2.5 !py-1 text-xs cursor-pointer">
+          <label class="btn-ghost !px-2.5 !py-1 text-xs cursor-pointer focus-within:ring-2 focus-within:ring-amber-500 focus-within:ring-offset-1 focus-within:ring-offset-ink-900">
             Añadir archivo
-            <input type="file" accept="image/*" class="hidden" data-upload="${escapeHtml(b.slug)}" />
+            <input type="file" accept="image/*" class="sr-only" data-upload="${escapeHtml(b.slug)}" />
           </label>
           ${
             b.status === 'editorial_image_ready'
