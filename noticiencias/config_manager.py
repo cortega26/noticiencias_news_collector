@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import tempfile
+import tomllib
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -17,11 +18,6 @@ from typing import IO, Any, Dict, Mapping, MutableMapping, Optional, Sequence
 
 from dotenv import dotenv_values
 from pydantic import ValidationError
-
-try:  # Python 3.11+
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - fallback for Py <3.11
-    import tomli as tomllib  # type: ignore[no-redef]
 
 try:
     import tomli_w as _tomli_w_imp

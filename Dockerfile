@@ -1,4 +1,4 @@
-FROM python:3.13-slim
+FROM python:3.13-slim AS base
 
 WORKDIR /app
 
@@ -36,3 +36,14 @@ ENV COLLECTION_INTERVAL_SECONDS=600
 
 # Entrypoint — preferred CLI entrypoint (see README.md "Preferred Entry Points")
 CMD ["python", "scripts/run_collector.py"]
+
+# Optional legacy Refinery UI: install its pinned dependencies without
+# changing the default collector image or its dependency set.
+FROM base AS refinery
+USER root
+COPY requirements-refinery.lock ./
+RUN pip install --no-cache-dir --no-deps --require-hashes -r requirements-refinery.lock
+USER appuser
+
+# Preserve the historical default build target (the collector image above).
+FROM base

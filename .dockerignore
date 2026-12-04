@@ -5,6 +5,7 @@
 !Dockerfile.serving
 !requirements.lock
 !requirements-security.lock
+!requirements-refinery.lock
 !pyproject.toml
 !README.md
 !LICENSE

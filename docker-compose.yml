@@ -8,6 +8,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: refinery
     container_name: noticiencias-refinery
     # Installing in editable mode inside container entrypoint for dev experience,
     # or rely on what's installed in the image.

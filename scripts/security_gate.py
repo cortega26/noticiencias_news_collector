@@ -7,14 +7,10 @@ import argparse
 import json
 import re
 import sys
+import tomllib
 from datetime import date
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - fallback for Python < 3.11
-    import tomli as tomllib  # type: ignore[no-redef, unused-ignore, import-not-found, import-untyped]
 
 GITLEAKS_CONFIG = Path(".gitleaks.toml")
 

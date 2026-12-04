@@ -30,8 +30,8 @@ def factory_reset():
         for t in tables:
             try:  # noqa: SIM105
                 cursor.execute(f"DELETE FROM {t}")  # nosec
-            except Exception:
-                pass
+            except sqlite3.OperationalError as err:
+                logger.warning("Skipping table %s during reset: %s", t, err)
 
         # 2. Reset Source Metadata
         cursor.execute("""
