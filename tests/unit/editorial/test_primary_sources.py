@@ -137,11 +137,14 @@ def test_doi_on_a_secondary_item_is_dropped_and_none_found_is_noted():
 
 
 class FakeResponse:
-    def __init__(self, status=200, body=b"", payload=None):
+    def __init__(self, status=200, body=b"", payload=None, headers=None):
         self.status_code = status
         self.content = body
         self.encoding = "utf-8"
         self._payload = payload
+        self.headers = headers or {"Content-Type": "text/html; charset=utf-8"}
+        self.closed = False
+        self.chunks_yielded = 0
 
     def raise_for_status(self):
         if self.status_code >= 400:
@@ -152,14 +155,24 @@ class FakeResponse:
     def json(self):
         return self._payload
 
+    def iter_content(self, chunk_size):
+        for offset in range(0, len(self.content), chunk_size):
+            self.chunks_yielded += 1
+            yield self.content[offset : offset + chunk_size]
+
+    def close(self):
+        self.closed = True
+
 
 class FakeSession:
     def __init__(self, routes):
         self.routes = routes
         self.calls = []
+        self.request_details = []
 
     def get(self, url, **kwargs):
         self.calls.append(url)
+        self.request_details.append((url, kwargs))
         for prefix, response in self.routes.items():
             if url.startswith(prefix):
                 return response
@@ -263,6 +276,95 @@ def test_resolver_error_paths_never_raise():
     )
     blank = FakeResponse(body=b"<html><p>no title</p></html>")
     assert resolver._page_title("https://x.edu/a", lambda *a, **k: blank) == ""
+
+
+def test_unsafe_redirect_is_rejected_before_following_it(monkeypatch):
+    redirect = FakeResponse(status=302, headers={"Location": "http://127.0.0.1/admin"})
+    session = FakeSession({DECODER: redirect})
+
+    def reject_loopback(url):
+        if "127.0.0.1" in url:
+            raise ValueError("blocked private address")
+
+    monkeypatch.setattr(resolver, "validate_url_safety", reject_loopback)
+    outcome = resolver.resolve_primary_sources(DECODER, session=session)
+
+    assert outcome["status"] == "fetch_failed"
+    assert session.calls == [DECODER]
+    assert redirect.closed
+    assert session.request_details[0][1]["allow_redirects"] is False
+    assert session.request_details[0][1]["stream"] is True
+
+
+def test_redirect_loop_stops_after_configured_maximum(monkeypatch):
+    redirect = FakeResponse(status=302, headers={"Location": "/again"})
+    session = FakeSession({"https://the-decoder.com/": redirect})
+    validated = []
+
+    def allow_test_host(url):
+        validated.append(url)
+
+    monkeypatch.setattr(resolver, "validate_url_safety", allow_test_host)
+
+    outcome = resolver.resolve_primary_sources(DECODER, session=session)
+
+    assert outcome["status"] == "fetch_failed"
+    assert len(session.calls) == resolver.MAX_REDIRECTS + 1
+    assert validated == session.calls
+    assert session.calls[0] == DECODER
+    assert (
+        session.calls[1:] == ["https://the-decoder.com/again"] * resolver.MAX_REDIRECTS
+    )
+    assert redirect.closed
+
+
+def test_html_stream_stops_at_maximum_page_bytes(monkeypatch):
+    monkeypatch.setattr(resolver, "MAX_PAGE_BYTES", 10)
+    response = FakeResponse(body=b"0123456789abcdefghijklmnop")
+    session = FakeSession({DECODER: response})
+
+    result = resolver._safe_get_html(DECODER, session.get)
+
+    assert result == (b"0123456789", "utf-8")
+    assert response.chunks_yielded == 1
+    assert response.closed
+
+
+def test_page_details_skips_non_html_content_without_parsing(monkeypatch):
+    import bs4
+
+    response = FakeResponse(
+        body=b"%PDF-1.7 binary payload",
+        headers={"Content-Type": "application/pdf"},
+    )
+    session = FakeSession({DECODER: response})
+
+    def fail_if_parsed(*args, **kwargs):
+        raise AssertionError("non-HTML response was parsed")
+
+    monkeypatch.setattr(bs4, "BeautifulSoup", fail_if_parsed)
+
+    assert resolver._page_details(DECODER, session.get) == ("", "")
+    assert response.closed
+
+
+def test_crossref_encodes_reserved_doi_characters_in_path():
+    doi = "10.1000/abc#1?x=2"
+    encoded = "https://api.crossref.org/works/10.1000/abc%231%3Fx%3D2"
+    session = FakeSession(
+        {
+            encoded: FakeResponse(
+                payload={
+                    "message": {"title": ["Confirmed"], "container-title": ["Journal"]}
+                }
+            )
+        }
+    )
+
+    result = resolver._crossref(doi, session.get)
+
+    assert result["title"] == "Confirmed"
+    assert session.calls == [encoded]
 
 
 def test_crossref_without_full_date_keeps_title_only():
