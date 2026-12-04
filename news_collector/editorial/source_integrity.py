@@ -30,6 +30,13 @@ from urllib.parse import urlsplit
 # A DOI is a stable identifier: it either appears in the evidence or it does
 # not. Trailing punctuation is not part of the identifier.
 _DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"'<>)\]]+", re.IGNORECASE)
+_EVIDENCE_DOI_RE = re.compile(
+    rf"(?<![0-9A-Za-z._/-])(?:{_DOI_RE.pattern})", _DOI_RE.flags
+)
+_DOI_RESOLVER_RE = re.compile(
+    rf"(?<![0-9A-Za-z.-])(?:https?://)?(?:dx\.)?doi\.org/({_DOI_RE.pattern})",
+    _DOI_RE.flags,
+)
 _TRAILING_PUNCT = ".,;:)]}'\""
 
 # Source dates are kept only when they are plausible for the article: not after
@@ -85,16 +92,20 @@ class SourceGrounding:
 
 
 def _is_grounded(
-    url: str, *, primary: str | None, evidence_norm: str, evidence: str
+    url: str,
+    *,
+    primary: str | None,
+    evidence_urls: frozenset[str],
+    evidence_dois: frozenset[str],
 ) -> bool:
     if primary and _norm_url(url) == primary:
         return True
     if _is_homepage(url):
         return False
-    if _norm_url(url) in evidence_norm:
+    if _norm_url(url) in evidence_urls:
         return True
     doi = _doi_of(url)
-    return doi is not None and doi in evidence.lower()
+    return doi is not None and doi in evidence_dois
 
 
 def ground_sources(
@@ -109,16 +120,31 @@ def ground_sources(
     """Keep only sources the ingested evidence supports.
 
     A source survives when its URL is the article's own ``source_url``, occurs
-    literally in ``evidence_text``, or is a DOI that occurs there. Bare
-    homepages are never sources. When nothing survives, the primary source is
-    added with the known title and publisher, so ``sources`` is never empty
-    because of this rule. A date survives only when ISO, not after the article and at most
+    as an exact normalized URL in ``evidence_text``, or is a DOI that occurs
+    there as a complete identifier. Bare homepages are never sources. When
+    nothing survives, the primary source is added with the known title and
+    publisher, so ``sources`` is never empty because of this rule. A date
+    survives only when ISO, not after the article and at most
     ``SOURCE_DATE_MAX_AGE_DAYS`` before it.
     """
     primary = _norm_url(source_url) if source_url else None
-    evidence_norm = " ".join(
-        _norm_url(m.group(0).rstrip(_TRAILING_PUNCT))
-        for m in re.finditer(r"https?://[^\s\"'<>)\]]+", evidence_text)
+    evidence_url_texts = tuple(
+        m.group(0).rstrip(_TRAILING_PUNCT)
+        for m in re.finditer(
+            r"https?://[^\s\"'<>)\]]+", evidence_text, flags=re.IGNORECASE
+        )
+    )
+    evidence_urls = frozenset(_norm_url(url) for url in evidence_url_texts)
+    evidence_dois = frozenset(
+        {
+            match.group(0).rstrip(_TRAILING_PUNCT).lower()
+            for match in _EVIDENCE_DOI_RE.finditer(evidence_text)
+        }
+        | {
+            match.group(1).rstrip(_TRAILING_PUNCT).lower()
+            for match in _DOI_RESOLVER_RE.finditer(evidence_text)
+        }
+        | {doi for url in evidence_url_texts if (doi := _doi_of(url)) is not None}
     )
     published = _as_date(article_date)
 
@@ -129,7 +155,10 @@ def ground_sources(
         item = dict(raw)
         url = str(item.get("url") or "").strip()
         if not url or not _is_grounded(
-            url, primary=primary, evidence_norm=evidence_norm, evidence=evidence_text
+            url,
+            primary=primary,
+            evidence_urls=evidence_urls,
+            evidence_dois=evidence_dois,
         ):
             dropped.append(url or str(item.get("title") or "(sin URL)"))
             continue
