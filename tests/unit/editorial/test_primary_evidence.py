@@ -85,6 +85,9 @@ class Resp:
     def json(self):
         return self._payload
 
+    def close(self):
+        pass
+
 
 @pytest.fixture(autouse=True)
 def _no_dns(monkeypatch):
