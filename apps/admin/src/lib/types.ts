@@ -241,9 +241,11 @@ export interface AdminImageBriefItem {
 }
 
 export interface AdminBulkResetResult {
-  succeeded: string[];
-  failed: Array<{ refinery_id: string; error: string }>;
+  succeeded?: string[];
+  failed?: Array<{ refinery_id: string; error: string }>;
   summary: string;
+  not_processed?: string[];
+  cap_note?: string | null;
 }
 
 export interface AdminImageBriefUploadResult {

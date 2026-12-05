@@ -83,6 +83,52 @@ def test_url_present_in_evidence_is_kept_ignoring_scheme_www_and_query() -> None
     assert result.dropped == []
 
 
+def test_url_prefix_of_evidence_url_is_dropped() -> None:
+    invented = "https://example.org/study/1"
+    result = _ground(
+        [{"title": "Invented prefix", "url": invented}],
+        evidence_text="Record: https://example.org/study/12345.",
+    )
+
+    assert result.dropped == [invented]
+    assert all(source["url"] != invented for source in result.sources)
+
+
+def test_truncated_doi_prefix_of_evidence_doi_is_dropped() -> None:
+    invented = "https://doi.org/10.1038/s41586-026"
+    result = _ground(
+        [{"title": "Invented DOI prefix", "url": invented}],
+        evidence_text="The paper DOI is 10.1038/s41586-026-09999-1.",
+    )
+
+    assert result.dropped == [invented]
+    assert all(source["url"] != invented for source in result.sources)
+
+
+def test_exact_normalized_urls_and_complete_dois_are_kept() -> None:
+    sources = [
+        {"title": "Study", "url": "http://example.org/study/12345/"},
+        {
+            "title": "Paper in prose",
+            "url": "https://doi.org/10.1038/s41586-026-09999-1",
+        },
+        {"title": "Paper in URL", "url": "https://doi.org/10.1016/j.cell.2026.02.002"},
+    ]
+    result = _ground(
+        sources,
+        evidence_text=(
+            "See HTTPS://www.example.org/study/12345/?utm_source=feed. "
+            "The complete DOI is (10.1038/s41586-026-09999-1.). "
+            "Also see https://doi.org/10.1016/j.cell.2026.02.002."
+        ),
+    )
+
+    assert result.dropped == []
+    assert [source["url"] for source in result.sources] == [
+        source["url"] for source in sources
+    ]
+
+
 def test_primary_source_is_added_when_every_generated_source_is_dropped() -> None:
     result = _ground([{"title": "Invented", "url": "https://example.org/made-up"}])
 

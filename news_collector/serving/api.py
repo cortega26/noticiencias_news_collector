@@ -626,6 +626,33 @@ def _summarize_why_ranked(  # noqa: C901
     return ["Ranked by editorial scorer"]
 
 
+def _latest_score_log_subquery(session):
+    """Select one latest ScoreLog ID per article, breaking timestamp ties by ID."""
+    latest_calculated = (
+        session.query(
+            ScoreLog.article_id.label("article_id"),
+            func.max(ScoreLog.calculated_at).label("latest_calculated"),
+        )
+        .group_by(ScoreLog.article_id)
+        .subquery()
+    )
+    return (
+        session.query(
+            ScoreLog.article_id.label("article_id"),
+            func.max(ScoreLog.id).label("latest_id"),
+        )
+        .join(
+            latest_calculated,
+            and_(
+                ScoreLog.article_id == latest_calculated.c.article_id,
+                ScoreLog.calculated_at == latest_calculated.c.latest_calculated,
+            ),
+        )
+        .group_by(ScoreLog.article_id)
+        .subquery()
+    )
+
+
 def _apply_topic_filters(query, topics: Sequence[str]):
     if not topics:
         return query
@@ -1461,14 +1488,7 @@ def create_app(  # noqa: C901
     ) -> ArticlesEnvelope:
         score_column = func.coalesce(Article.final_score, 0.0)
         with manager.get_session() as session:
-            latest_log_subquery = (
-                session.query(
-                    ScoreLog.article_id.label("article_id"),
-                    func.max(ScoreLog.calculated_at).label("latest_calculated"),
-                )
-                .group_by(ScoreLog.article_id)
-                .subquery()
-            )
+            latest_log_subquery = _latest_score_log_subquery(session)
 
             score_log_alias = aliased(ScoreLog)
 
@@ -1499,11 +1519,7 @@ def create_app(  # noqa: C901
                 )
                 .outerjoin(
                     score_log_alias,
-                    and_(
-                        score_log_alias.article_id == Article.id,
-                        score_log_alias.calculated_at
-                        == latest_log_subquery.c.latest_calculated,
-                    ),
+                    score_log_alias.id == latest_log_subquery.c.latest_id,
                 )
                 .filter(Article.processing_status == "completed")
             )
@@ -1712,14 +1728,7 @@ def create_app(  # noqa: C901
         export_scores = load_export_candidate_scores()
         score_column = func.coalesce(Article.final_score, 0.0)
         with manager.get_session() as session:
-            latest_log_subquery = (
-                session.query(
-                    ScoreLog.article_id.label("article_id"),
-                    func.max(ScoreLog.calculated_at).label("latest_calculated"),
-                )
-                .group_by(ScoreLog.article_id)
-                .subquery()
-            )
+            latest_log_subquery = _latest_score_log_subquery(session)
             score_log_alias = aliased(ScoreLog)
 
             query = (
@@ -1749,11 +1758,7 @@ def create_app(  # noqa: C901
                 )
                 .outerjoin(
                     score_log_alias,
-                    and_(
-                        score_log_alias.article_id == Article.id,
-                        score_log_alias.calculated_at
-                        == latest_log_subquery.c.latest_calculated,
-                    ),
+                    score_log_alias.id == latest_log_subquery.c.latest_id,
                 )
             )
 
@@ -1829,14 +1834,7 @@ def create_app(  # noqa: C901
         _: None = Depends(verify_admin_token),
     ) -> AdminArticleDetail:
         with manager.get_session() as session:
-            latest_log_subquery = (
-                session.query(
-                    ScoreLog.article_id.label("article_id"),
-                    func.max(ScoreLog.calculated_at).label("latest_calculated"),
-                )
-                .group_by(ScoreLog.article_id)
-                .subquery()
-            )
+            latest_log_subquery = _latest_score_log_subquery(session)
             score_log_alias = aliased(ScoreLog)
 
             row = (
@@ -1869,11 +1867,7 @@ def create_app(  # noqa: C901
                 )
                 .outerjoin(
                     score_log_alias,
-                    and_(
-                        score_log_alias.article_id == Article.id,
-                        score_log_alias.calculated_at
-                        == latest_log_subquery.c.latest_calculated,
-                    ),
+                    score_log_alias.id == latest_log_subquery.c.latest_id,
                 )
                 .filter(Article.id == article_id)
                 .first()

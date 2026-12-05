@@ -13,6 +13,7 @@ gates decide what that means.
 from __future__ import annotations
 
 from typing import Any, Callable, Optional
+from urllib.parse import quote, urljoin
 
 import requests
 
@@ -31,6 +32,9 @@ logger = get_logger().create_module_logger(__name__)
 PAGE_TIMEOUT = 15
 CROSSREF_TIMEOUT = 10
 MAX_PAGE_BYTES = 3_000_000
+MAX_REDIRECTS = 5
+_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+_HTML_CONTENT_TYPES = {"text/html", "application/xhtml+xml", "text/plain"}
 # Generic, honest client id; no personal contact data (privacy policy).
 USER_AGENT = "noticiencias-source-resolver/1.0 (+https://noticiencias.com)"
 
@@ -38,7 +42,7 @@ USER_AGENT = "noticiencias-source-resolver/1.0 (+https://noticiencias.com)"
 def _crossref(doi: str, get: Callable[..., Any]) -> dict[str, Any]:
     try:
         response = get(
-            f"https://api.crossref.org/works/{doi}",
+            f"https://api.crossref.org/works/{quote(doi.strip(), safe='/')}",
             timeout=CROSSREF_TIMEOUT,
             headers={"User-Agent": USER_AGENT},
         )
@@ -60,20 +64,69 @@ def _crossref(doi: str, get: Callable[..., Any]) -> dict[str, Any]:
     return {"title": title, "publisher": container, "date": date, "abstract": abstract}
 
 
+def _read_html_response(response: Any) -> tuple[bytes, str] | None:
+    content_type = getattr(response, "headers", {}).get("Content-Type", "")
+    media_type = content_type.split(";", 1)[0].strip().lower()
+    if media_type and media_type not in _HTML_CONTENT_TYPES:
+        return None
+
+    chunks: list[bytes] = []
+    total_bytes = 0
+    iter_content = getattr(response, "iter_content", None)
+    if callable(iter_content):
+        for chunk in iter_content(chunk_size=16_384):
+            if not chunk:
+                continue
+            remaining = MAX_PAGE_BYTES - total_bytes
+            bounded_chunk = chunk[:remaining]
+            chunks.append(bounded_chunk)
+            total_bytes += len(bounded_chunk)
+            if total_bytes >= MAX_PAGE_BYTES:
+                break
+    else:
+        chunks.append(response.content[:MAX_PAGE_BYTES])
+    return b"".join(chunks), response.encoding or "utf-8"
+
+
+def _safe_get_html(url: str, get: Callable[..., Any]) -> tuple[bytes, str] | None:
+    """Fetch a bounded HTML body, validating every redirect target."""
+    current_url = url
+    for redirect_count in range(MAX_REDIRECTS + 1):
+        validate_url_safety(current_url)
+        response = get(
+            current_url,
+            timeout=PAGE_TIMEOUT,
+            headers={"User-Agent": USER_AGENT, "Accept": "text/html"},
+            allow_redirects=False,
+            stream=True,
+        )
+        try:
+            if response.status_code in _REDIRECT_STATUSES:
+                location = getattr(response, "headers", {}).get("Location")
+                if not location:
+                    return None
+                if redirect_count >= MAX_REDIRECTS:
+                    raise ValueError("Too many redirects")
+                current_url = urljoin(current_url, location)
+                continue
+            if response.status_code != 200:
+                return None
+            return _read_html_response(response)
+        finally:
+            response.close()
+
+    raise ValueError("Too many redirects")
+
+
 def _page_details(url: str, get: Callable[..., Any]) -> tuple[str, str]:
     """``(title, main text)`` of a linked page; empty strings on failure."""
     from bs4 import BeautifulSoup
 
     try:
-        validate_url_safety(url)
-        response = get(
-            url,
-            timeout=PAGE_TIMEOUT,
-            headers={"User-Agent": USER_AGENT, "Accept": "text/html"},
-        )
-        if response.status_code != 200:
+        result = _safe_get_html(url, get)
+        if result is None:
             return "", ""
-        html = response.content[:MAX_PAGE_BYTES]
+        html, encoding = result
         soup = BeautifulSoup(html, "html.parser")
     except (requests.RequestException, ValueError) as err:
         logger.warning("Could not read {}: {}", url, err)
@@ -84,11 +137,38 @@ def _page_details(url: str, get: Callable[..., Any]) -> tuple[str, str]:
         title = " ".join(str(og["content"]).split())[:300]
     elif soup.title and soup.title.string:
         title = " ".join(soup.title.string.split())[:300]
-    return title, page_text(html.decode("utf-8", errors="replace"))
+    return title, page_text(html.decode(encoding, errors="replace"))
 
 
 def _page_title(url: str, get: Callable[..., Any]) -> str:
     return _page_details(url, get)[0]
+
+
+def _resolve_primary_link(
+    link: PrimaryLink, get: Callable[..., Any]
+) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
+    entry = link.as_dict()
+    if link.doi:
+        meta = _crossref(link.doi, get)
+        if not meta.get("title"):
+            logger.warning("DOI {} not confirmed by Crossref; skipped", link.doi)
+            return None
+        abstract = meta.pop("abstract", "")
+        entry.update({key: value for key, value in meta.items() if value})
+        entry["url"] = f"https://doi.org/{link.doi}"
+        evidence = (
+            {"url": entry["url"], "title": entry["title"], "text": abstract}
+            if abstract
+            else None
+        )
+        return entry, evidence
+
+    title, text = _page_details(link.url, get)
+    entry["title"] = title or link.anchor
+    evidence = (
+        {"url": link.url, "title": entry["title"], "text": text} if text else None
+    )
+    return entry, evidence
 
 
 def resolve_primary_sources(
@@ -107,16 +187,15 @@ def resolve_primary_sources(
         return {"status": "self_primary", "links": [], "detail": source_url}
     get = (session or requests).get
     try:
-        validate_url_safety(source_url)
-        response = get(
-            source_url,
-            timeout=PAGE_TIMEOUT,
-            headers={"User-Agent": USER_AGENT, "Accept": "text/html"},
-        )
-        response.raise_for_status()
-        html = response.content[:MAX_PAGE_BYTES].decode(
-            response.encoding or "utf-8", errors="replace"
-        )
+        result = _safe_get_html(source_url, get)
+        if result is None:
+            return {
+                "status": "fetch_failed",
+                "links": [],
+                "detail": "Could not fetch an HTML source page",
+            }
+        page_bytes, encoding = result
+        html = page_bytes.decode(encoding, errors="replace")
     except (requests.RequestException, ValueError) as err:
         logger.warning(
             "Primary-source resolution could not fetch {}: {}", source_url, err
@@ -127,28 +206,13 @@ def resolve_primary_sources(
     resolved: list[dict[str, Any]] = []
     evidence: list[dict[str, Any]] = []
     for link in links:
-        entry = link.as_dict()
-        if link.doi:
-            meta = _crossref(link.doi, get)
-            if not meta.get("title"):
-                # Unconfirmed DOI (typo, not yet registered): never cite it.
-                logger.warning("DOI {} not confirmed by Crossref; skipped", link.doi)
-                continue
-            abstract = meta.pop("abstract", "")
-            entry.update({k: v for k, v in meta.items() if v})
-            entry["url"] = f"https://doi.org/{link.doi}"
-            if abstract:
-                evidence.append(
-                    {"url": entry["url"], "title": entry["title"], "text": abstract}
-                )
-        else:
-            title, text = _page_details(link.url, get)
-            entry["title"] = title or link.anchor
-            if text:
-                evidence.append(
-                    {"url": link.url, "title": entry["title"], "text": text}
-                )
+        outcome = _resolve_primary_link(link, get)
+        if outcome is None:
+            continue
+        entry, source_evidence = outcome
         resolved.append(entry)
+        if source_evidence:
+            evidence.append(source_evidence)
     if not resolved:
         logger.warning("No primary source linked from {}", source_url)
         return {"status": "none_found", "links": [], "detail": source_url}

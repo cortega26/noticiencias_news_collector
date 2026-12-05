@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-03T20:20:55.901820+00:00",
+  "generated_at": "2026-12-05T02:47:45.434435+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -326,6 +326,15 @@
       "228",
       "229",
       "230",
+      "232",
+      "232-primary-source-resolver-ssrf-and-bounds.md",
+      "233",
+      "233-source-integrity-exact-grounding.md",
+      "234-serving-score-tiebreak-dedup.md",
+      "235",
+      "235-admin-triage-content-and-image-a11y.md",
+      "236",
+      "236-compose-refinery-and-repo-hygiene.md",
       "README.md",
       "ROADMAP.md",
       "archive",
@@ -464,18 +473,6 @@
     "spec-test-suite-audit.md": null,
     "spec-webhook-inbox-pull.md": null,
     "spec.md": null,
-    "temp_auditor_regressions/": [
-      "article_metadata"
-    ],
-    "temp_bench_data/": [
-      "article_metadata"
-    ],
-    "temp_proof_data/": [
-      "article_metadata"
-    ],
-    "temp_val_final/": [
-      "article_metadata"
-    ],
     "tests/": [
       "_plugins",
       "audit",
@@ -1575,6 +1572,23 @@
     "plans/230/spec.md",
     "plans/230/tests/8530-deep-draft.md",
     "plans/230/todo.md",
+    "plans/232-primary-source-resolver-ssrf-and-bounds.md",
+    "plans/232/spec.md",
+    "plans/232/tests/README.md",
+    "plans/232/todo.md",
+    "plans/233-source-integrity-exact-grounding.md",
+    "plans/233/spec.md",
+    "plans/233/tests/README.md",
+    "plans/233/todo.md",
+    "plans/234-serving-score-tiebreak-dedup.md",
+    "plans/235-admin-triage-content-and-image-a11y.md",
+    "plans/235/spec.md",
+    "plans/235/tests/README.md",
+    "plans/235/todo.md",
+    "plans/236-compose-refinery-and-repo-hygiene.md",
+    "plans/236/spec.md",
+    "plans/236/tests/README.md",
+    "plans/236/todo.md",
     "plans/README.md",
     "plans/ROADMAP.md",
     "plans/archive/001-externalize-committed-secrets.md",

@@ -193,7 +193,8 @@ the listing. `list_error` accompanies exit 1 and identifies the page to
 retry after fixing the listing failure. A dry run never writes, so start
 a committing import at the beginning of the range you want to persist.
 
-The token needs Workers R2 Storage Edición on the account; set the vars in
+The token needs only Object Read and List permission scoped to the
+`noticiencias-reports` bucket; no write permission is required. Set the vars in
 `.env` (placeholders in `.env.example`). Reconciling is idempotent by the
 Worker report UUID: running it twice yields exactly one row per report and
 counts duplicates instead of failing. Exit 0 means the pass produced a summary without a listing failure,
