@@ -514,8 +514,78 @@ editor_model = "qwen3.6:35b"
 headlines_model = "qwen3.6:35b"
 
 [gemini]
-model = "gemini-2.5-flash"
+# Plan 231 (2026-12-03): per-purpose Gemini 4 / 3.8 Flash routing with explicit
+# thinking_level + max_tokens so long generation uses fast LOW reasoning while
+# editorial critique and fact-check fallback use Gemini Neon.
+model = "gemini-4-hydrogen"
+thinking_level = "LOW"
+max_tokens = 32768
 timeout = 300
+
+[gemini.purposes.prescoring]
+model = "gemini-3.8-flash"
+thinking_level = "LOW"
+max_tokens = 4096
+
+[gemini.purposes.scoring]
+model = "gemini-3.8-flash"
+thinking_level = "LOW"
+max_tokens = 4096
+
+[gemini.purposes.classification]
+model = "gemini-3.8-flash"
+thinking_level = "LOW"
+max_tokens = 256
+
+[gemini.purposes.translation]
+model = "gemini-4-hydrogen"
+thinking_level = "LOW"
+max_tokens = 16384
+
+[gemini.purposes.editing]
+model = "gemini-4-hydrogen"
+thinking_level = "LOW"
+max_tokens = 32768
+
+[gemini.purposes.technical_critic]
+model = "gemini-3.8-flash"
+thinking_level = "LOW"
+max_tokens = 2048
+
+[gemini.purposes.editorial_critic]
+model = "gemini-4-neon"
+thinking_level = "LOW"
+max_tokens = 4096
+
+[gemini.purposes.headlines]
+model = "gemini-3.8-flash"
+thinking_level = "LOW"
+max_tokens = 2048
+
+[gemini.purposes.headline_critic]
+model = "gemini-4-neon"
+thinking_level = "LOW"
+max_tokens = 2048
+
+[gemini.purposes.enrichment]
+model = "gemini-3.8-flash"
+thinking_level = "LOW"
+max_tokens = 4096
+
+[gemini.purposes.audience]
+model = "gemini-4-neon"
+thinking_level = "LOW"
+max_tokens = 4096
+
+[gemini.purposes.image_brief]
+model = "gemini-4-neon"
+thinking_level = "LOW"
+max_tokens = 4096
+
+[gemini.purposes.fact_check]
+model = "gemini-4-neon"
+thinking_level = "MEDIUM"
+max_tokens = 4096
 
 [nvidia]
 api_key = ""
@@ -559,21 +629,26 @@ reasoning_effort = "low"
 # ~8000 tokens/minute (429s). Article editing keeps NVIDIA first (quality, no
 # tight deadline). Unlisted purposes use the default order.
 [llm.purpose_chains]
-scoring = ["groq", "openrouter", "nvidia", "gemini", "cloudflare"]
+prescoring = ["gemini", "nvidia", "openrouter", "cloudflare"]
+scoring = ["groq", "gemini", "openrouter", "nvidia", "cloudflare"]
+classification = ["gemini", "groq", "nvidia", "openrouter", "cloudflare"]
 # Fact-check verification must not share the drafter's model (ADR / Phase 2c):
-# NVIDIA and OpenRouter both serve Nemotron Ultra, so they are excluded. Ollama
-# (`[ollama].fact_check_model`) stays the last resort. Plan 200: the local 80B
-# verifier was OOM-killed on every claim of the 2026-10-26 audit run.
+# Groq (`openai/gpt-oss-120b`, verified live 2026-12-03) runs first for full
+# provider independence from the Gemini Hydrogen drafter, with Gemini Neon
+# (`MEDIUM` thinking) as fallback and Ollama (`[ollama].fact_check_model`) last.
 fact_check = ["groq", "gemini", "cloudflare"]
-# Plan 227: in November every editing call fell to gemini-2.5-flash (NVIDIA
-# degraded), the weakest writer in the 2026-12-03 comparison (173 words for a
-# 450-600 word brief). Editorial work now tries OpenCode Go (owner's
-# subscription; monthly allowance resets 2026-12-10), then Nemotron Ultra on
-# both hosts, then gpt-oss-120b, and Ollama last. Gemini stays out of editing.
-editing = ["opencode_go", "nvidia", "openrouter", "cloudflare"]
-# Plan 229: the daily audience judgement uses the same quality-first chain.
-audience = ["opencode_go", "nvidia", "openrouter", "cloudflare"]
-image_brief = ["opencode_go", "nvidia", "openrouter", "cloudflare"]
+# Plan 231 (2026-12-03): Gemini 4 / 3.8 Flash primary per editorial stage,
+# keeping OpenCode Go, NVIDIA Nemotron Ultra, OpenRouter, Cloudflare and local
+# Ollama as fallbacks when Gemini credits/quotas are unavailable.
+translation = ["gemini", "opencode_go", "nvidia", "openrouter", "cloudflare"]
+editing = ["gemini", "opencode_go", "nvidia", "openrouter", "cloudflare"]
+technical_critic = ["gemini", "groq", "nvidia", "openrouter", "cloudflare"]
+editorial_critic = ["gemini", "opencode_go", "nvidia", "openrouter", "cloudflare"]
+headlines = ["gemini", "groq", "nvidia", "openrouter", "cloudflare"]
+headline_critic = ["gemini", "groq", "nvidia", "openrouter", "cloudflare"]
+enrichment = ["gemini", "groq", "nvidia", "openrouter", "cloudflare"]
+audience = ["gemini", "opencode_go", "nvidia", "openrouter", "cloudflare"]
+image_brief = ["gemini", "opencode_go", "nvidia", "openrouter", "cloudflare"]
 #
 # Validated 2026-09-19 (JSON mode, Spanish, p50 ~2s vs NIM 4-21s). Skipped
 # (one warning) when GROQ_API_KEY is not set, e.g. in CI.

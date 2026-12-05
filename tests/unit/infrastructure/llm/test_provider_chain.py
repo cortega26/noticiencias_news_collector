@@ -763,12 +763,14 @@ def test_shipped_config_puts_groq_first_for_batch_purposes():
 
     cfg = load_config(Path(__file__).resolve().parents[4] / "config.toml")
     assert cfg.llm.purpose_chains["scoring"][0] == "groq"
-    # prescoring bursts ~20 calls; Groq's ~8000 tokens/min free cap would 429.
-    assert "prescoring" not in cfg.llm.purpose_chains
-    # Plan 227: editing has its own chain, quality-first and never Gemini 2.5
-    # (it served every November editing call while NVIDIA was degraded).
-    assert cfg.llm.purpose_chains["editing"][0] == "opencode_go"
-    assert "gemini" not in cfg.llm.purpose_chains["editing"]
+    assert cfg.llm.purpose_chains["fact_check"][0] == "groq"
+    # Plan 231: prescoring uses fast Gemini 3.8 Flash (LOW) to avoid Groq 429s;
+    # editing routes to Gemini 4 Hydrogen (LOW) with OpenCode Go/NVIDIA/OpenRouter fallbacks.
+    assert cfg.llm.purpose_chains["prescoring"][0] == "gemini"
+    assert cfg.llm.purpose_chains["editing"][0] == "gemini"
+    assert cfg.gemini.purposes["editing"].model == "gemini-4-hydrogen"
+    assert cfg.gemini.purposes["editorial_critic"].model == "gemini-4-neon"
+    assert cfg.gemini.purposes["fact_check"].thinking_level == "MEDIUM"
 
 
 def test_recorded_latency_excludes_rate_limiter_queue_wait():

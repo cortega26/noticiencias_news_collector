@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-05T02:47:45.434435+00:00",
+  "generated_at": "2026-12-05T14:25:09.360057+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -326,6 +326,7 @@
       "228",
       "229",
       "230",
+      "231",
       "232",
       "232-primary-source-resolver-ssrf-and-bounds.md",
       "233",
@@ -1572,6 +1573,9 @@
     "plans/230/spec.md",
     "plans/230/tests/8530-deep-draft.md",
     "plans/230/todo.md",
+    "plans/231/spec.md",
+    "plans/231/tests/README.md",
+    "plans/231/todo.md",
     "plans/232-primary-source-resolver-ssrf-and-bounds.md",
     "plans/232/spec.md",
     "plans/232/tests/README.md",

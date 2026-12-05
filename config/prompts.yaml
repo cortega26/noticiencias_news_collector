@@ -992,8 +992,9 @@ enrichment:
        concisa). Mínimo 1 término; máximo 6.
 
     3. **fact_check**: Una lista de afirmaciones verificables extraídas del artículo,
-       cada una con `label` (la afirmación, breve) y `status` (uno de: "confirmed",
-       "uncertain", "disputed", "exaggerated", "misleading", "needs_review").
+       cada una con `label` (la afirmación, breve) y `status` (solo `"confirmed"` o
+       `"uncertain"` — nunca `"misleading"`, `"exaggerated"` ni `"disputed"`, porque
+       la verificación independiente ocurre en la etapa siguiente).
        Mínimo 1 ítem; máximo 6. Extrae solo afirmaciones que el artículo
        realmente sostiene: conserva negaciones, condiciones y calificadores.
        No conviertas «una señal NO demuestra vida» en «una señal demuestra vida»

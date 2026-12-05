@@ -373,5 +373,5 @@ def test_committed_config_points_ollama_at_an_installed_style_model():
     assert "qwen3-next" not in cfg["ollama"]["model"]
     assert cfg["ollama"]["think"] is False
     chains = cfg["llm"]["purpose_chains"]
-    assert "gemini" not in chains["editing"]
-    assert chains["editing"][0] == "opencode_go"
+    assert chains["editing"][0] == "gemini"
+    assert chains["fact_check"][0] == "groq"

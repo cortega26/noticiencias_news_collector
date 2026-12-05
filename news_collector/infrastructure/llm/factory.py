@@ -4,6 +4,7 @@ import asyncio
 import os
 import re
 import time
+from collections.abc import Mapping
 from typing import Any, Dict, Generator, NoReturn, Optional, Union, cast
 
 from noticiencias.config_manager import load_config, load_env_overrides
@@ -696,21 +697,53 @@ def get_provider(
     gemini_cfg = getattr(cfg, "gemini", None)
     gemini_api_key = getattr(gemini_cfg, "api_key", None) if gemini_cfg else None
     if gemini_api_key:
-        use_model = getattr(gemini_cfg, "model", "gemini-2.5-flash")
+        purposes = getattr(gemini_cfg, "purposes", None)
+        profile = purposes.get(purpose) if isinstance(purposes, Mapping) else None
+
+        def _profile_value(key: str) -> Any:
+            if profile is None:
+                return None
+            if isinstance(profile, Mapping):
+                return profile.get(key)
+            return getattr(profile, key, None)
+
+        default_model = getattr(gemini_cfg, "model", "gemini-2.5-flash")
+        profile_model = _profile_value("model")
 
         # The caller's override belongs to whichever provider is first in the chain
         # (NVIDIA, Ollama...): only a Gemini/Gemma name is usable here.
         use_gemini_model = (
-            GeminiProvider._safe_model_name(model) if model else None
-        ) or use_model
+            (GeminiProvider._safe_model_name(model) if model else None)
+            or (
+                GeminiProvider._safe_model_name(profile_model)
+                if isinstance(profile_model, str)
+                else None
+            )
+            or default_model
+        )
+        use_thinking_level = _profile_value("thinking_level") or getattr(
+            gemini_cfg, "thinking_level", None
+        )
+        use_gemini_max_tokens = (
+            _profile_value("max_tokens")
+            or max_tokens
+            or getattr(gemini_cfg, "max_tokens", None)
+        )
 
-        logger.info("Configuring GeminiProvider with model {}", use_gemini_model)
+        logger.info(
+            "Configuring GeminiProvider with model {} (purpose={}, thinking_level={})",
+            use_gemini_model,
+            purpose,
+            use_thinking_level or "default",
+        )
         providers.append(
             GeminiProvider(
                 api_key=gemini_api_key,
                 model=use_gemini_model,
                 timeout=timeout,
                 max_retries=max_retries,
+                thinking_level=use_thinking_level,
+                max_tokens=use_gemini_max_tokens,
             )
         )
 

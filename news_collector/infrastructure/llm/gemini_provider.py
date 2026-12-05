@@ -45,12 +45,16 @@ class GeminiProvider:
         """Identity of this provider's own circuit breaker (never shared)."""
         return str("gemini")
 
+    _VALID_THINKING_LEVELS = ("MINIMAL", "LOW", "MEDIUM", "HIGH", "XHIGH")
+
     def __init__(
         self,
         api_key: str,
         model: Optional[str] = None,
         timeout: int = 300,
         max_retries: int = 3,
+        thinking_level: Optional[str] = None,
+        max_tokens: Optional[int] = None,
     ):
         self.api_key = api_key
         self.model = (self._safe_model_name(model) if model else None) or (
@@ -58,6 +62,14 @@ class GeminiProvider:
         )
         self.timeout = timeout
         self.max_retries = max_retries
+        self.thinking_level = self._normalize_thinking_level(thinking_level)
+        self.max_tokens = (
+            int(max_tokens)
+            if isinstance(max_tokens, int)
+            and not isinstance(max_tokens, bool)
+            and max_tokens > 0
+            else None
+        )
 
         self._base_api_url = "https://generativelanguage.googleapis.com/v1beta"
         self.async_client = httpx.AsyncClient(timeout=timeout)
@@ -91,11 +103,44 @@ class GeminiProvider:
         safe = self._safe_model_name(self.model)
         return safe or self.model
 
+    @classmethod
+    def _normalize_thinking_level(cls, level: Optional[str]) -> Optional[str]:
+        if not isinstance(level, str):
+            return None
+        normalized = level.strip().upper()
+        if not normalized:
+            return None
+        if normalized not in cls._VALID_THINKING_LEVELS:
+            raise ValueError(
+                f"Invalid thinking_level '{level}'. Expected one of "
+                + ", ".join(cls._VALID_THINKING_LEVELS)
+            )
+        return normalized
+
+    @staticmethod
+    def _supports_thinking(model: str) -> bool:
+        name = model.lower().removeprefix("models/")
+        return not name.startswith("gemma")
+
+    @staticmethod
+    def _extract_parts_text(parts: Any) -> str:
+        if not isinstance(parts, list):
+            return ""
+        chunks = [
+            str(part.get("text", ""))
+            for part in parts
+            if isinstance(part, dict) and not part.get("thought") and part.get("text")
+        ]
+        return "".join(chunks)
+
     def _prepare_payload(
         self,
         prompt: str,
         system: Optional[str] = None,
         json_mode: bool = False,
+        model: Optional[str] = None,
+        thinking_level: Optional[str] = None,
+        max_tokens: Optional[int] = None,
     ) -> Dict[str, Any]:
 
         contents = []
@@ -111,10 +156,25 @@ class GeminiProvider:
         else:
             contents.append({"role": "user", "parts": [{"text": prompt}]})
 
-        payload: Dict[str, Any] = {"contents": contents, "generationConfig": {}}
+        generation_config: Dict[str, Any] = {}
         if json_mode:
-            payload["generationConfig"]["responseMimeType"] = "application/json"
-        return payload
+            generation_config["responseMimeType"] = "application/json"
+
+        effective_max_tokens = max_tokens if max_tokens is not None else self.max_tokens
+        if (
+            isinstance(effective_max_tokens, int)
+            and not isinstance(effective_max_tokens, bool)
+            and effective_max_tokens > 0
+        ):
+            generation_config["maxOutputTokens"] = effective_max_tokens
+
+        effective_level = (
+            self._normalize_thinking_level(thinking_level) or self.thinking_level
+        )
+        if effective_level and self._supports_thinking(self._resolve_model(model)):
+            generation_config["thinkingConfig"] = {"thinkingLevel": effective_level}
+
+        return {"contents": contents, "generationConfig": generation_config}
 
     # ---- Retry helpers ----
 
@@ -156,11 +216,20 @@ class GeminiProvider:
         json_mode: bool = False,
         model: Optional[str] = None,
         timeout: Optional[int] = None,
+        thinking_level: Optional[str] = None,
+        max_tokens: Optional[int] = None,
     ) -> Union[str, Dict[str, Any]]:
 
         use_model = self._resolve_model(model)
         use_timeout = timeout or self.timeout
-        payload = self._prepare_payload(prompt, system, json_mode)
+        payload = self._prepare_payload(
+            prompt,
+            system,
+            json_mode,
+            model=use_model,
+            thinking_level=thinking_level,
+            max_tokens=max_tokens,
+        )
         url = self._endpoint_url(use_model)
 
         limiter = LLMRateLimiter.get_instance()
@@ -189,8 +258,7 @@ class GeminiProvider:
                 text = ""
                 if "candidates" in data and len(data["candidates"]) > 0:
                     parts = data["candidates"][0].get("content", {}).get("parts", [])
-                    if parts:
-                        text = parts[0].get("text", "")
+                    text = self._extract_parts_text(parts)
 
                 logger.debug("Async Gemini complete in {:.2f}s", time.time() - start)
 
@@ -247,11 +315,20 @@ class GeminiProvider:
         model: Optional[str] = None,
         timeout: Optional[int] = None,
         log_errors_as_warning: bool = False,
+        thinking_level: Optional[str] = None,
+        max_tokens: Optional[int] = None,
     ) -> Union[str, Dict[str, Any], Generator[str, None, None]]:
 
         use_model = self._resolve_model(model)
         use_timeout = timeout or self.timeout
-        payload = self._prepare_payload(prompt, system, json_mode)
+        payload = self._prepare_payload(
+            prompt,
+            system,
+            json_mode,
+            model=use_model,
+            thinking_level=thinking_level,
+            max_tokens=max_tokens,
+        )
 
         endpoint = "streamGenerateContent" if stream else "generateContent"
         url = self._endpoint_url(use_model, endpoint)
@@ -291,8 +368,7 @@ class GeminiProvider:
                 text = ""
                 if "candidates" in data and len(data["candidates"]) > 0:
                     parts = data["candidates"][0].get("content", {}).get("parts", [])
-                    if parts:
-                        text = parts[0].get("text", "")
+                    text = self._extract_parts_text(parts)
 
                 breaker.record_success()
 
@@ -361,8 +437,9 @@ class GeminiProvider:
                         parts = (
                             data["candidates"][0].get("content", {}).get("parts", [])
                         )
-                        if parts:
-                            yield parts[0].get("text", "")
+                        chunk = self._extract_parts_text(parts)
+                        if chunk:
+                            yield chunk
                 except json.JSONDecodeError:
                     continue
 

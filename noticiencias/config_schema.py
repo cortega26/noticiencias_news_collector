@@ -902,6 +902,54 @@ class OllamaConfig(StrictModel):
         return v
 
 
+_VALID_GEMINI_THINKING_LEVELS = ("MINIMAL", "LOW", "MEDIUM", "HIGH", "XHIGH")
+
+
+def _normalize_gemini_thinking_level(v: Any) -> Optional[str]:
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        raise ValueError("thinking_level must be a string")
+    normalized = v.strip().upper()
+    if not normalized:
+        return None
+    if normalized not in _VALID_GEMINI_THINKING_LEVELS:
+        raise ValueError(
+            f"Invalid Gemini thinking_level '{v}'. Must be one of: "
+            + ", ".join(_VALID_GEMINI_THINKING_LEVELS)
+        )
+    return normalized
+
+
+class GeminiPurposeProfile(StrictModel):
+    """Per-purpose model and reasoning override for Gemini."""
+
+    model: Optional[str] = Field(
+        default=None,
+        description="Optional Gemini model override for this purpose.",
+    )
+    thinking_level: Optional[str] = Field(
+        default=None,
+        description="Optional Gemini thinkingLevel (MINIMAL, LOW, MEDIUM, HIGH, XHIGH).",
+    )
+    max_tokens: Optional[PositiveInt] = Field(
+        default=None,
+        description="Optional maxOutputTokens override for this purpose.",
+    )
+
+    @field_validator("model", mode="before")
+    @classmethod
+    def _blank_model_to_none(cls, v: Any) -> Any:
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
+
+    @field_validator("thinking_level", mode="before")
+    @classmethod
+    def _validate_thinking_level(cls, v: Any) -> Optional[str]:
+        return _normalize_gemini_thinking_level(v)
+
+
 class GeminiConfig(StrictModel):
     """Gemini LLM settings."""
 
@@ -917,6 +965,21 @@ class GeminiConfig(StrictModel):
         default=300,
         description="Request timeout in seconds.",
     )
+    thinking_level: Optional[str] = Field(
+        default=None,
+        description="Default Gemini thinkingLevel (MINIMAL, LOW, MEDIUM, HIGH, XHIGH).",
+    )
+    max_tokens: Optional[PositiveInt] = Field(
+        default=None,
+        description="Default maxOutputTokens sent in generationConfig when set.",
+    )
+    purposes: Dict[str, GeminiPurposeProfile] = Field(
+        default_factory=dict,
+        description=(
+            "Per-purpose Gemini overrides (model, thinking_level, max_tokens), "
+            "keyed by purpose label (e.g. 'editing', 'editorial_critic', 'fact_check')."
+        ),
+    )
 
     @field_validator("api_key", mode="before")
     @classmethod
@@ -924,6 +987,11 @@ class GeminiConfig(StrictModel):
         if v == "":
             return None
         return v
+
+    @field_validator("thinking_level", mode="before")
+    @classmethod
+    def _validate_thinking_level(cls, v: Any) -> Optional[str]:
+        return _normalize_gemini_thinking_level(v)
 
 
 class NvidiaConfig(StrictModel):
