@@ -707,3 +707,17 @@ Priorizar 215 para recuperar los gates. El resto puede prepararse en paralelo en
 | 230 | [Artículos con profundidad, desde la fuente primaria](230/spec.md) | — | P0 | M | IN PROGRESS — texto de fuentes primarias como evidencia, extensión objetivo y verificación de citas textuales |
 
 Coordinar 220 con 217 si coinciden cambios en las transiciones de publicación. En 222, coordinar el Worker con 021 e integrar primero el fixture del frontend. La [segunda selección del frontend](../../noticiencias/plans/README.md#segunda-selección-del-23-de-noviembre-de-2026) incluye además los planes 026 y 027.
+
+### Auditoría profunda del 4 de diciembre de 2026 (base `6cb1462c`)
+
+Auditoría profunda del Collector y del panel `apps/admin/` sobre `6cb1462c`, coordinada con los planes `028`–`034` del frontend. Los hallazgos neto-positivos seleccionados se recogen en los planes `232`–`236`; las opciones que requieren una decisión de dirección quedaron fuera de implementación.
+
+| Plan | Trabajo | Prioridad | Esfuerzo | Dependencias | Estado |
+| --- | --- | --- | --- | --- | --- |
+| 232 | [Endurecer SSRF, descarga acotada y DOI en primary_source_resolver](232-primary-source-resolver-ssrf-and-bounds.md) | P1 | S | — | DONE (local) — 47 pruebas focalizadas (94% cobertura), lint, imports, boundaries y `make type` (4744 pasaron; cobertura 90.59%). KEEP: regresiones del límite SSRF y compatibilidad de cierre de respuestas HTTP. |
+| 233 | [Coincidencia exacta de URLs y DOIs en source_integrity](233-source-integrity-exact-grounding.md) | P1 | S | — | DONE (local) — 19 pruebas focalizadas (95% cobertura), lint, imports, mypy y `make type` (4742 pasaron; cobertura 90.59%). KEEP: evidencia de coincidencia exacta de fuentes. |
+| 234 | [Desempate determinista de ScoreLog.calculated_at en serving](234-serving-score-tiebreak-dedup.md) | P2 | S–M | — | DONE (local) — serving/admin 364 pruebas, perf 7/7, lint, boundaries, OpenAPI y `make type` (4739 pasaron; cobertura 90.59%). KEEP: regresión de paginación y desempate de ScoreLog. |
+| 235 | [Polling de Triage, selección de Content y foco en Image Desk](235-admin-triage-content-and-image-a11y.md) | P2 | S–M | — | DONE (local) — 110 pruebas de admin, lint, Astro check y build. KEEP: accesibilidad y flujos de triage. |
+| 236 | [Perfil Refinery en Compose, higiene de tomli/temp_* y permiso R2](236-compose-refinery-and-repo-hygiene.md) | P3 | S–M | — | DONE (local) — ambos builds Docker, lint/docs/inventario/deps, Bandit y `make type` (4740 pasaron; cobertura 90.59%). Semgrep reportó siete avisos en archivos ajenos a este plan. KEEP: runbook y registro de higiene operativa. |
+
+Los cinco planes (`232`–`236`) tocan archivos disjuntos y se verificaron en ramas aisladas. Hallazgos descartados: workflows CI del backend (100% fijados por SHA y sin `pull_request_target`) y planes que ya estaban activos (`188`, `191`, `193`, `215`–`231`).
