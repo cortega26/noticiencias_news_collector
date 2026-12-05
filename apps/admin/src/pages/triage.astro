@@ -914,23 +914,23 @@ import AdminLayout from '../layouts/AdminLayout.astro';
 
   async function pollCollect(runId: string) {
     window.clearInterval(pollTimer);
-    const myToken = collectPollGuard.start();
+    const pollRequestId = collectPollGuard.start();
     // A collection run writes files; with `uvicorn --reload` that can bounce
     // the API for a second or two. Tolerate a few transient failures instead
     // of abandoning a run that is still going.
     let transientFailures = 0;
     const MAX_TRANSIENT = 5;
     pollTimer = window.setInterval(async () => {
-      if (!collectPollGuard.tryStart(myToken)) return;
+      if (!collectPollGuard.tryStart(pollRequestId)) return;
       try {
         const st = await getCollectStatus(runId);
-        if (!collectPollGuard.isCurrent(myToken)) return;
+        if (!collectPollGuard.isCurrent(pollRequestId)) return;
         transientFailures = 0;
         if (st.status === 'running' || st.status === 'queued') {
           renderCollectStatus(collectProgressText(runId, st));
           return;
         }
-        collectPollGuard.invalidate(myToken);
+        collectPollGuard.invalidate(pollRequestId);
         window.clearInterval(pollTimer);
         if (st.status === 'succeeded') {
           const processed =
@@ -956,9 +956,9 @@ import AdminLayout from '../layouts/AdminLayout.astro';
           renderCollectStatus(`Falló la recopilación: ${st.error ?? 'error desconocido'}`);
         }
       } catch (e) {
-        if (!collectPollGuard.isCurrent(myToken)) return;
+        if (!collectPollGuard.isCurrent(pollRequestId)) return;
         if (e instanceof Error && e.name === 'AuthError') {
-          collectPollGuard.invalidate(myToken);
+          collectPollGuard.invalidate(pollRequestId);
           window.clearInterval(pollTimer);
           clearToken();
           showAuthGate();
@@ -974,7 +974,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
         window.clearInterval(pollTimer);
         renderCollectStatus(`Falló la consulta de estado: ${(e as Error).message}`);
       } finally {
-        collectPollGuard.finish(myToken);
+        collectPollGuard.finish(pollRequestId);
       }
     }, 2000);
   }
