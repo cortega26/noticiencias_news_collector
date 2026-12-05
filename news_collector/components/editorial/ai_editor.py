@@ -960,39 +960,47 @@ class EditorAgent:
                 timeout=3600,
             )
 
-        # Initialize unified provider
-        # Note: ai_editor uses a higher timeout (3600s) and max_tokens (32768)
-        # than default because editorial articles require longer generation
-        self.provider = get_provider(
-            purpose="editing",
-            config=cfg,
-            api_url=self.api_url,
-            model=self.model,
-            timeout=3600,
-            max_tokens=32768,
-        )
+        # Initialize unified providers per editorial stage (Plan 231).
+        # Note: ai_editor uses a higher timeout (3600s) than default because
+        # editorial articles require longer generation.
+        def _build_stage_provider(purpose: str, stage_max_tokens: int) -> Any:
+            return get_provider(
+                purpose=purpose,
+                config=cfg,
+                api_url=self.api_url,
+                model=self.model,
+                timeout=3600,
+                max_tokens=stage_max_tokens,
+            )
 
-        # When a cloud provider (NVIDIA / Gemini) is active the Ollama per-stage
-        # model names are irrelevant — the provider handles model selection
-        # internally.  Override all stage attrs to the provider's own model so
-        # that (a) call sites pass the correct identifier and (b) the routing log
-        # reflects the model that will actually be used.
-        from news_collector.infrastructure.llm.factory import FallbackProvider
-        from news_collector.infrastructure.llm.gemini_provider import GeminiProvider
-        from news_collector.infrastructure.llm.nvidia_provider import NvidiaProvider
+        self.provider = _build_stage_provider("editing", 32768)
+        self._initial_provider = self.provider
+        self.translation_provider = _build_stage_provider("translation", 16384)
+        self.technical_critic_provider = _build_stage_provider("technical_critic", 2048)
+        self.editorial_critic_provider = _build_stage_provider("editorial_critic", 4096)
+        self.headlines_provider = _build_stage_provider("headlines", 2048)
+        self.headline_critic_provider = _build_stage_provider("headline_critic", 2048)
+        self.enrichment_provider = _build_stage_provider("enrichment", 4096)
 
-        is_cloud = isinstance(self.provider, (NvidiaProvider, GeminiProvider))
-        if isinstance(self.provider, FallbackProvider):
-            primary = self.provider.providers[0]
-            is_cloud = isinstance(primary, (NvidiaProvider, GeminiProvider))
-
-        if is_cloud:
-            cloud_model = getattr(self.provider, "model", self.model)
-            self.model = cloud_model
-            self.translator_model = cloud_model
-            self.editor_model = cloud_model
-            self.headlines_model = cloud_model
-            self.enrichment_model = cloud_model
+        if self._is_cloud_provider(self.provider):
+            editing_cloud_model = getattr(self.provider, "model", self.model)
+            self.model = editing_cloud_model
+            self.editor_model = editing_cloud_model
+            self.translator_model = (
+                getattr(self.translation_provider, "model", editing_cloud_model)
+                if self._is_cloud_provider(self.translation_provider)
+                else editing_cloud_model
+            )
+            self.headlines_model = (
+                getattr(self.headlines_provider, "model", editing_cloud_model)
+                if self._is_cloud_provider(self.headlines_provider)
+                else editing_cloud_model
+            )
+            self.enrichment_model = (
+                getattr(self.enrichment_provider, "model", editing_cloud_model)
+                if self._is_cloud_provider(self.enrichment_provider)
+                else editing_cloud_model
+            )
 
         self.category_resolver = EditorialCategoryResolver(config=cfg)
         logger.info(
@@ -1126,12 +1134,47 @@ class EditorAgent:
             if val is not None
         }
 
-    def _send_prompt(
-        self, prompt: str, system: str | None = None, model: str | None = None
+    @staticmethod
+    def _is_cloud_provider(provider: Any) -> bool:
+        from news_collector.infrastructure.llm.factory import FallbackProvider
+        from news_collector.infrastructure.llm.gemini_provider import GeminiProvider
+        from news_collector.infrastructure.llm.nvidia_provider import NvidiaProvider
+        from news_collector.infrastructure.llm.openai_compat_provider import (
+            OpenAICompatProvider,
+        )
+
+        cloud_types = (NvidiaProvider, GeminiProvider, OpenAICompatProvider)
+        if isinstance(provider, cloud_types):
+            return True
+        if isinstance(provider, FallbackProvider) and provider.providers:
+            return isinstance(provider.providers[0], cloud_types)
+        return False
+
+    def _provider_for_stage(self, stage_attr: str) -> Any:
+        """Use the stage provider unless a caller/test replaced ``self.provider``."""
+        if self.provider is not getattr(self, "_initial_provider", self.provider):
+            return self.provider
+        return getattr(self, stage_attr, self.provider)
+
+    def _stage_model(self, stage_attr: str, fallback_model: str) -> str:
+        provider = self._provider_for_stage(stage_attr)
+        if self._is_cloud_provider(provider):
+            return str(getattr(provider, "model", None) or fallback_model)
+        return fallback_model
+
+    def _send_prompt_with_provider(
+        self,
+        active_provider: Any,
+        prompt: str,
+        system: str | None = None,
+        model: str | None = None,
     ) -> str:
-        """Helper to send prompt with streaming handling."""
-        use_model = model or self.model
-        provider_name = self.provider.__class__.__name__.replace("Provider", "")
+        """Helper to send prompt through an explicit provider with streaming handling."""
+        if self.provider is not getattr(self, "_initial_provider", self.provider):
+            use_model = getattr(active_provider, "model", None) or model or self.model
+        else:
+            use_model = model or self.model
+        provider_name = active_provider.__class__.__name__.replace("Provider", "")
         logger.info(f"Sending prompt to {provider_name} ({use_model})...")
         sys_preview = (system or "")[:20]
         print(f"Processing ({sys_preview}...) [{use_model}]", end="", flush=True)
@@ -1139,7 +1182,7 @@ class EditorAgent:
         try:
             start_time = time.time()
             # Use provider's sync iterator which handles retries
-            generator = self.provider.generate_sync(
+            generator = active_provider.generate_sync(
                 prompt, system=system, stream=True, model=use_model
             )
 
@@ -1169,6 +1212,31 @@ class EditorAgent:
             print("")
             logger.error(f"Error communicating with {provider_name}: {e}")
             raise
+
+    def _send_prompt(
+        self, prompt: str, system: str | None = None, model: str | None = None
+    ) -> str:
+        """Helper to send prompt with streaming handling."""
+        return self._send_prompt_with_provider(
+            self.provider, prompt, system=system, model=model
+        )
+
+    def _send_stage_prompt(
+        self,
+        stage_attr: str,
+        prompt: str,
+        system: str | None = None,
+        model: str | None = None,
+    ) -> str:
+        """Send a stage prompt, honoring test monkeypatches on ``_send_prompt``."""
+        if getattr(self._send_prompt, "__func__", None) is not EditorAgent._send_prompt:
+            return self._send_prompt(prompt, system=system, model=model)
+        return self._send_prompt_with_provider(
+            self._provider_for_stage(stage_attr),
+            prompt,
+            system=system,
+            model=model,
+        )
 
     def _load_technical_glossary(self) -> dict:
         """Loads the technical glossary containing proper nouns, acronyms, and terms."""
@@ -1257,7 +1325,8 @@ class EditorAgent:
         if glossary_context:
             system_prompt += glossary_context
 
-        return self._send_prompt(
+        return self._send_stage_prompt(
+            "translation_provider",
             _format_untrusted_block(content, "MATERIAL_FUENTE_NO_CONFIABLE"),
             system=_system_with_untrusted_data_policy(system_prompt),
             model=self.translator_model,
@@ -1466,10 +1535,11 @@ class EditorAgent:
 
         try:
             # Use headlines model (usually faster/smarter) or editor model
-            response = self._send_prompt(
+            response = self._send_stage_prompt(
+                "technical_critic_provider",
                 prompt,
                 system=_system_with_untrusted_data_policy(system_prompt),
-                model=self.editor_model,
+                model=self._stage_model("technical_critic_provider", self.editor_model),
             )
             logger.debug(f"Critic raw response: {response[:300]}")
             result = self._extract_critic_json(response)
@@ -1615,10 +1685,11 @@ class EditorAgent:
         )
 
         try:
-            response = self._send_prompt(
+            response = self._send_stage_prompt(
+                "editorial_critic_provider",
                 user_prompt,
                 system=_system_with_untrusted_data_policy(system_prompt),
-                model=self.editor_model,
+                model=self._stage_model("editorial_critic_provider", self.editor_model),
             )
             logger.debug(f"Editorial Critic raw response: {response[:300]}")
             result = self._extract_editorial_critic_json(response)
@@ -1812,10 +1883,13 @@ class EditorAgent:
         )
 
         try:
-            response = self._send_prompt(
+            response = self._send_stage_prompt(
+                "headline_critic_provider",
                 user_prompt,
                 system=_system_with_untrusted_data_policy(system_prompt),
-                model=self.headlines_model,
+                model=self._stage_model(
+                    "headline_critic_provider", self.headlines_model
+                ),
             )
             logger.debug(f"Headline Critic raw response: {response[:300]}")
             result = self._extract_json(response)
@@ -2028,7 +2102,8 @@ class EditorAgent:
         response = ""
         for attempt in (1, 2):
             try:
-                response = self._send_prompt(
+                response = self._send_stage_prompt(
+                    "enrichment_provider",
                     context,
                     system=_system_with_untrusted_data_policy(system_prompt),
                     model=self.enrichment_model,
@@ -2713,7 +2788,8 @@ class EditorAgent:
                     "las claves pedidas. Devuelve EXCLUSIVAMENTE el objeto "
                     "JSON, sin texto adicional."
                 )
-            response = self._send_prompt(
+            response = self._send_stage_prompt(
+                "headlines_provider",
                 prompt,
                 system=_system_with_untrusted_data_policy(system_prompt),
                 model=self.headlines_model,

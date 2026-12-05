@@ -98,7 +98,7 @@ Specific rules:
    Other articles continue. Once media is ready, assembly validates `AstroPost`
    before writing to the sibling frontend repo's `src/content/posts/`.
 4. After PR creation, the backend records publication state as `PR_CREATED`.
-5. Optional auditor work runs after PR creation and records audit metadata; pre-PR editorial/fact checks are separate.
+5. Optional auditor work runs after PR creation and records audit metadata; pre-PR editorial/fact checks are separate. `EditorAgent` resolves separate per-stage provider chains (`translation`, `editing`, `technical_critic`, `editorial_critic`, `headlines`, `headline_critic`, `enrichment`, plus an independent `fact_check` verifier) configured via `[llm.purpose_chains]` and `[gemini.purposes]` in `config.toml`.
 6. Frontend callbacks can complete/reject matching publication attempts; missing IDs do not infer affected articles. See `docs/PIPELINE_CONTRACTS.md`.
 
 The serving lifecycle resumes ready image waits at startup, after uploads,

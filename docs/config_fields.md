@@ -148,6 +148,9 @@
 | gemini.api_key | Optional |  | Google AI Studio API Key. |  |  |
 | gemini.model | str | "gemini-2.5-flash" | Model identifier to use for generation. |  |  |
 | gemini.timeout | int | 300 | Request timeout in seconds. |  |  |
+| gemini.thinking_level | Optional |  | Default Gemini thinkingLevel (MINIMAL, LOW, MEDIUM, HIGH, XHIGH). |  |  |
+| gemini.max_tokens | Optional |  | Default maxOutputTokens sent in generationConfig when set. |  |  |
+| gemini.purposes | Dict | {} | Per-purpose Gemini overrides (model, thinking_level, max_tokens), keyed by purpose label (e.g. 'editing', 'editorial_critic', 'fact_check'). |  |  |
 | nvidia | NvidiaConfig |  |  |  |  |
 | nvidia.api_key | Optional |  | NVIDIA API key from build.nvidia.com. |  |  |
 | nvidia.model | str | "nvidia/nemotron-3-super-120b-a12b" | NVIDIA NIM model identifier (e.g. 'nvidia/nemotron-3-super-120b-a12b'). |  |  |

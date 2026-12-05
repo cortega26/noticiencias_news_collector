@@ -114,6 +114,36 @@ def test_prepare_payload_variants():
     assert "System Instruction: sé breve" in withsys["contents"][0]["parts"][0]["text"]
     assert withsys["generationConfig"]["responseMimeType"] == "application/json"
 
+    configured = _provider(
+        model="gemini-4-hydrogen", thinking_level="low", max_tokens=4096
+    )
+    payload = configured._prepare_payload("hola", json_mode=True)
+    assert payload["generationConfig"]["maxOutputTokens"] == 4096
+    assert payload["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "LOW"}
+
+    gemma = _provider(model="gemma-4-31b-it", thinking_level="LOW")
+    assert "thinkingConfig" not in gemma._prepare_payload("hola")["generationConfig"]
+
+
+def test_thought_parts_are_excluded_from_extracted_text(monkeypatch):
+    _wire(monkeypatch, _Limiter())
+    thought_payload = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {"thought": True, "text": "internal reasoning"},
+                        {"text": "respuesta final"},
+                    ]
+                }
+            }
+        ]
+    }
+    monkeypatch.setattr(
+        gp.requests, "post", lambda *_a, **_k: _Resp(200, thought_payload)
+    )
+    assert _provider().generate_sync("p") == "respuesta final"
+
 
 def test_backoff_and_retry_after_helpers():
     assert 2.0 <= GeminiProvider._backoff_delay(0) <= 4.0
