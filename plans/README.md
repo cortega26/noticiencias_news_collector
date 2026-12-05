@@ -699,12 +699,12 @@ Priorizar 215 para recuperar los gates. El resto puede prepararse en paralelo en
 | 221 | [Continuación de la importación de reportes](221/spec.md) | C08 | P1 | M | DONE (local) — KEEP: contrato operativo de continuación y evidencia |
 | 222 | [Contrato de URLs de reportes](222/spec.md) | C09 | P2 | S–M | PARTIAL — verificado localmente; integración pendiente |
 | 224 | [Entrega del snapshot de salud de fuentes a serving](224/spec.md) | — | P1 | M | PARTIAL (local) — implementation and scoped validation complete; production credential/URL provisioning and live handoff pending |
-| 225 | [Un PR de artículo por día, sin días perdidos en silencio](225/spec.md) | — | P0 | S | DONE — reintento con siguiente candidato, ledger de intentos, alertas por issue de GitHub y fallos de entorno del generador; desplegado 2026-12-03 |
-| 226 | [Reparación acotada antes del gate de evidencia](226/spec.md) | — | P0 | S | DONE — falsos positivos (magnitudes, EEUU) y una reparación del redactor antes del gate, que sigue fallando cerrado; desplegado 2026-12-03 |
-| 227 | [Cadena LLM editorial: respaldo local real y OpenCode Go](227/spec.md) | — | P0 | S | IN PROGRESS — qwen3.6 local con contexto/thinking configurables; Go primero en redacción; benchmark de Go el 2026-12-10 |
-| 228 | [Resolver la fuente primaria desde el origen](228/spec.md) | — | P0 | M | IN PROGRESS — enlaces primarios de la página original, DOI confirmados por Crossref, `role` en cada fuente |
-| 229 | [Elegir el artículo del día por interés del público](229/spec.md) | — | P0 | M | IN PROGRESS — rúbrica LLM de audiencia LATAM/España + demanda Wikipedia + fuente primaria probable sobre el shortlist |
-| 230 | [Artículos con profundidad, desde la fuente primaria](230/spec.md) | — | P0 | M | IN PROGRESS — texto de fuentes primarias como evidencia, extensión objetivo y verificación de citas textuales |
+| 225 | [Un PR de artículo por día, sin días perdidos en silencio](225/spec.md) | — | P0 | S | DONE — reintento con siguiente candidato, ledger de intentos, alertas por issue de GitHub y fallos de entorno del generador; desplegado 2026-12-03. KEEP: el TODO conserva la verificación programada pendiente. |
+| 226 | [Reparación acotada antes del gate de evidencia](226/spec.md) | — | P0 | S | DONE — falsos positivos (magnitudes, EEUU) y una reparación del redactor antes del gate, que sigue fallando cerrado; desplegado 2026-12-03. KEEP: resultados del piloto como referencia del gate editorial. |
+| 227 | [Cadena LLM editorial: respaldo local real y OpenCode Go](227/spec.md) | — | P0 | S | IN_PROGRESS — qwen3.6 local con contexto/thinking configurables; Go primero en redacción; benchmark de Go el 2026-12-10 |
+| 228 | [Resolver la fuente primaria desde el origen](228/spec.md) | — | P0 | M | IN_PROGRESS — enlaces primarios de la página original, DOI confirmados por Crossref, `role` en cada fuente |
+| 229 | [Elegir el artículo del día por interés del público](229/spec.md) | — | P0 | M | IN_PROGRESS — rúbrica LLM de audiencia LATAM/España + demanda Wikipedia + fuente primaria probable sobre el shortlist |
+| 230 | [Artículos con profundidad, desde la fuente primaria](230/spec.md) | — | P0 | M | IN_PROGRESS — texto de fuentes primarias como evidencia, extensión objetivo y verificación de citas textuales |
 
 Coordinar 220 con 217 si coinciden cambios en las transiciones de publicación. En 222, coordinar el Worker con 021 e integrar primero el fixture del frontend. La [segunda selección del frontend](../../noticiencias/plans/README.md#segunda-selección-del-23-de-noviembre-de-2026) incluye además los planes 026 y 027.
 

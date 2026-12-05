@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-05T02:33:28.756637+00:00",
+  "generated_at": "2026-12-05T02:47:45.434435+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -332,6 +332,7 @@
       "233-source-integrity-exact-grounding.md",
       "234-serving-score-tiebreak-dedup.md",
       "235",
+      "235-admin-triage-content-and-image-a11y.md",
       "236",
       "236-compose-refinery-and-repo-hygiene.md",
       "README.md",
@@ -1580,6 +1581,7 @@
     "plans/233/tests/README.md",
     "plans/233/todo.md",
     "plans/234-serving-score-tiebreak-dedup.md",
+    "plans/235-admin-triage-content-and-image-a11y.md",
     "plans/235/spec.md",
     "plans/235/tests/README.md",
     "plans/235/todo.md",
