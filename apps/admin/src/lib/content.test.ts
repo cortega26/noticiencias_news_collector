@@ -103,9 +103,7 @@ describe('published content reset selection', () => {
     const selectAll = requireElement<HTMLInputElement>('#select-all');
     const initialCheckboxes = [...document.querySelectorAll<HTMLInputElement>('.row-check')];
     expect(
-      initialCheckboxes
-        .slice(0, 7)
-        .every((checkbox) => checkbox.dataset.resettable === 'true')
+      initialCheckboxes.slice(0, 7).every((checkbox) => checkbox.dataset.resettable === 'true')
     ).toBe(true);
     expect(initialCheckboxes[7].dataset.resettable).toBe('false');
     expect(selectAll.disabled).toBe(false);
