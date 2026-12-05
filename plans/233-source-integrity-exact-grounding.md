@@ -90,6 +90,7 @@ Run `make lint` and `.venv/bin/pytest tests/unit/editorial/test_source_integrity
 ### Step 1: Replace substring matching with exact normalized URL set & delimited DOI set
 
 In `news_collector/editorial/source_integrity.py`:
+
 1. Build `evidence_urls: frozenset[str]` as the set of `_norm_url(m.group(0).rstrip(_TRAILING_PUNCT))` extracted from `evidence_text`.
 2. Build `evidence_dois: frozenset[str]` by extracting complete DOIs from `evidence_text` (e.g. `r"(?<![0-9A-Za-z._/-])(10\.\d{4,9}/[^\s\"'<>)\]]+)"`, stripping trailing punctuation `_TRAILING_PUNCT` and lowercasing) PLUS `_doi_of(u)` for every URL extracted from `evidence_text`.
 3. Update `_is_grounded` to check:
@@ -101,6 +102,7 @@ In `news_collector/editorial/source_integrity.py`:
 ### Step 2: Add regression tests
 
 In `tests/unit/editorial/test_source_integrity.py`, add tests proving:
+
 - A fabricated URL that is a prefix of a real ingested URL (e.g. `https://example.org/study/1` when evidence contains `https://example.org/study/12345`) is **dropped**.
 - A truncated DOI that is a prefix of a real DOI (e.g. `https://doi.org/10.1038/s41586-026` when evidence contains `10.1038/s41586-026-09999-1`) is **dropped**.
 - Exact normalized URL matches (including trailing-slash / scheme-case normalization) and exact delimited DOI matches (in prose with trailing period/parenthesis, or inside a URL) still **survive**.

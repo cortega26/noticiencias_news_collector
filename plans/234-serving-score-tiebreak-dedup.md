@@ -88,6 +88,7 @@ Run `make lint` and `.venv/bin/pytest tests/perf/test_serving_api_perf.py`.
 ### Step 2: Add tied-timestamp regression tests
 
 Add a SQLite-backed regression test inserting one `Article` with **two** `ScoreLog` rows having the **exact same** `calculated_at` timestamp (and different `id` / score details), plus a second article, and assert:
+
 - `GET /v1/articles` returns each `article_id` exactly once (no `[1, 1, 2]` duplication) and uses the higher `ScoreLog.id`.
 - The admin triage list and article detail endpoints likewise return one row per article and deterministically pick the higher `ScoreLog.id`.
 

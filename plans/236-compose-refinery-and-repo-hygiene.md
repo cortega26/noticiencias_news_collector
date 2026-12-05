@@ -119,6 +119,7 @@ grep -rnE "temp_auditor_regressions|temp_bench_data|temp_proof_data|temp_val_fin
 2. In `scripts/verify_fix.py:30-35`, replace `except Exception: pass` with `except sqlite3.OperationalError as err: logger.warning("Skipping table %s during reset: %s", t, err)`.
 
 **Verify**:
+
 - `make deps-check` no longer reports `DEP003 'tomli'` (check exit output).
 - `grep -rn -A 1 "except Exception" scripts/verify_fix.py` returns 0 matches.
 

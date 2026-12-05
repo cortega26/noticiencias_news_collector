@@ -118,6 +118,7 @@ Run `make lint` and `.venv/bin/pytest tests/unit/editorial/test_primary_sources.
 ### Step 2: Add regression tests
 
 Add tests covering:
+
 - A `302` redirect from a public URL to `http://127.0.0.1/admin` or `http://169.254.169.254/latest/meta-data/` is rejected before the second request is issued.
 - A redirect loop exceeding `MAX_REDIRECTS` fails cleanly without hanging.
 - A response streaming more than `MAX_PAGE_BYTES` stops reading at the cap instead of buffering the entire stream.

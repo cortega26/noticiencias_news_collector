@@ -104,6 +104,7 @@ Run `cd apps/admin && npm test && npm run lint && npm run check && npm run build
 ### Step 1: Prevent overlapping/stale polling in `apps/admin/src/pages/triage.astro`
 
 In `pollCollect(runId: string)` (`triage.astro:912-955`):
+
 1. Track a monotonically increasing `let activeCollectPollToken = 0;` and `let collectInFlight = false;`.
 2. On starting `pollCollect(runId)`, increment `const myToken = ++activeCollectPollToken;` and reset `collectInFlight = false;`.
 3. Inside the interval callback:
@@ -127,6 +128,7 @@ In `pollCollect(runId: string)` (`triage.astro:912-955`):
 ### Step 3: Make Image Desk file input keyboard-reachable in `apps/admin/src/lib/imageDesk.ts`
 
 In `apps/admin/src/lib/imageDesk.ts:89-92`:
+
 - Replace `class="hidden"` on `<input type="file" ...>` with `class="sr-only"` and add `focus-within:ring-2 focus-within:ring-amber-500 focus-within:ring-offset-1 focus-within:ring-offset-ink-900` to the wrapping `<label>` so the native `<input type="file">` stays in the tab order and displays a clear keyboard focus ring.
 - Add a test in `apps/admin/src/lib/imageDesk.test.ts` asserting the rendered `<input type="file">` does NOT have class `hidden` (uses `sr-only`) and its label carries `focus-within:` styling.
 

@@ -9,7 +9,7 @@ const markup = pageSource.split('<AuthGate>')[1].split('</AuthGate>')[0];
 const transpiledScript = ts.transpileModule(script, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const mount = runInThisContext('(function (require, exports) {' + transpiledScript + '})', {
+const mount = runInThisContext(`(function (require, exports) {${transpiledScript}})`, {
   filename: 'content.astro:test-script',
 });
 
@@ -28,11 +28,11 @@ const api = {
   unpublishArticle: vi.fn(),
 };
 
-function article(id: number, refineryId: string | null = 'refinery-' + id): ContentArticle {
+function article(id: number, refineryId: string | null = `refinery-${id}`): ContentArticle {
   return {
     refinery_id: refineryId,
-    file_name: 'article-' + id + '.md',
-    title: 'Artículo ' + id,
+    file_name: `article-${id}.md`,
+    title: `Artículo ${id}`,
     modified_at: '2026-12-04T10:00:00Z',
   };
 }
@@ -40,13 +40,13 @@ function article(id: number, refineryId: string | null = 'refinery-' + id): Cont
 function start() {
   mount((name: string) => {
     if (name === '../lib/api') return api;
-    throw new Error('Unexpected script import: ' + name);
+    throw new Error(`Unexpected script import: ${name}`);
   }, {});
 }
 
 function requireElement<T extends HTMLElement>(selector: string, parent: ParentNode = document): T {
   const element = parent.querySelector<T>(selector);
-  ok(element, 'Missing fixture element ' + selector);
+  ok(element, `Missing fixture element ${selector}`);
   return element;
 }
 
@@ -102,46 +102,25 @@ describe('published content reset selection', () => {
 
     const selectAll = requireElement<HTMLInputElement>('#select-all');
     const initialCheckboxes = [...document.querySelectorAll<HTMLInputElement>('.row-check')];
-    expect(initialCheckboxes.map((checkbox) => checkbox.dataset.resettable)).toEqual([
-      'true',
-      'true',
-      'true',
-      'true',
-      'true',
-      'true',
-      'true',
-      'false',
-    ]);
+    expect(
+      initialCheckboxes
+        .slice(0, 7)
+        .every((checkbox) => checkbox.dataset.resettable === 'true')
+    ).toBe(true);
+    expect(initialCheckboxes[7].dataset.resettable).toBe('false');
     expect(selectAll.disabled).toBe(false);
     selectAll.checked = true;
     change(selectAll);
 
     const checkboxes = [...document.querySelectorAll<HTMLInputElement>('.row-check')];
-    expect(checkboxes.map((checkbox) => checkbox.checked)).toEqual([
-      true,
-      true,
-      true,
-      true,
-      true,
-      false,
-      false,
-      false,
-    ]);
+    expect(checkboxes.slice(0, 5).every((checkbox) => checkbox.checked)).toBe(true);
+    expect(checkboxes.slice(5).every((checkbox) => !checkbox.checked)).toBe(true);
     expect(checkboxes[7].disabled).toBe(true);
     expect(selectAll.indeterminate).toBe(true);
     expect(requireElement('#toast').textContent).toContain('Se seleccionaron 5 de 7');
 
     selectAll.click();
-    expect(checkboxes.map((checkbox) => checkbox.checked)).toEqual([
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-    ]);
+    expect(checkboxes.every((checkbox) => !checkbox.checked)).toBe(true);
     expect(requireElement('#bulk-count').textContent).toBe('0');
 
     selectAll.checked = true;

@@ -159,39 +159,49 @@ def test_articles_filtering_and_why_ranked(api_client: TestClient):
     assert "health" in article["topics"]
 
 
+def _score_tie_article(
+    *,
+    title: str,
+    url: str,
+    summary: str,
+    final_score: float,
+    source_credibility: float,
+) -> Article:
+    return Article(
+        title=title,
+        url=url,
+        summary=summary,
+        source_id="nature",
+        source_name="Nature",
+        category="science",
+        final_score=final_score,
+        published_date=FIXED_NOW,
+        collected_date=FIXED_NOW,
+        processing_status="completed",
+        score_components={"source_credibility": source_credibility},
+    )
+
+
 def test_ranked_articles_choose_one_highest_id_log_for_timestamp_ties(
     api_client: TestClient, db_manager: DatabaseManager
 ) -> None:
     calculated_at = FIXED_NOW
     with db_manager.get_session() as session:
-        article = Article(
+        article = _score_tie_article(
             title="Tied score-log article",
             url="https://example.com/tied-score-log",
             summary="Deterministic score-log selection",
-            source_id="nature",
-            source_name="Nature",
-            category="science",
             final_score=0.88,
-            published_date=FIXED_NOW,
-            collected_date=FIXED_NOW,
-            processing_status="completed",
-            score_components={"source_credibility": 0.9},
+            source_credibility=0.9,
         )
-        control_article = Article(
+        control_article = _score_tie_article(
             title="Untied control article",
             url="https://example.com/untied-control-article",
             summary="Control article without score logs",
-            source_id="nature",
-            source_name="Nature",
-            category="science",
             final_score=0.5,
-            published_date=FIXED_NOW,
-            collected_date=FIXED_NOW,
-            processing_status="completed",
-            score_components={"source_credibility": 0.7},
+            source_credibility=0.7,
         )
-        session.add(article)
-        session.add(control_article)
+        session.add_all([article, control_article])
         session.flush()
         lower_id_log = ScoreLog(
             article_id=article.id,

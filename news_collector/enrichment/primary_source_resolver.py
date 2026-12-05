@@ -78,8 +78,6 @@ def _read_html_response(response: Any) -> tuple[bytes, str] | None:
             if not chunk:
                 continue
             remaining = MAX_PAGE_BYTES - total_bytes
-            if remaining <= 0:
-                break
             bounded_chunk = chunk[:remaining]
             chunks.append(bounded_chunk)
             total_bytes += len(bounded_chunk)
