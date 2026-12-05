@@ -222,8 +222,7 @@ def test_ranked_articles_choose_one_highest_id_log_for_timestamp_ties(
         session.add_all([lower_id_log, higher_id_log])
         session.flush()
         assert lower_id_log.id < higher_id_log.id
-        article_id = article.id
-        control_article_id = control_article.id
+        article_id, control_article_id = article.id, control_article.id
 
     response = api_client.get("/v1/articles", params={"page_size": 50})
     assert response.status_code == 200
