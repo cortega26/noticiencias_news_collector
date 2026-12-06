@@ -25,7 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
+import subprocess  # nosec B404 - fixed git/systemctl argv, no shell, bounded timeout
 import sys
 import time
 import urllib.error
@@ -65,6 +65,7 @@ SMOKE_COMMANDS = (
     ("scripts/ops/pull_webhook_receipts.py", "--help"),
 )
 EXIT_FAILED = 1
+COMMAND_TIMEOUT_S = 180
 EXIT_BLOCKED = 3
 
 
@@ -167,8 +168,15 @@ class Runtime:
         self.api_url = api_url.rstrip("/")
 
     def run(self, *args: str, check: bool = True) -> str:
-        done = subprocess.run(
-            args, cwd=self.root, check=check, capture_output=True, text=True
+        # argv is built only from literals in this module (git, systemctl and
+        # their fixed subcommands); never a shell, always bounded.
+        done = subprocess.run(  # nosec B603  # nosemgrep
+            args,
+            cwd=self.root,
+            check=check,
+            capture_output=True,
+            text=True,
+            timeout=COMMAND_TIMEOUT_S,
         )
         return done.stdout.strip()
 
@@ -213,10 +221,11 @@ class Runtime:
         }
 
     def unit_source(self, commit: str, unit: str) -> bytes | None:
-        done = subprocess.run(
+        done = subprocess.run(  # nosec B603 B607  # nosemgrep
             ("git", "show", f"{commit}:{UNIT_SOURCE_DIR}/{unit}"),
             cwd=self.root,
             capture_output=True,
+            timeout=COMMAND_TIMEOUT_S,
         )
         return done.stdout if done.returncode == 0 else None
 
@@ -225,12 +234,13 @@ class Runtime:
         python = str(self.root / ".venv/bin/python")
         env = {**os.environ, "PYTHONPATH": str(self.root)}
         for command in SMOKE_COMMANDS:
-            done = subprocess.run(
+            done = subprocess.run(  # nosec B603  # nosemgrep
                 (python, *command),
                 cwd=self.root,
                 env=env,
                 capture_output=True,
                 text=True,
+                timeout=COMMAND_TIMEOUT_S,
             )
             if done.returncode != 0:
                 return f"{' '.join(command)}: {done.stderr.strip()[-800:]}"
