@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily reconciliation of stale Noticiencias publication attempts (plan 198)
+
+[Timer]
+OnCalendar=*-*-* 06:15:00
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

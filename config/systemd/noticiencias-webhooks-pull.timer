@@ -1,0 +1,12 @@
+[Unit]
+Description=Run Noticiencias webhook reconciliation every 15 minutes
+
+[Timer]
+OnCalendar=*-*-* *:0/15:00
+OnActiveSec=30s
+Persistent=true
+AccuracySec=1min
+Unit=noticiencias-webhooks-pull.service
+
+[Install]
+WantedBy=timers.target

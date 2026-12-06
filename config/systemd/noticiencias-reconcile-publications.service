@@ -1,0 +1,21 @@
+[Unit]
+Description=Reconcile stale Noticiencias publication attempts from GitHub PR state (plan 198)
+
+[Service]
+Type=oneshot
+# Runs from the deploy checkout (plan 242): a detached `origin/main` that
+# scripts/ops/deploy_runtime.sh advances. Never the canonical checkout (it
+# carries WIP) nor a copied snapshot (it goes stale). PYTHONPATH pins the
+# code: the deploy venv has no editable install of the package.
+WorkingDirectory=%h/VS_Code_Projects/_deploy/noticiencias_news_collector
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=%h/VS_Code_Projects/_deploy/noticiencias_news_collector
+UMask=0077
+ExecStart=%h/VS_Code_Projects/_deploy/noticiencias_news_collector/.venv/bin/python scripts/ops/reconcile_publication_attempts.py --github --stale-minutes 1440
+TimeoutStartSec=10min
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+SyslogIdentifier=noticiencias-reconcile-publications
+StandardOutput=journal
+StandardError=journal

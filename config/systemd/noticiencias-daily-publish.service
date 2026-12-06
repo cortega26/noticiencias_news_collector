@@ -5,8 +5,13 @@ Wants=noticiencias-admin.service
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/carlos/VS_Code_Projects/products/noticiencias/noticiencias_news_collector
+# Runs from the deploy checkout (plan 242): a detached `origin/main` that
+# scripts/ops/deploy_runtime.sh advances. Never the canonical checkout (it
+# carries WIP) nor a copied snapshot (it goes stale). PYTHONPATH pins the
+# code: the deploy venv has no editable install of the package.
+WorkingDirectory=%h/VS_Code_Projects/_deploy/noticiencias_news_collector
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/home/carlos/VS_Code_Projects/products/noticiencias/noticiencias_news_collector/.venv/bin/python scripts/ops/daily_publish.py
+Environment=PYTHONPATH=%h/VS_Code_Projects/_deploy/noticiencias_news_collector
+ExecStart=%h/VS_Code_Projects/_deploy/noticiencias_news_collector/.venv/bin/python scripts/ops/daily_publish.py
 TimeoutStartSec=150min
 SyslogIdentifier=noticiencias-daily-publish
