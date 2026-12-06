@@ -78,6 +78,47 @@ def _resolve(resolver: Resolver, url: str) -> Mapping[str, Any]:
         return {"status": "fetch_failed", "links": [], "detail": repr(exc)[:300]}
 
 
+def _build_screen(
+    row: Any, outcome: Mapping[str, Any], is_first_party: FirstPartyCheck, at: str
+) -> dict[str, Any]:
+    screen: dict[str, Any] = {
+        "status": str(outcome.get("status") or "fetch_failed"),
+        "first_party": bool(is_first_party(str(row.source_id or ""))),
+        "link_count": len(outcome.get("links") or []),
+        "checked_at": at,
+    }
+    # Stored, so triage can filter in SQL without re-deriving policy.
+    screen["blocks"] = screen_blocks(screen)
+    return screen
+
+
+def _pending_rows(manager: Any, ids: list[int]) -> tuple[list[Any], int]:
+    """Rows that still need a screen, and how many already had a usable one."""
+    with manager.get_session() as session:
+        rows = session.execute(
+            select(
+                Article.id, Article.url, Article.source_id, Article.article_metadata
+            ).where(Article.id.in_(ids))
+        ).all()
+    pending = [row for row in rows if _needs_screen(row.article_metadata)]
+    return pending, len(rows) - len(pending)
+
+
+def _store_screen(session: Any, article_id: int, screen: dict[str, Any]) -> bool:
+    article = session.get(Article, article_id)
+    if article is None:
+        return False
+    article.article_metadata = {**(article.article_metadata or {}), SCREEN_KEY: screen}
+    return True
+
+
+def _count(report: ScreenReport, screen: Mapping[str, Any]) -> None:
+    report.screened += 1
+    report.blocked += int(bool(screen["blocks"]))
+    label = screen_label(screen)
+    report.by_status[label] = report.by_status.get(label, 0) + 1
+
+
 def screen_shortlist(
     manager: Any,
     article_ids: Iterable[int],
@@ -88,16 +129,8 @@ def screen_shortlist(
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
 ) -> ScreenReport:
     """Resolve and store the screen for shortlisted articles that lack one."""
-    ids = sorted({int(i) for i in article_ids})
-    report = ScreenReport()
-    with manager.get_session() as session:
-        rows = session.execute(
-            select(
-                Article.id, Article.url, Article.source_id, Article.article_metadata
-            ).where(Article.id.in_(ids))
-        ).all()
-    pending = [row for row in rows if _needs_screen(row.article_metadata)]
-    report.reused = len(rows) - len(pending)
+    pending, reused = _pending_rows(manager, sorted({int(i) for i in article_ids}))
+    report = ScreenReport(reused=reused)
     if not pending:
         return report
 
@@ -107,25 +140,9 @@ def screen_shortlist(
     checked_at = now().isoformat()
     with manager.get_session() as session:
         for row, outcome in zip(pending, outcomes, strict=True):
-            screen: dict[str, Any] = {
-                "status": str(outcome.get("status") or "fetch_failed"),
-                "first_party": bool(is_first_party(str(row.source_id or ""))),
-                "link_count": len(outcome.get("links") or []),
-                "checked_at": checked_at,
-            }
-            # Stored, so triage can filter in SQL without re-deriving policy.
-            screen["blocks"] = screen_blocks(screen)
-            article = session.get(Article, row.id)
-            if article is None:
-                continue
-            article.article_metadata = {
-                **(article.article_metadata or {}),
-                SCREEN_KEY: screen,
-            }
-            report.screened += 1
-            report.blocked += 1 if screen["blocks"] else 0
-            label = screen_label(screen)
-            report.by_status[label] = report.by_status.get(label, 0) + 1
+            screen = _build_screen(row, outcome, is_first_party, checked_at)
+            if _store_screen(session, row.id, screen):
+                _count(report, screen)
     return report
 
 

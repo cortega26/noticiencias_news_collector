@@ -22,9 +22,8 @@ from news_collector.storage.publication_checkpoint_repository import (
 from tests.unit.editorial.test_editorial_draft import BODY, pipeline_agent
 
 
-def _engine(tmp_path, monkeypatch, resolution):
+def _seeded_db(tmp_path, now):
     db = DatabaseManager({"type": "sqlite", "path": tmp_path / "hold.db"})
-    now = datetime.now(timezone.utc)
     with db.get_session() as session:
         session.add(
             Article(
@@ -39,6 +38,27 @@ def _engine(tmp_path, monkeypatch, resolution):
                 collected_date=now,
             )
         )
+    return db
+
+
+def _article(now):
+    return {
+        "id": 3822,
+        "title": "How fungi help roots",
+        "content": BODY,
+        "summary": BODY[:300],
+        "url": "https://example.org/fungi",
+        "source_id": "test",
+        "source_name": "Test",
+        "category": "salud",
+        "published_date": now,
+        "image_url": None,
+    }
+
+
+def _engine(tmp_path, monkeypatch, resolution):
+    now = datetime.now(timezone.utc)
+    db = _seeded_db(tmp_path, now)
     repo = PublicationCheckpointRepository(db)
     run_id = repo.standalone(["3822"])
     agent, llm_calls = pipeline_agent(tmp_path, monkeypatch)
@@ -67,19 +87,7 @@ def _engine(tmp_path, monkeypatch, resolution):
     engine.primary_source_resolver = lambda url: dict(resolution)
     target = tmp_path / "site"
     (target / "src/content/posts").mkdir(parents=True)
-    article = {
-        "id": 3822,
-        "title": "How fungi help roots",
-        "content": BODY,
-        "summary": BODY[:300],
-        "url": "https://example.org/fungi",
-        "source_id": "test",
-        "source_name": "Test",
-        "category": "salud",
-        "published_date": now,
-        "image_url": None,
-    }
-    return engine, article, target, llm_calls, repo, run_id
+    return engine, _article(now), target, llm_calls, repo, run_id
 
 
 def test_none_found_is_held_before_any_llm_call(tmp_path, monkeypatch):
