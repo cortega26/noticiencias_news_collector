@@ -263,9 +263,11 @@ def test_late_failure_cannot_reject_deployed_attempt_or_article(
     assert "rejected" not in _event_types(db_manager, attempt.id)
 
 
-def test_unmatched_deploy_cannot_override_an_authentic_failure(
+def test_deploy_for_another_pr_cannot_override_an_authentic_failure(
     db_manager: DatabaseManager,
 ):
+    # Plan 243 lets a deploy of the SAME PR supersede a check failure (the PR
+    # was fixed and merged). A deploy naming another PR proves nothing here.
     article_id = int(_article(db_manager).id)
     attempt, ref = _start_attempt(
         db_manager,
@@ -281,6 +283,7 @@ def test_unmatched_deploy_cannot_override_an_authentic_failure(
     )
     uncorrelated_ref = {
         **ref,
+        "pull_request_number": 999,
         "content_sha256": hashlib.sha256(b"different deployed bytes").hexdigest(),
     }
 
