@@ -547,13 +547,21 @@ class PublicationCheckpointRepository:
         if not any(cp.status == "waiting_for_image" for cp in checkpoints.values()):
             return "no sealed waiting_for_image draft"
         for key, cp in checkpoints.items():
-            if cp.status not in {"waiting_for_image", "succeeded"}:
-                return f"checkpoint {key} is {cp.status}"
-            if not self._source_revision_matches(session, cp, allow_missing=True):
-                return f"source article {key} changed after the draft was sealed"
-            source = session.get(Article, int(key)) if key.isdecimal() else None
-            if source is not None and source.published_url:
-                return f"article {key} already published at {source.published_url}"
+            blocker = self._single_checkpoint_blocker(session, key, cp)
+            if blocker:
+                return blocker
+        return None
+
+    def _single_checkpoint_blocker(
+        self, session: Session, key: str, cp: PublicationCheckpoint
+    ) -> str | None:
+        if cp.status not in {"waiting_for_image", "succeeded"}:
+            return f"checkpoint {key} is {cp.status}"
+        if not self._source_revision_matches(session, cp, allow_missing=True):
+            return f"source article {key} changed after the draft was sealed"
+        source = session.get(Article, int(key)) if key.isdecimal() else None
+        if source is not None and source.published_url:
+            return f"article {key} already published at {source.published_url}"
         return None
 
     @staticmethod

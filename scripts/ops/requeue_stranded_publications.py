@@ -70,6 +70,29 @@ def _line(decision: StrandedWaitDecision, verb: str) -> str:
     )
 
 
+def _handle(
+    repository: PublicationCheckpointRepository,
+    run_id: int,
+    decision: StrandedWaitDecision | None,
+    *,
+    apply: bool,
+    reason: str,
+) -> bool:
+    """Report or requeue one run; return False when it could not be requeued."""
+    if decision is None:
+        print(f"run {run_id}: not a failed publication holding a waiting draft")
+        return False
+    if not decision.eligible:
+        print(_line(decision, "SKIP"))
+        return False
+    if not apply:
+        print(_line(decision, "ELIGIBLE (dry run)"))
+        return True
+    result = repository.requeue_stranded_wait(run_id, reason=reason)
+    print(_line(result, "REQUEUED" if result.eligible else "SKIP"))
+    return result.eligible
+
+
 def run(
     repository: PublicationCheckpointRepository,
     run_ids: Sequence[int],
@@ -79,27 +102,18 @@ def run(
 ) -> int:
     candidates = {d.run_id: d for d in repository.stranded_waits()}
     targets = list(run_ids) or sorted(candidates)
-    exit_code = 0
-    for run_id in targets:
-        decision = candidates.get(run_id)
-        if decision is None:
-            print(f"run {run_id}: not a failed publication holding a waiting draft")
-            exit_code = 1
-            continue
-        if not decision.eligible:
-            print(_line(decision, "SKIP"))
-            exit_code = 1 if run_ids else exit_code
-            continue
-        if not apply:
-            print(_line(decision, "ELIGIBLE (dry run)"))
-            continue
-        result = repository.requeue_stranded_wait(run_id, reason=reason)
-        print(_line(result, "REQUEUED" if result.eligible else "SKIP"))
-        if not result.eligible:
-            exit_code = 1
     if not targets:
         print("No stranded publication runs.")
-    return exit_code
+    failed = [
+        run_id
+        for run_id in targets
+        if not _handle(
+            repository, run_id, candidates.get(run_id), apply=apply, reason=reason
+        )
+    ]
+    # Ineligible runs found by a full scan are a report; an explicitly
+    # requested run that cannot be requeued is an error the caller must see.
+    return 1 if failed and run_ids else 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
