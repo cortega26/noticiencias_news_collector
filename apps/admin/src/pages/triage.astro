@@ -1,5 +1,6 @@
 ---
 import AuthGate from '../components/AuthGate.astro';
+import RunActivityPanel from '../components/RunActivityPanel.astro';
 import AdminLayout from '../layouts/AdminLayout.astro';
 ---
 
@@ -7,18 +8,21 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   <AuthGate>
     <header class="mb-8 flex items-end justify-between gap-4">
       <div>
-        <h1 class="display-title text-4xl text-paper-100">Curaduría</h1>
-        <p class="data-label mt-2">
-          TECLADO PRIMERO · J/K NAVEGAR · P PUBLICAR · R RECHAZAR · A/F AUDITORÍA · O ABRIR
+        <h1 class="display-title text-4xl text-paper-100">Triage</h1>
+        <p class="mt-2 text-sm text-ink-400">
+          Operaciones del colector y revisión editorial en un solo espacio.
         </p>
-      </div>
-      <div class="flex items-center gap-3">
-        <label class="flex cursor-pointer items-center gap-2 font-mono text-xs text-ink-300">
-          <input id="dry-run" type="checkbox" class="accent-amber-500" />
-          simulación
-        </label>
-        <button id="collect-btn" class="btn-primary" type="button"> Buscar noticias </button>
-        <button id="logout-btn" class="btn-ghost" type="button">Salir</button>
+        <p class="data-label mt-2">
+          TECLADO · J/K NAVEGAR · P PUBLICAR · R RECHAZAR · A/F AUDITORÍA · O ABRIR
+        </p>
+        <div class="flex items-center gap-3">
+          <label class="flex cursor-pointer items-center gap-2 font-mono text-xs text-ink-300">
+            <input id="dry-run" type="checkbox" class="accent-amber-500" />
+            simulación
+          </label>
+          <button id="collect-btn" class="btn-primary" type="button"> Buscar noticias </button>
+          <button id="logout-btn" class="btn-ghost" type="button">Salir</button>
+        </div>
       </div>
     </header>
 
@@ -33,6 +37,8 @@ import AdminLayout from '../layouts/AdminLayout.astro';
         Publicar
       </button>
     </form>
+
+    <RunActivityPanel />
 
     <div
       id="collect-status"

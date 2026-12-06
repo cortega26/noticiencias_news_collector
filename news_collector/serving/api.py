@@ -71,7 +71,7 @@ from noticiencias.config_manager import (
     default_env_path,
     load_config,
 )
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.engine import Row as RowType
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import aliased
@@ -112,8 +112,11 @@ from news_collector.contracts.admin import (
     AdminQualityRunItem,
     AdminQualityStageItem,
     AdminRejectRequest,
+    AdminRunHistoryEnvelope,
+    AdminRunHistoryItem,
     AdminRunProgress,
     AdminRunStatus,
+    AdminRunType,
     AdminSourceHealthEnvelope,
     AdminSourceHealthIngestResult,
     AdminSourceListEnvelope,
@@ -721,6 +724,72 @@ def load_export_candidate_scores(
         except (KeyError, TypeError, ValueError):
             continue
     return scores
+
+
+# Plan 237: summary fields the run-history list may expose, per run type.
+_RUN_SUMMARY_FIELDS = {
+    "collection": frozenset(
+        {
+            "sources_processed",
+            "articles_collected",
+            "articles_scored",
+            "selected_count",
+            "exported_count",
+        }
+    ),
+    "publication": frozenset(
+        {
+            "processed_count",
+            "editorial_completed_count",
+            "waiting_for_image_count",
+            "failure_class",
+            "final_slug",
+            "pr_url",
+        }
+    ),
+}
+
+
+def _safe_run_summary(run_type: str, summary: Any) -> Dict[str, Any]:
+    """Allow-listed scalar summary fields only: no nested or free-form data."""
+    if not isinstance(summary, dict):
+        return {}
+    allowed = _RUN_SUMMARY_FIELDS.get(run_type, frozenset())
+    return {
+        key: value
+        for key, value in summary.items()
+        if key in allowed
+        and (value is None or isinstance(value, (bool, int, float, str)))
+    }
+
+
+def _iso_or_none(value: Optional[datetime]) -> Optional[str]:
+    return value.isoformat() if value else None
+
+
+def _run_history_item(row: WorkflowRun) -> AdminRunHistoryItem:
+    metadata = row.run_metadata if isinstance(row.run_metadata, dict) else {}
+    stored_events = metadata.get("progress_events")
+    progress = metadata.get("progress")
+    return AdminRunHistoryItem(
+        run_id=str(row.id),
+        run_type=cast(AdminRunType, row.run_type),
+        status=cast(AdminPublicationRunStatus, row.status),
+        started_at=row.started_at.isoformat(),
+        finished_at=_iso_or_none(row.finished_at),
+        heartbeat_at=_iso_or_none(row.heartbeat_at),
+        active=row.status in ("queued", "running"),
+        error_code=row.error_code,
+        error=row.error_detail,
+        summary=_safe_run_summary(row.run_type, metadata.get("summary")),
+        progress=(
+            AdminRunProgress.model_validate(progress)
+            if isinstance(progress, dict)
+            else None
+        ),
+        event_count=len(stored_events) if isinstance(stored_events, list) else 0,
+        events_truncated=bool(metadata.get("progress_events_truncated")),
+    )
 
 
 def _build_admin_list_item(
@@ -2086,6 +2155,37 @@ def create_app(  # noqa: C901
     # status mapping, response mapping, nothing else. The `workflow_runs`
     # DB row is the only source of truth; no module-global run state.
 
+    @app.get("/v1/admin/runs", response_model=AdminRunHistoryEnvelope)
+    def admin_list_runs(
+        run_type: Optional[AdminRunType] = Query(None, alias="run_type"),
+        limit: int = Query(20, ge=1, le=50),
+        manager: DatabaseManager = Depends(get_db),
+        _: None = Depends(verify_admin_token),
+    ) -> AdminRunHistoryEnvelope:
+        """List recent collection/publication runs from durable workflow rows."""
+        query = select(WorkflowRun).where(
+            WorkflowRun.run_type.in_(("collection", "publication"))
+        )
+        if run_type is not None:
+            query = query.where(WorkflowRun.run_type == run_type)
+        with manager.get_session() as session:
+            rows = (
+                session.execute(
+                    query.order_by(
+                        WorkflowRun.started_at.desc(), WorkflowRun.id.desc()
+                    ).limit(limit)
+                )
+                .scalars()
+                .all()
+            )
+
+        runs = [_run_history_item(row) for row in rows]
+        return AdminRunHistoryEnvelope(
+            runs=runs,
+            generated_at=datetime.now(timezone.utc).isoformat(),
+            limit=limit,
+        )
+
     @app.post(
         "/v1/admin/collect",
         response_model=AdminCollectStarted,
@@ -2183,6 +2283,8 @@ def create_app(  # noqa: C901
             heartbeat_at=(
                 result.heartbeat_at.isoformat() if result.heartbeat_at else None
             ),
+            progress_events=result.progress_events,
+            events_truncated=result.events_truncated,
         )
 
     # ------------------------------------------------------------------
@@ -2301,6 +2403,8 @@ def create_app(  # noqa: C901
                 else None
             ),
             typical_seconds=result.typical_seconds if not waiting else None,
+            progress_events=result.progress_events,
+            events_truncated=result.events_truncated,
         )
 
     @app.post(

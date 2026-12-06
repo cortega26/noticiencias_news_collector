@@ -202,6 +202,7 @@ AdminRunStatus = Literal[
     "queued", "running", "succeeded", "failed", "cancelled", "interrupted"
 ]
 AdminPublicationRunStatus = AdminRunStatus | Literal["waiting_for_image"]
+AdminRunType = Literal["collection", "publication"]
 
 
 class AdminRunProgress(BaseModel):
@@ -213,6 +214,46 @@ class AdminRunProgress(BaseModel):
     step_key: Optional[str] = None
     step_status: Optional[Literal["running", "completed", "failed"]] = None
     updated_at: Optional[str] = None
+
+
+class AdminRunProgressEvent(BaseModel):
+    """One timestamped snapshot reported by a collection/publication worker."""
+
+    recorded_at: str
+    phase_key: Optional[str] = None
+    phase_index: Optional[int] = None
+    phase_count: Optional[int] = None
+    step_key: Optional[str] = None
+    step_status: Optional[Literal["running", "completed", "failed"]] = None
+    stages: List[str] = Field(default_factory=list)
+    item_index: Optional[int] = Field(default=None, ge=0)
+    item_count: Optional[int] = Field(default=None, ge=1)
+
+
+class AdminRunHistoryItem(BaseModel):
+    """A recent durable collection/publication workflow row."""
+
+    run_id: str
+    run_type: AdminRunType
+    status: AdminPublicationRunStatus
+    started_at: str
+    finished_at: Optional[str] = None
+    heartbeat_at: Optional[str] = None
+    active: bool = False
+    error_code: Optional[str] = None
+    error: Optional[str] = None
+    summary: Dict[str, Any] = Field(default_factory=dict)
+    progress: Optional[AdminRunProgress] = None
+    event_count: int = Field(default=0, ge=0)
+    events_truncated: bool = False
+
+
+class AdminRunHistoryEnvelope(BaseModel):
+    """Recent workflow rows, ordered newest first by the serving API."""
+
+    runs: List[AdminRunHistoryItem] = Field(default_factory=list)
+    generated_at: str
+    limit: int = Field(ge=1, le=50)
 
 
 class AdminCollectStatus(BaseModel):
@@ -227,6 +268,8 @@ class AdminCollectStatus(BaseModel):
     active: bool = False
     progress: Optional[AdminRunProgress] = None
     heartbeat_at: Optional[str] = None
+    progress_events: List[AdminRunProgressEvent] = Field(default_factory=list)
+    events_truncated: bool = False
 
 
 class AdminCollectStarted(BaseModel):
@@ -290,6 +333,8 @@ class AdminPublishStatus(BaseModel):
     progress: Optional[AdminPublishProgress] = None
     heartbeat_at: Optional[str] = None
     typical_seconds: Optional[int] = None
+    progress_events: List[AdminRunProgressEvent] = Field(default_factory=list)
+    events_truncated: bool = False
 
 
 #: Batch publish cap (plan 109). One batch occupies the single-flight

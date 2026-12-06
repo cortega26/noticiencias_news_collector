@@ -474,6 +474,28 @@ def test_run_completes_and_exports_when_not_dry_run(
     assert status.progress["step_status"] == "completed"
 
 
+def test_record_progress_persists_a_typed_history_event(workflow, monkeypatch) -> None:
+    monkeypatch.setattr(workflow, "_dispatch", lambda *a, **k: None)
+    run_id = workflow.start(dry_run=True).run_id
+    assert workflow._transition(run_id, from_status="queued", to_status="running")
+
+    workflow.record_progress(
+        run_id,
+        AdminRunProgress(
+            phase_key="collection",
+            phase_index=1,
+            phase_count=6,
+            step_key="source_collection",
+            step_status="running",
+        ),
+    )
+
+    status = workflow.get_status(run_id)
+    assert status.progress_events
+    assert status.progress_events[0].step_key == "source_collection"
+    assert status.progress_events[0].recorded_at == status.progress["updated_at"]
+
+
 def test_run_keeps_the_shared_db_open_for_its_bookkeeping_writes(
     db_manager, workflow, monkeypatch
 ) -> None:

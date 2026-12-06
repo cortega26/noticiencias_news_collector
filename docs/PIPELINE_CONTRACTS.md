@@ -354,6 +354,22 @@ development bypass. `PUBLIC_ADMIN_API_KEY` is browser-visible and is not a
 server-only secret. Waiting requests remain independently watched in Curaduría;
 links from the article and image desks carry the run ID for continued polling.
 
+The admin shell checks public `GET /readyz` so operators can distinguish an
+unreachable serving API from a reachable API whose database check fails. The
+authenticated `GET /v1/admin/runs` lists the newest collection/publication
+rows (20 by default, at most 50) with a stable timestamp/ID order and only
+allowlisted summary fields. Its optional `run_type` filter excludes unrelated
+workflow types. The existing collect/publish status routes accept a run ID and
+return the full typed progress history for that run.
+
+Each changed progress snapshot is appended to that run's
+`workflow_runs.run_metadata.progress_events`, with consecutive identical
+snapshots deduplicated and a 250-event cap. `events_truncated` tells the admin
+that older signals were dropped. Progress writes remain advisory; older rows
+without events keep their original state and are reported as having no saved
+step history rather than receiving reconstructed events. A publication in
+`waiting_for_image` is parked and does not count as an active worker run.
+
 ## Image-wait migration and rollback
 
 Apply Alembic revision `f190a1b2c3d4` (for example, `make migrate`) before starting

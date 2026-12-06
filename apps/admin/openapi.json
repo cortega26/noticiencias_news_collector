@@ -740,6 +740,11 @@
             ],
             "title": "Error"
           },
+          "events_truncated": {
+            "default": false,
+            "title": "Events Truncated",
+            "type": "boolean"
+          },
           "finished_at": {
             "anyOf": [
               {
@@ -771,6 +776,13 @@
                 "type": "null"
               }
             ]
+          },
+          "progress_events": {
+            "items": {
+              "$ref": "#/components/schemas/AdminRunProgressEvent"
+            },
+            "title": "Progress Events",
+            "type": "array"
           },
           "run_id": {
             "anyOf": [
@@ -1565,6 +1577,11 @@
             ],
             "title": "Error"
           },
+          "events_truncated": {
+            "default": false,
+            "title": "Events Truncated",
+            "type": "boolean"
+          },
           "failure_class": {
             "anyOf": [
               {
@@ -1651,6 +1668,13 @@
                 "type": "null"
               }
             ]
+          },
+          "progress_events": {
+            "items": {
+              "$ref": "#/components/schemas/AdminRunProgressEvent"
+            },
+            "title": "Progress Events",
+            "type": "array"
           },
           "run_id": {
             "anyOf": [
@@ -2659,6 +2683,158 @@
         "title": "AdminRejectRequest",
         "type": "object"
       },
+      "AdminRunHistoryEnvelope": {
+        "description": "Recent workflow rows, ordered newest first by the serving API.",
+        "properties": {
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "limit": {
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AdminRunHistoryItem"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "generated_at",
+          "limit"
+        ],
+        "title": "AdminRunHistoryEnvelope",
+        "type": "object"
+      },
+      "AdminRunHistoryItem": {
+        "description": "A recent durable collection/publication workflow row.",
+        "properties": {
+          "active": {
+            "default": false,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "event_count": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Event Count",
+            "type": "integer"
+          },
+          "events_truncated": {
+            "default": false,
+            "title": "Events Truncated",
+            "type": "boolean"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "heartbeat_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heartbeat At"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminRunProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "run_type": {
+            "enum": [
+              "collection",
+              "publication"
+            ],
+            "title": "Run Type",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "queued",
+                  "running",
+                  "succeeded",
+                  "failed",
+                  "cancelled",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "waiting_for_image",
+                "type": "string"
+              }
+            ],
+            "title": "Status"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "title": "Summary",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_id",
+          "run_type",
+          "status",
+          "started_at"
+        ],
+        "title": "AdminRunHistoryItem",
+        "type": "object"
+      },
       "AdminRunProgress": {
         "description": "Latest advisory workflow phase and backend step.",
         "properties": {
@@ -2735,6 +2911,111 @@
           }
         },
         "title": "AdminRunProgress",
+        "type": "object"
+      },
+      "AdminRunProgressEvent": {
+        "description": "One timestamped snapshot reported by a collection/publication worker.",
+        "properties": {
+          "item_count": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Count"
+          },
+          "item_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Index"
+          },
+          "phase_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Count"
+          },
+          "phase_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Index"
+          },
+          "phase_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phase Key"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "step_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Key"
+          },
+          "step_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "running",
+                  "completed",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Status"
+          }
+        },
+        "required": [
+          "recorded_at"
+        ],
+        "title": "AdminRunProgressEvent",
         "type": "object"
       },
       "AdminSourceHealthEnvelope": {
@@ -5779,6 +6060,85 @@
           }
         },
         "summary": "Admin Decide Reader Report"
+      }
+    },
+    "/v1/admin/runs": {
+      "get": {
+        "description": "List recent collection/publication runs from durable workflow rows.",
+        "operationId": "admin_list_runs_v1_admin_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "run_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "collection",
+                    "publication"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRunHistoryEnvelope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin List Runs"
       }
     },
     "/v1/admin/sources": {
