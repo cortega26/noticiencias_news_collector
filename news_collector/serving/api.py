@@ -130,6 +130,8 @@ from news_collector.contracts.source_health import (
     SourceHealthRecord,
     SourceHealthSnapshot,
 )
+from news_collector.editorial.primary_sources import screen_blocks
+from news_collector.enrichment.primary_source_screen import SCREEN_KEY, screen_label
 from news_collector.logic.workflows.collection_run_workflow import CollectionRunWorkflow
 from news_collector.logic.workflows.publication_run_workflow import (
     PublicationRunWorkflow,
@@ -813,11 +815,13 @@ def _build_admin_list_item(
     # Plain `completed` does NOT disqualify — the scoring phase marks an
     # article `completed` as soon as it is scored, so a scored-but-never-
     # published article is exactly what an editor wants to publish.
+    screen = metadata.get(SCREEN_KEY) if isinstance(metadata, dict) else None
     publishable = (
         export_score is not None
         and (row.processing_status or "") not in ("publishing", "rejected")
         and row.published_url is None
         and row.published_at is None
+        and not screen_blocks(screen)
     )
     return AdminArticleListItem(
         id=row.article_id,
@@ -838,6 +842,7 @@ def _build_admin_list_item(
         refinery_id=refinery_id,
         publishable=publishable,
         export_score=export_score,
+        primary_source_status=screen_label(screen),
     )
 
 
@@ -1777,6 +1782,7 @@ def create_app(  # noqa: C901
         source: Optional[List[str]] = Query(None, alias="source"),
         page_size: int = Query(20, ge=1, le=50, alias="page_size"),
         cursor: Optional[str] = Query(None, alias="cursor"),
+        include_unsourced: bool = Query(False, alias="include_unsourced"),
         manager: DatabaseManager = Depends(get_db),
         _: None = Depends(verify_admin_token),
     ) -> AdminArticleListEnvelope:
@@ -1849,6 +1855,14 @@ def create_app(  # noqa: C901
             if source:
                 query = query.filter(Article.source_id.in_(source))
 
+            # Plan 241: the publishable view hides shortlist items whose source
+            # page links no primary source; the count keeps the hiding visible.
+            hidden_without_primary = 0
+            if publishable_only and not include_unsourced:
+                blocks = Article.article_metadata[SCREEN_KEY]["blocks"].as_boolean()
+                hidden_without_primary = query.filter(blocks.is_(True)).count()
+                query = query.filter(or_(blocks.is_(None), blocks.is_(False)))
+
             if cursor:
                 cursor_score, cursor_collected, cursor_id = _decode_cursor(cursor)
                 query = query.filter(
@@ -1889,8 +1903,15 @@ def create_app(  # noqa: C901
                     page_size=page_size,
                     returned=len(items),
                 ),
-                filters={"status": status_filter, "source": source or []},
-                meta={"generated_at": datetime.now(timezone.utc).isoformat()},
+                filters={
+                    "status": status_filter,
+                    "source": source or [],
+                    "include_unsourced": include_unsourced,
+                },
+                meta={
+                    "generated_at": datetime.now(timezone.utc).isoformat(),
+                    "hidden_without_primary_source": hidden_without_primary,
+                },
             )
 
     @app.get(

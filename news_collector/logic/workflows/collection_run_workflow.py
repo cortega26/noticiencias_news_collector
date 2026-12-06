@@ -41,6 +41,7 @@ import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Literal
 
 from sqlalchemy import select, update
@@ -82,6 +83,9 @@ class CollectionRunStartResult:
     detail: str = ""
 
 
+EXPORT_PATH = "data/exports/latest_articles.json"
+
+
 @dataclass(frozen=True)
 class CollectionRunStatusResult:
     """Result of :meth:`CollectionRunWorkflow.get_status`."""
@@ -114,8 +118,13 @@ class CollectionRunWorkflow:
         *,
         lease_timeout_seconds: int = DEFAULT_LEASE_TIMEOUT_SECONDS,
         heartbeat_interval_seconds: int = DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
+        export_path: str | Path = EXPORT_PATH,
+        primary_source_resolver: Any = None,
     ) -> None:
         self._db = db_manager
+        self._export_path = Path(export_path)
+        # None = the real network resolver, imported when the screen runs.
+        self._primary_source_resolver = primary_source_resolver
         self._lease_timeout_seconds = lease_timeout_seconds
         self._heartbeat_interval_seconds = heartbeat_interval_seconds
 
@@ -272,13 +281,17 @@ class CollectionRunWorkflow:
                         try:
                             await asyncio.to_thread(
                                 system.export_latest_articles,
-                                file_path="data/exports/latest_articles.json",
+                                file_path=str(self._export_path),
                                 limit=50,
                             )
                         except Exception:
                             self._set_progress_status(run_id, "failed")
                             raise
                         self._set_progress_status(run_id, "completed")
+                        screen = await asyncio.to_thread(
+                            self._screen_primary_sources, run_id, phase_count
+                        )
+                        summary = {**(summary or {}), "primary_source_screen": screen}
                     return summary
                 finally:
                     # close_db=False: build_database() hands back the
@@ -363,6 +376,49 @@ class CollectionRunWorkflow:
                 )
             )
             return bool(result.rowcount == 1)
+
+    def _screen_primary_sources(self, run_id: int, phase_count: int) -> dict[str, Any]:
+        """Plan 241: screen the new shortlist so triage only offers sourced items.
+
+        Advisory, but loud: a failure is logged as an error and returned in the
+        run summary; it never fails the collection, and unscreened articles
+        stay visible in triage.
+        """
+        from news_collector.editorial.primary_sources import is_first_party_source
+        from news_collector.enrichment.primary_source_screen import (
+            screen_shortlist,
+            shortlist_ids,
+        )
+
+        self.record_progress(
+            run_id,
+            AdminRunProgress(
+                phase_key="export",
+                phase_index=5,
+                phase_count=phase_count,
+                step_key="primary_source_screen",  # gitleaks:allow (progress step identifier, not a credential)
+                step_status="running",
+            ),
+        )
+        try:
+            resolver = self._primary_source_resolver
+            if resolver is None:
+                from news_collector.enrichment.primary_source_resolver import (
+                    resolve_primary_sources as resolver,
+                )
+            report = screen_shortlist(
+                self._db,
+                shortlist_ids(self._export_path),
+                resolver=resolver,
+                is_first_party=is_first_party_source,
+            )
+        except Exception as exc:  # noqa: BLE001 - advisory step, reported loudly
+            logger.error("Primary-source screen failed for run {}: {!r}", run_id, exc)
+            self._set_progress_status(run_id, "failed")
+            return {"error": f"{type(exc).__name__}: {exc}"[:300]}
+        self._set_progress_status(run_id, "completed")
+        logger.info("Primary-source screen for run {}: {}", run_id, report)
+        return report.as_summary()
 
     def record_progress(self, run_id: int, progress: AdminRunProgress) -> None:
         """Persist one advisory phase/step snapshot without affecting the run."""

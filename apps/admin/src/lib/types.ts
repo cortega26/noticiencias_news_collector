@@ -36,6 +36,8 @@ export interface AdminArticleListItem {
   export_score: number | null;
   similar_group_id?: string | null;
   similar_group_size?: number | null;
+  /** Plan 241: resolved | self_primary | first_party | none_found | fetch_failed | unchecked. */
+  primary_source_status?: string | null;
 }
 
 export interface AdminArticleDetail extends AdminArticleListItem {
@@ -58,8 +60,8 @@ export interface AdminPagination {
 export interface AdminArticleListEnvelope {
   data: AdminArticleListItem[];
   pagination: AdminPagination;
-  filters: { status: string; source: string[] };
-  meta: { generated_at: string };
+  filters: { status: string; source: string[]; include_unsourced?: boolean };
+  meta: { generated_at: string; hidden_without_primary_source?: number };
 }
 
 export interface AdminSourceHealthEnvelope {

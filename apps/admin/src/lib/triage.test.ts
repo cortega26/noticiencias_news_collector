@@ -123,6 +123,28 @@ describe('Triage selection and queue identity', () => {
     document.body.replaceChildren();
   });
 
+  it('shows how many items lack a primary source and lists them on request', async () => {
+    api.listArticles.mockResolvedValue({
+      ...page([article(1)]),
+      meta: { generated_at: 'now', hidden_without_primary_source: 2 },
+    });
+
+    start();
+    await vi.waitFor(() =>
+      expect(document.getElementById('unsourced-text')?.textContent).toBe(
+        '2 ocultos sin fuente primaria.'
+      )
+    );
+    expect(document.getElementById('unsourced-notice')?.classList.contains('hidden')).toBe(false);
+
+    click('#unsourced-toggle');
+
+    await vi.waitFor(() =>
+      expect(api.listArticles).toHaveBeenLastCalledWith('publishable', null, 20, true)
+    );
+    expect(document.getElementById('unsourced-toggle')?.textContent).toBe('Ocultarlos');
+  });
+
   it('ignores overlapping ticks and responses from a superseded collect run', async () => {
     const stale = deferred<{ status: string }>();
     api.startCollect
@@ -364,9 +386,9 @@ describe('Triage selection and queue identity', () => {
     click('#load-more');
     click('#load-more');
     expect(api.listArticles.mock.calls).toEqual([
-      ['publishable', null, 20],
-      ['rejected', null, 20],
-      ['rejected', 'rejected-next', 20],
+      ['publishable', null, 20, false],
+      ['rejected', null, 20, false],
+      ['rejected', 'rejected-next', 20, false],
     ]);
     more.resolve(page([article(3)]));
     await vi.waitFor(() => expect(queue().querySelectorAll('[data-id="3"]')).toHaveLength(1));

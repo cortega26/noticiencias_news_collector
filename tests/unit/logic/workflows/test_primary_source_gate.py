@@ -182,6 +182,10 @@ def test_engine_holds_before_the_image_step_and_leaves_the_pool(monkeypatch):
         _record_editorial_rejection=lambda *a: rejections.append(a),
         _last_blocked_error=None,
     )
+    # Plan 241: the hold itself is shared with the early (pre-editor) hold.
+    engine._hold_missing_primary_source = lambda article, reason, run: refinery_engine.RefineryEngine._hold_missing_primary_source(
+        engine, article, reason, run
+    )
     run = SimpleNamespace(
         record_stage=lambda *a, **k: stages.append((a, k)),
         persist_attempt=lambda ok: stages.append(("persist", ok)),

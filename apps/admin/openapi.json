@@ -399,6 +399,17 @@
             "title": "Id",
             "type": "integer"
           },
+          "primary_source_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Source Status"
+          },
           "processing_status": {
             "anyOf": [
               {
@@ -4545,6 +4556,16 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_unsourced",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Unsourced",
+              "type": "boolean"
             }
           },
           {

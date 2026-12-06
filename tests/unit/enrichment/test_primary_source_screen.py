@@ -1,0 +1,138 @@
+"""Plan 241: screen the export shortlist for a primary source before triage."""
+
+import json
+from datetime import datetime, timezone
+
+import pytest
+
+from news_collector.editorial.primary_sources import screen_blocks
+from news_collector.enrichment.primary_source_screen import (
+    SCREEN_KEY,
+    screen_label,
+    screen_shortlist,
+    shortlist_ids,
+)
+from news_collector.storage.database import DatabaseManager
+from news_collector.storage.models import Article
+
+NOW = datetime(2026, 12, 6, tzinfo=timezone.utc)
+
+
+@pytest.fixture
+def db(tmp_path):
+    manager = DatabaseManager({"type": "sqlite", "path": tmp_path / "screen.db"})
+    with manager.get_session() as session:
+        for aid, source in ((1, "wired"), (2, "wired"), (3, "mit_news"), (4, "wired")):
+            session.add(
+                Article(
+                    id=aid,
+                    title=f"a{aid}",
+                    url=f"https://example.org/{aid}",
+                    source_id=source,
+                    source_name=source,
+                    collected_date=NOW,
+                    article_metadata={"keep": aid},
+                )
+            )
+    yield manager
+    manager.close()
+
+
+RESOLUTIONS = {
+    "https://example.org/1": {"status": "resolved", "links": [{"url": "u"}]},
+    "https://example.org/2": {"status": "none_found", "links": []},
+    "https://example.org/3": {"status": "none_found", "links": []},
+    "https://example.org/4": {"status": "fetch_failed", "links": []},
+}
+
+
+def _screens(db):
+    with db.get_session() as session:
+        return {a.id: (a.article_metadata or {}) for a in session.query(Article)}
+
+
+def test_screen_stores_status_and_blocks_only_unsourced_third_party(db):
+    calls = []
+
+    def resolver(url):
+        calls.append(url)
+        return RESOLUTIONS[url]
+
+    report = screen_shortlist(
+        db,
+        [1, 2, 3, 4],
+        resolver=resolver,
+        is_first_party=lambda source_id: source_id == "mit_news",
+        now=lambda: NOW,
+    )
+
+    meta = _screens(db)
+    assert meta[1]["keep"] == 1  # existing metadata preserved
+    assert meta[2][SCREEN_KEY]["blocks"] is True
+    assert meta[3][SCREEN_KEY]["blocks"] is False  # first-party page is primary
+    assert meta[4][SCREEN_KEY]["blocks"] is False  # unread page is not "no"
+    assert report.as_summary() == {
+        "screened": 4,
+        "reused": 0,
+        "blocked": 1,
+        "by_status": {
+            "fetch_failed": 1,
+            "first_party": 1,
+            "none_found": 1,
+            "resolved": 1,
+        },
+    }
+    assert sorted(calls) == sorted(RESOLUTIONS)
+
+
+def test_screen_is_reused_but_fetch_failures_are_retried(db):
+    first = screen_shortlist(
+        db, [1, 2, 4], resolver=RESOLUTIONS.__getitem__, is_first_party=lambda _: False
+    )
+    assert first.screened == 3
+    calls = []
+
+    def resolver(url):
+        calls.append(url)
+        return {"status": "resolved", "links": [{"url": "u"}]}
+
+    second = screen_shortlist(
+        db, [1, 2, 4], resolver=resolver, is_first_party=lambda _: False
+    )
+
+    assert calls == ["https://example.org/4"]
+    assert (second.screened, second.reused) == (1, 2)
+    assert _screens(db)[4][SCREEN_KEY]["status"] == "resolved"
+
+
+def test_a_crashing_page_does_not_stop_the_batch(db):
+    def resolver(url):
+        if url.endswith("/2"):
+            raise RuntimeError("boom")
+        return RESOLUTIONS[url]
+
+    report = screen_shortlist(
+        db, [1, 2], resolver=resolver, is_first_party=lambda _: False
+    )
+
+    assert report.screened == 2
+    assert _screens(db)[2][SCREEN_KEY]["status"] == "fetch_failed"
+
+
+def test_labels_and_blocking_rule():
+    assert screen_label(None) == "unchecked"
+    assert screen_label({"status": "none_found", "first_party": True}) == "first_party"
+    assert screen_label({"status": "self_primary"}) == "self_primary"
+    assert screen_blocks({"status": "none_found", "first_party": False})
+    assert not screen_blocks({"status": "none_found", "first_party": True})
+    assert not screen_blocks({"status": "fetch_failed"})
+    assert not screen_blocks(None)
+
+
+def test_shortlist_ids_reads_the_export(tmp_path):
+    export = tmp_path / "latest.json"
+    export.write_text(
+        json.dumps({"articles": [{"id": 7}, {"id": "8"}, {"id": "x"}, "junk"]}),
+        encoding="utf-8",
+    )
+    assert shortlist_ids(export) == [7, 8]
