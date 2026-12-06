@@ -103,6 +103,14 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--allow-anonymous",
+        action="store_true",
+        help=(
+            "With --github, run without GITHUB_TOKEN (60 requests/hour per IP, "
+            "shared with every other tool)."
+        ),
+    )
+    parser.add_argument(
         "--site-url",
         default=DEFAULT_SITE_URL,
         help="Deprecated compatibility option. Deploy URLs come from evidence.",
@@ -135,6 +143,16 @@ def main() -> int:
 
     pull_request_state = None
     if args.github:
+        if not os.environ.get("GITHUB_TOKEN") and not args.allow_anonymous:
+            # Anonymous reads share 60 requests/hour per IP with every other
+            # tool on the machine; once spent, every PR reads as "unknown" and
+            # nothing is reconciled, silently (plan 242).
+            print(
+                "[reconcile-publications] ERROR: --github needs GITHUB_TOKEN "
+                "(or --allow-anonymous)",
+                file=sys.stderr,
+            )
+            return 2
         from news_collector.components.publishing import GitHubPublisher
 
         pull_request_state = GitHubPublisher().get_pull_request_state

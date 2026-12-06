@@ -1,0 +1,27 @@
+[Unit]
+Description=Reconcile Noticiencias hosted webhook receipts into the local publication database
+StartLimitIntervalSec=15min
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+# Runs from the deploy checkout (plan 242): a detached `origin/main` that
+# scripts/ops/deploy_runtime.sh advances. Never the canonical checkout (it
+# carries WIP) nor a copied snapshot (it goes stale). PYTHONPATH pins the
+# code: the deploy venv has no editable install of the package.
+WorkingDirectory=%h/VS_Code_Projects/_deploy/noticiencias_news_collector
+# BACKEND_ADMIN_URL / ADMIN_API_KEY for the hosted inbox (not in the repo).
+EnvironmentFile=%h/.config/noticiencias-reconciler/puller.env
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=%h/VS_Code_Projects/_deploy/noticiencias_news_collector
+UMask=0077
+ExecStart=%h/VS_Code_Projects/_deploy/noticiencias_news_collector/.venv/bin/python scripts/ops/pull_webhook_receipts.py --endpoint https://api.noticiencias.com/v1/admin/webhook/receipts --limit 200 --max-receipts 2000
+TimeoutStartSec=5min
+Restart=on-failure
+RestartSec=1min
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+SyslogIdentifier=noticiencias-webhooks-pull
+StandardOutput=journal
+StandardError=journal

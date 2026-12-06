@@ -5,7 +5,11 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/home/carlos/VS_Code_Projects/products/noticiencias/noticiencias_news_collector
+# Runs from the deploy checkout (plan 242): a detached `origin/main` that
+# scripts/ops/deploy_runtime.sh advances. Never the canonical checkout (it
+# carries WIP) nor a copied snapshot (it goes stale). PYTHONPATH pins the
+# code: the deploy venv has no editable install of the package.
+WorkingDirectory=%h/VS_Code_Projects/_deploy/noticiencias_news_collector
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHON_BIN=.venv/bin/python
 # Fixed ports so the daily publisher finds the API at 127.0.0.1:8000.
@@ -14,6 +18,9 @@ Environment=GUI_PORT=4321
 # El servicio manda en 8000/4321: si encuentra un `make admin` manual, lo
 # reemplaza en vez de reutilizarlo y quedar inactivo (plan 204).
 Environment=ADMIN_STACK_MODE=restart
+# No auto-reload: a deploy (git checkout) would restart the API under a
+# running publication (runs 58/60). deploy_runtime.sh restarts the unit.
+Environment=SERVING_RELOAD=0
 # Codex (image generation) and gh live in ~/.local/bin; node/npm come from nvm
 # (update the version here if nvm switches it).
 Environment=PATH=%h/.local/bin:%h/.nvm/versions/node/v24.19.0/bin:/usr/local/bin:/usr/bin:/bin

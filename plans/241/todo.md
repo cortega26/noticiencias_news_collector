@@ -15,4 +15,8 @@
 - [x] Triage: counter, toggle and badges; admin test for the toggle.
 - [x] Tests: screen (5), early hold (4), API (1), GUI (1); suite 4794 passed.
 - [x] Live screen on a DB copy: 14 of 50 hidden.
-- [ ] PR, CI, merge, deploy; backfill the current shortlist in production.
+- [x] PR #467 merged (`b56db73f`), deployed to `_deploy` 2026-12-06.
+- [x] Production backfill: 50 screened, 14 blocked (`none_found` 14,
+      `resolved` 19, `self_primary` 16, `first_party` 1). The API lists 29
+      publishable and reports `hidden_without_primary_source=13`; `/triage`
+      serves the counter and the toggle.

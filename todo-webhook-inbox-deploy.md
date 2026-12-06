@@ -101,9 +101,9 @@ receipt histórico `id:v1:36785713548:publish_complete` debe caer como
 
 - El timer ejecutaba una copia del código del 2026-10-10 sin la corrección del
   plan 132; un recibo no correlacionado bloqueó la cola desde el 2026-10-19.
-  Ahora usa una copia de `main` (`~/.local/share/noticiencias-serving-<sha>`,
-  drop-in `90-noticiencias-runtime.conf`); regenerarla tras cada cambio del
-  puller.
+  Desde el plan 242 corre desde el checkout de despliegue (`_deploy`, unidad
+  rastreada en `config/systemd/`); `scripts/ops/deploy_runtime.py --apply` lo
+  avanza. Ya no hay copias `noticiencias-serving-<sha>` que regenerar.
 - Los callbacks perdidos o sin correlación se cierran con
   `scripts/ops/reconcile_publication_attempts.py --github` (plan 198).
 - Pendiente: las verificaciones de `make webhooks-pull` manual y
