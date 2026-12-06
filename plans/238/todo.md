@@ -13,6 +13,6 @@
 - [x] Focused tests: 179 passed (resume, evidence gate, refinery contract, contract suites).
 - [x] Full unit suite (`make test` scope, 8 xdist workers): 4760 passed, 41 skipped, 0 failed.
 - [x] Ruff lint and format on touched files (format drift in `refinery_engine.py` and `tests/test_refinery_contract_enforcement.py` is pre-existing on `origin/main`; not reformatted).
-- [ ] Commit on `fix/publication-enrichment-contract` with the plan index row.
-- [ ] Open PR and wait for CI.
-- [ ] Deploy only when no publication or collection is active (Phase 5 in the approved plan).
+- [x] Commit on `fix/publication-enrichment-contract` with the plan index row.
+- [x] PR #462 merged (`98b0d76f`) after CI; filelock audit unblocked by PR #463.
+- [x] Deployed: `_deploy` checkout at 98b0d76f, service restarted 2026-12-06 14:47 -03.
