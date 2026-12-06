@@ -21,6 +21,13 @@ _EVENT_STATE_FIELDS = (
 )
 
 
+def _same_as_last(events: list[Any], snapshot: dict[str, Any]) -> bool:
+    previous = events[-1] if events else None
+    if not isinstance(previous, dict):
+        return False
+    return {key: previous.get(key) for key in _EVENT_STATE_FIELDS} == snapshot
+
+
 def append_progress_event(
     metadata: dict[str, Any], progress: dict[str, Any], *, recorded_at: str
 ) -> None:
@@ -35,12 +42,8 @@ def append_progress_event(
     if not isinstance(events, list):
         events = []
         metadata["progress_events"] = events
-
-    if events and isinstance(events[-1], dict):
-        previous = events[-1]
-        previous_snapshot = {key: previous.get(key) for key in _EVENT_STATE_FIELDS}
-        if previous_snapshot == snapshot:
-            return
+    if _same_as_last(events, snapshot):
+        return
 
     events.append(event.model_dump(mode="json"))
     overflow = len(events) - MAX_PROGRESS_EVENTS

@@ -331,50 +331,63 @@ export function mountRunActivityPanel(
     }
   }
 
-  function renderDetail(): void {
-    detailNode!.replaceChildren();
-    const run = runs.find((item) => item.run_id === selectedId);
-    if (!run) {
-      if (detailStatusNode) {
-        detailStatusNode.textContent = '';
-        lastAnnouncement = '';
-      }
-      const empty = element(
+  function emptyDetail(): HTMLElement {
+    const empty = element(
+      'div',
+      'flex min-h-[17rem] flex-col items-center justify-center text-center'
+    );
+    empty.append(
+      element(
         'div',
-        'flex min-h-[17rem] flex-col items-center justify-center text-center'
-      );
-      empty.append(
-        element(
-          'div',
-          'display-title text-xl text-ink-300',
-          runs.length ? 'Selecciona una ejecución' : 'Sin actividad registrada'
-        )
-      );
-      empty.append(
-        element(
-          'p',
-          'mt-2 max-w-sm text-sm text-ink-500',
-          runs.length
-            ? 'Elige una recolección o publicación para ver su estado, resultado e historial de pasos.'
-            : 'Cuando el backend ejecute una recolección o publicación, aparecerá aquí con el registro que haya guardado.'
-        )
-      );
-      detailNode!.append(empty);
-      return;
-    }
+        'display-title text-xl text-ink-300',
+        runs.length ? 'Selecciona una ejecución' : 'Sin actividad registrada'
+      )
+    );
+    empty.append(
+      element(
+        'p',
+        'mt-2 max-w-sm text-sm text-ink-500',
+        runs.length
+          ? 'Elige una recolección o publicación para ver su estado, resultado e historial de pasos.'
+          : 'Cuando el backend ejecute una recolección o publicación, aparecerá aquí con el registro que haya guardado.'
+      )
+    );
+    return empty;
+  }
 
-    const detail = selectedDetail?.run_id === run.run_id ? selectedDetail : null;
-    const effectiveStatus = detail?.status ?? run.status;
-    const isActive = detail?.active ?? run.active;
-    if (detailStatusNode) {
-      const progress = detail?.progress ?? run.progress;
-      const currentStep = isActive ? stepLabel(run.run_type, progress?.step_key) : '';
-      const announcement = `${runTypeLabel(run.run_type)} ${run.run_id}: ${statusLabel(effectiveStatus)}${currentStep ? `, ${currentStep}` : ''}`;
-      if (announcement !== lastAnnouncement) {
-        detailStatusNode.textContent = announcement;
-        lastAnnouncement = announcement;
-      }
+  function announceRun(
+    run: AdminRunHistoryItem,
+    detail: RunDetail | null,
+    effectiveStatus: string,
+    isActive: boolean
+  ): void {
+    if (!detailStatusNode) return;
+    const progress = detail?.progress ?? run.progress;
+    const currentStep = isActive ? stepLabel(run.run_type, progress?.step_key) : '';
+    const announcement = `${runTypeLabel(run.run_type)} ${run.run_id}: ${statusLabel(effectiveStatus)}${currentStep ? `, ${currentStep}` : ''}`;
+    if (announcement !== lastAnnouncement) {
+      detailStatusNode.textContent = announcement;
+      lastAnnouncement = announcement;
     }
+  }
+
+  function stateBadgeClass(effectiveStatus: string, isActive: boolean): string {
+    if (isActive) return 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300';
+    if (effectiveStatus === 'failed' || effectiveStatus === 'interrupted') {
+      return 'border-red-500/25 bg-red-500/10 text-red-300';
+    }
+    if (effectiveStatus === 'waiting_for_image') {
+      return 'border-amber-500/25 bg-amber-500/10 text-amber-200';
+    }
+    return 'border-ink-700 text-ink-300';
+  }
+
+  function detailHeader(
+    run: AdminRunHistoryItem,
+    detail: RunDetail | null,
+    effectiveStatus: string,
+    isActive: boolean
+  ): HTMLElement {
     const header = element('div', 'flex flex-wrap items-start justify-between gap-3');
     const heading = element('div', 'min-w-0');
     heading.append(
@@ -396,57 +409,59 @@ export function mountRunActivityPanel(
       )
     );
     header.append(heading);
-    const stateClass = isActive
-      ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300'
-      : effectiveStatus === 'failed' || effectiveStatus === 'interrupted'
-        ? 'border-red-500/25 bg-red-500/10 text-red-300'
-        : effectiveStatus === 'waiting_for_image'
-          ? 'border-amber-500/25 bg-amber-500/10 text-amber-200'
-          : 'border-ink-700 text-ink-300';
-    const state = element(
-      'span',
-      `rounded-full border px-2.5 py-1 font-mono text-[10px] ${stateClass}`,
-      statusLabel(effectiveStatus)
+    header.append(
+      element(
+        'span',
+        `rounded-full border px-2.5 py-1 font-mono text-[10px] ${stateBadgeClass(effectiveStatus, isActive)}`,
+        statusLabel(effectiveStatus)
+      )
     );
-    header.append(state);
-    detailNode!.append(header);
+    return header;
+  }
 
-    const progress = detail?.progress ?? run.progress;
-    if (isActive && progress) {
-      const current = element(
-        'div',
-        'mt-4 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2.5'
-      );
-      current.append(
-        element('div', 'data-label text-amber-300/80', 'PASO ACTUAL REPORTADO POR EL BACKEND')
-      );
-      const currentLabel = [
-        phaseLabel(run.run_type, progress),
-        stepLabel(run.run_type, progress.step_key),
-      ]
-        .filter((value, index, values) => value && values.indexOf(value) === index)
-        .join(' · ');
+  function currentStepSection(
+    run: AdminRunHistoryItem,
+    progress: NonNullable<AdminRunHistoryItem['progress']>
+  ): HTMLElement {
+    const current = element(
+      'div',
+      'mt-4 rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2.5'
+    );
+    current.append(
+      element('div', 'data-label text-amber-300/80', 'PASO ACTUAL REPORTADO POR EL BACKEND')
+    );
+    const currentLabel = [
+      phaseLabel(run.run_type, progress),
+      stepLabel(run.run_type, progress.step_key),
+    ]
+      .filter((value, index, values) => value && values.indexOf(value) === index)
+      .join(' · ');
+    current.append(
+      element(
+        'p',
+        'mt-1 text-sm font-medium text-amber-100',
+        currentLabel || 'Esperando detalle de fase'
+      )
+    );
+    if (progress.updated_at) {
       current.append(
         element(
           'p',
-          'mt-1 text-sm font-medium text-amber-100',
-          currentLabel || 'Esperando detalle de fase'
+          'mt-1 font-mono text-[10px] text-ink-500',
+          `Señal recibida ${localTime(progress.updated_at, true)}`
         )
       );
-      if (progress.updated_at) {
-        current.append(
-          element(
-            'p',
-            'mt-1 font-mono text-[10px] text-ink-500',
-            `Señal recibida ${localTime(progress.updated_at, true)}`
-          )
-        );
-      }
-      detailNode!.append(current);
     }
+    return current;
+  }
 
-    const resultSection = element('section', 'mt-4 border-t border-ink-800 pt-3');
-    resultSection.append(
+  function resultSection(
+    run: AdminRunHistoryItem,
+    detail: RunDetail | null,
+    effectiveStatus: string
+  ): HTMLElement {
+    const section = element('section', 'mt-4 border-t border-ink-800 pt-3');
+    section.append(
       element(
         'h4',
         'data-label',
@@ -455,7 +470,7 @@ export function mountRunActivityPanel(
     );
     const errorText = detail?.error ?? run.error;
     if (errorText) {
-      resultSection.append(
+      section.append(
         element(
           'p',
           'mt-2 whitespace-pre-wrap break-words rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs leading-relaxed text-red-200',
@@ -463,18 +478,74 @@ export function mountRunActivityPanel(
         )
       );
     } else if (detail) {
-      appendSummary(resultSection, run, detail);
+      appendSummary(section, run, detail);
     } else {
-      resultSection.append(
-        element('p', 'mt-2 text-xs text-ink-500', 'Consultando el resumen guardado…')
-      );
+      section.append(element('p', 'mt-2 text-xs text-ink-500', 'Consultando el resumen guardado…'));
     }
-    detailNode!.append(resultSection);
+    return section;
+  }
 
+  function noEventsMessage(
+    run: AdminRunHistoryItem,
+    detail: RunDetail | null,
+    isActive: boolean
+  ): string {
+    if (!detail) return 'Consultando el historial de esta ejecución…';
+    if (run.event_count > 0) {
+      return `El listado indica ${run.event_count} señales, pero el detalle no devolvió esos eventos. Actualiza para volver a consultar.`;
+    }
+    if (isActive)
+      return 'El backend todavía no ha guardado una señal de progreso para esta ejecución.';
+    return 'El historial por pasos no se registró para esta ejecución; no se reconstruyen eventos anteriores.';
+  }
+
+  function eventItem(
+    run: AdminRunHistoryItem,
+    event: NonNullable<RunDetail['progress_events']>[number],
+    previousStages: string[],
+    isLast: boolean
+  ): HTMLElement {
+    const item = element('li', 'relative flex gap-3 pb-3');
+    if (!isLast) {
+      const line = element('span', 'absolute left-[5px] top-3 h-full w-px bg-ink-800');
+      line.setAttribute('aria-hidden', 'true');
+      item.append(line);
+    }
+    const marker = element(
+      'span',
+      'relative z-10 mt-1.5 size-2.5 shrink-0 rounded-full border border-amber-500/50 bg-ink-900'
+    );
+    marker.setAttribute('aria-hidden', 'true');
+    item.append(marker);
+    const copy = element('div', 'min-w-0');
+    copy.append(
+      element(
+        'p',
+        'text-xs leading-relaxed text-ink-200',
+        describeEvent(run.run_type, event, previousStages)
+      )
+    );
+    copy.append(
+      element(
+        'time',
+        'mt-0.5 block font-mono text-[10px] text-ink-500',
+        localTime(event.recorded_at, true)
+      )
+    );
+    item.append(copy);
+    return item;
+  }
+
+  function timelineSection(
+    run: AdminRunHistoryItem,
+    detail: RunDetail | null,
+    isActive: boolean
+  ): HTMLElement {
     const timeline = element('section', 'mt-4 border-t border-ink-800 pt-3');
+    const truncated = Boolean(run.events_truncated || detail?.events_truncated);
     const timelineHeader = element('div', 'flex flex-wrap items-center justify-between gap-2');
     timelineHeader.append(element('h4', 'data-label', 'REGISTRO DE ACTIVIDAD'));
-    if (run.events_truncated || detail?.events_truncated) {
+    if (truncated) {
       timelineHeader.append(
         element('span', 'font-mono text-[9px] text-amber-300', 'Historial limitado')
       );
@@ -483,22 +554,15 @@ export function mountRunActivityPanel(
 
     const events = detail?.progress_events ?? [];
     if (events.length === 0) {
-      const noEvents = !detail
-        ? 'Consultando el historial de esta ejecución…'
-        : run.event_count > 0
-          ? `El listado indica ${run.event_count} señales, pero el detalle no devolvió esos eventos. Actualiza para volver a consultar.`
-          : isActive
-            ? 'El backend todavía no ha guardado una señal de progreso para esta ejecución.'
-            : 'El historial por pasos no se registró para esta ejecución; no se reconstruyen eventos anteriores.';
       timeline.append(
         element(
           'p',
           'mt-2 rounded-lg border border-ink-800 bg-ink-900/50 p-3 text-xs leading-relaxed text-ink-400',
-          detail ? noEvents : 'Consultando el historial de esta ejecución…'
+          noEventsMessage(run, detail, isActive)
         )
       );
     } else {
-      if (run.events_truncated || detail?.events_truncated) {
+      if (truncated) {
         timeline.append(
           element(
             'p',
@@ -510,35 +574,7 @@ export function mountRunActivityPanel(
       const list = element('ol', 'mt-3 space-y-0');
       let previousStages: string[] = [];
       for (const [index, event] of events.entries()) {
-        const item = element('li', 'relative flex gap-3 pb-3');
-        if (index < events.length - 1) {
-          const line = element('span', 'absolute left-[5px] top-3 h-full w-px bg-ink-800');
-          line.setAttribute('aria-hidden', 'true');
-          item.append(line);
-        }
-        const marker = element(
-          'span',
-          'relative z-10 mt-1.5 size-2.5 shrink-0 rounded-full border border-amber-500/50 bg-ink-900'
-        );
-        marker.setAttribute('aria-hidden', 'true');
-        item.append(marker);
-        const copy = element('div', 'min-w-0');
-        copy.append(
-          element(
-            'p',
-            'text-xs leading-relaxed text-ink-200',
-            describeEvent(run.run_type, event, previousStages)
-          )
-        );
-        copy.append(
-          element(
-            'time',
-            'mt-0.5 block font-mono text-[10px] text-ink-500',
-            localTime(event.recorded_at, true)
-          )
-        );
-        item.append(copy);
-        list.append(item);
+        list.append(eventItem(run, event, previousStages, index === events.length - 1));
         previousStages = event.stages ?? [];
       }
       timeline.append(list);
@@ -546,7 +582,29 @@ export function mountRunActivityPanel(
     if (detailError) {
       timeline.append(element('p', 'mt-2 text-xs text-amber-300', detailError));
     }
-    detailNode!.append(timeline);
+    return timeline;
+  }
+
+  function renderDetail(): void {
+    detailNode!.replaceChildren();
+    const run = runs.find((item) => item.run_id === selectedId);
+    if (!run) {
+      if (detailStatusNode) {
+        detailStatusNode.textContent = '';
+        lastAnnouncement = '';
+      }
+      detailNode!.append(emptyDetail());
+      return;
+    }
+    const detail = selectedDetail?.run_id === run.run_id ? selectedDetail : null;
+    const effectiveStatus = detail?.status ?? run.status;
+    const isActive = detail?.active ?? run.active;
+    announceRun(run, detail, effectiveStatus, isActive);
+    detailNode!.append(detailHeader(run, detail, effectiveStatus, isActive));
+    const progress = detail?.progress ?? run.progress;
+    if (isActive && progress) detailNode!.append(currentStepSection(run, progress));
+    detailNode!.append(resultSection(run, detail, effectiveStatus));
+    detailNode!.append(timelineSection(run, detail, isActive));
   }
 
   function showAuthError(error: unknown): boolean {

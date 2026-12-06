@@ -726,6 +726,72 @@ def load_export_candidate_scores(
     return scores
 
 
+# Plan 237: summary fields the run-history list may expose, per run type.
+_RUN_SUMMARY_FIELDS = {
+    "collection": frozenset(
+        {
+            "sources_processed",
+            "articles_collected",
+            "articles_scored",
+            "selected_count",
+            "exported_count",
+        }
+    ),
+    "publication": frozenset(
+        {
+            "processed_count",
+            "editorial_completed_count",
+            "waiting_for_image_count",
+            "failure_class",
+            "final_slug",
+            "pr_url",
+        }
+    ),
+}
+
+
+def _safe_run_summary(run_type: str, summary: Any) -> Dict[str, Any]:
+    """Allow-listed scalar summary fields only: no nested or free-form data."""
+    if not isinstance(summary, dict):
+        return {}
+    allowed = _RUN_SUMMARY_FIELDS.get(run_type, frozenset())
+    return {
+        key: value
+        for key, value in summary.items()
+        if key in allowed
+        and (value is None or isinstance(value, (bool, int, float, str)))
+    }
+
+
+def _iso_or_none(value: Optional[datetime]) -> Optional[str]:
+    return value.isoformat() if value else None
+
+
+def _run_history_item(row: WorkflowRun) -> AdminRunHistoryItem:
+    metadata = row.run_metadata if isinstance(row.run_metadata, dict) else {}
+    stored_events = metadata.get("progress_events")
+    progress = metadata.get("progress")
+    return AdminRunHistoryItem(
+        run_id=str(row.id),
+        run_type=cast(AdminRunType, row.run_type),
+        status=cast(AdminPublicationRunStatus, row.status),
+        started_at=row.started_at.isoformat(),
+        finished_at=_iso_or_none(row.finished_at),
+        heartbeat_at=_iso_or_none(row.heartbeat_at),
+        active=row.status in ("queued", "running"),
+        error_code=row.error_code,
+        error=row.error_detail,
+        summary=_safe_run_summary(row.run_type, metadata.get("summary")),
+        progress=(
+            AdminRunProgress.model_validate(progress)
+            if isinstance(progress, dict)
+            else None
+        ),
+        event_count=len(stored_events) if isinstance(stored_events, list) else 0,
+        events_truncated=bool(metadata.get("progress_events_truncated")),
+    )
+
+
 def _build_admin_list_item(
     row: RowType, export_scores: Optional[Dict[int, float]] = None
 ) -> AdminArticleListItem:
@@ -2113,66 +2179,7 @@ def create_app(  # noqa: C901
                 .all()
             )
 
-        runs: list[AdminRunHistoryItem] = []
-        for row in rows:
-            metadata = row.run_metadata if isinstance(row.run_metadata, dict) else {}
-            summary = metadata.get("summary")
-            stored_events = metadata.get("progress_events")
-            allowed_summary_fields = (
-                {
-                    "sources_processed",
-                    "articles_collected",
-                    "articles_scored",
-                    "selected_count",
-                    "exported_count",
-                }
-                if row.run_type == "collection"
-                else {
-                    "processed_count",
-                    "editorial_completed_count",
-                    "waiting_for_image_count",
-                    "failure_class",
-                    "final_slug",
-                    "pr_url",
-                }
-            )
-            safe_summary = (
-                {
-                    key: value
-                    for key, value in summary.items()
-                    if key in allowed_summary_fields
-                    and (value is None or isinstance(value, (bool, int, float, str)))
-                }
-                if isinstance(summary, dict)
-                else {}
-            )
-            runs.append(
-                AdminRunHistoryItem(
-                    run_id=str(row.id),
-                    run_type=cast(AdminRunType, row.run_type),
-                    status=cast(AdminPublicationRunStatus, row.status),
-                    started_at=row.started_at.isoformat(),
-                    finished_at=(
-                        row.finished_at.isoformat() if row.finished_at else None
-                    ),
-                    heartbeat_at=(
-                        row.heartbeat_at.isoformat() if row.heartbeat_at else None
-                    ),
-                    active=row.status in ("queued", "running"),
-                    error_code=row.error_code,
-                    error=row.error_detail,
-                    summary=safe_summary,
-                    progress=(
-                        AdminRunProgress.model_validate(metadata["progress"])
-                        if isinstance(metadata.get("progress"), dict)
-                        else None
-                    ),
-                    event_count=(
-                        len(stored_events) if isinstance(stored_events, list) else 0
-                    ),
-                    events_truncated=bool(metadata.get("progress_events_truncated")),
-                )
-            )
+        runs = [_run_history_item(row) for row in rows]
         return AdminRunHistoryEnvelope(
             runs=runs,
             generated_at=datetime.now(timezone.utc).isoformat(),
