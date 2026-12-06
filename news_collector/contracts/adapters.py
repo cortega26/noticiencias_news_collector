@@ -71,6 +71,33 @@ def strip_lifecycle_metadata(payload: Dict[str, Any]) -> Dict[str, Any]:
     return cleaned
 
 
+# Pipeline enrichment: attached by RefineryEngine._attach_primary_sources
+# (plans 228/230) AFTER the S1 contract guard and persisted inside publication
+# checkpoints. It is not collector content, so the validator must not see it
+# (CollectorArticleModel is extra="forbid"), but it must survive the guard
+# unchanged: editorial_fingerprint hashes it, and a dropped or re-resolved value
+# invalidates the sealed draft on resume. Any new enrichment key goes here;
+# _attach_primary_sources refuses to write keys outside this set.
+PIPELINE_ENRICHMENT_KEYS = frozenset(
+    {"primary_sources", "primary_evidence", "primary_resolution", "source_first_party"}
+)
+
+
+def split_pipeline_enrichment(
+    payload: Dict[str, Any],
+) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    """Split a pipeline payload into (collector content, pipeline enrichment).
+
+    Pure: the input is not mutated and both returned dicts are new objects.
+    """
+    contract: Dict[str, Any] = {}
+    enrichment: Dict[str, Any] = {}
+    for key, value in payload.items():
+        target = enrichment if key in PIPELINE_ENRICHMENT_KEYS else contract
+        target[key] = value
+    return contract, enrichment
+
+
 def _optional_article_attr(article: Any, attr_name: str, default: Any = None) -> Any:
     """Read optional ORM attributes without triggering lazy loads on detached instances."""
     try:
