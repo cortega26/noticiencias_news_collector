@@ -28,10 +28,16 @@ SCRIPT = "scripts/ops/requeue_stranded_publications.py"
 def _strand(manager, run_id, *, error_code="publication_failed"):
     """What a resume failure leaves behind: run failed, checkpoint waiting."""
     with manager.get_session() as session:
+        row = session.get(WorkflowRun, run_id)
+        metadata = {
+            **(row.run_metadata or {}),
+            "summary": {"message": "Error procesando artículo: contrato"},
+        }
         session.execute(
             update(WorkflowRun)
             .where(WorkflowRun.id == run_id)
             .values(
+                run_metadata=metadata,
                 status="failed",
                 error_code=error_code,
                 error_detail="Extra inputs are not permitted",
@@ -92,7 +98,12 @@ def test_stranded_run_is_requeued_with_audit_and_becomes_resumable(manager):
             None,
         )
         [audit] = row.run_metadata["requeues"]
+        summary = row.run_metadata["summary"]
     assert audit["previous_error_code"] == "publication_failed"
+    # The GUI reads `summary`: it must describe the parked draft, not the
+    # failure it recovered from (that moves to the audit entry).
+    assert summary == {"waiting_for_image_count": 1}
+    assert audit["previous_summary"]["message"].startswith("Error procesando")
     assert audit["reason"] == "test"
     # The sealed draft is untouched, so the resume needs no LLM.
     assert repo.load(run_id, "3822") == checkpoint

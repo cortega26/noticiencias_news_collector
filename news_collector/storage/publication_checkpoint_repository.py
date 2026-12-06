@@ -488,7 +488,15 @@ class PublicationCheckpointRepository:
                 "previous_finished_at": (
                     row.finished_at.isoformat() if row.finished_at else None
                 ),
+                # The failed attempt's summary moves here, so status readers
+                # (admin GUI) show the parked draft, not the stale error.
+                "previous_summary": original.get("summary"),
             }
+            waiting = sum(
+                1
+                for cp in (original.get("checkpoints") or {}).values()
+                if isinstance(cp, dict) and cp.get("status") == "waiting_for_image"
+            )
             result = session.execute(
                 update(WorkflowRun)
                 .where(
@@ -500,6 +508,7 @@ class PublicationCheckpointRepository:
                     status="waiting_for_image",
                     run_metadata={
                         **original,
+                        "summary": {"waiting_for_image_count": waiting},
                         "requeues": [*original.get("requeues", []), audit],
                     },
                     heartbeat_at=None,

@@ -13,3 +13,6 @@
   brief path-containment check (no brief ever looked ready), and `data/exports` was the
   stale tracked copy. Both now symlink the canonical directories (skip-worktree).
 - [ ] Canary requeue of run 241, then the other six.
+- [x] Follow-up: a requeued run kept the failed attempt's `summary`, so the admin
+      GUI showed the old error while the draft waited. The requeue now moves it
+      to `requeues[].previous_summary` and sets `{"waiting_for_image_count": n}`.
