@@ -27,6 +27,11 @@ move it while the pipeline is busy.
 - `_deploy/.venv` has no editable install. The scripts add the repo to
   `sys.path` themselves (`daily_publish` prepends it; the other two append
   it), so `PYTHONPATH` is set explicitly.
+- The GitHub reconciler (`--github`) read PRs **anonymously** in every
+  version: no unit loads `GITHUB_TOKEN`. Anonymous reads share 60
+  requests/hour per IP with every other tool on the machine. On 2026-12-06
+  at 19:45 the budget was spent (HTTP 403), every PR read as `state unknown`,
+  and nothing would have been reconciled, with exit 0.
 - `config.toml` is identical in both checkouts. `_deploy/data/*`, `.env` and
   `cloudflare.env` are symlinks to the canonical ones, so state is shared.
 
@@ -53,7 +58,10 @@ move it while the pipeline is busy.
      - installs only the units that differ, from the target commit, then runs
        `daemon-reload`;
      - restarts the admin unit and waits for `/healthz` (exit 1 if unhealthy).
-4. One-time migration (manual, recorded in `todo.md`):
+4. The reconcile unit loads `~/.config/noticiencias-reconciler/reconcile.env`
+   (required, `GITHUB_TOKEN` only, mode 600). The script exits 2 when
+   `--github` runs without a token, unless `--allow-anonymous` is passed.
+5. One-time migration (manual, recorded in `todo.md`):
    - move the drop-in aside;
    - install the units;
    - keep the `noticiencias-serving-*` copies until the first timer runs have

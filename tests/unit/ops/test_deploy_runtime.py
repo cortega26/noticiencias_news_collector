@@ -62,6 +62,14 @@ def test_services_run_from_the_deploy_checkout(name):
         assert service["ExecStart"].startswith(f"{DEPLOY_ROOT}/.venv/bin/python ")
 
 
+def test_github_reconciler_requires_its_token_file():
+    service = _unit("noticiencias-reconcile-publications.service")["Service"]
+    assert service["EnvironmentFile"] == (
+        "%h/.config/noticiencias-reconciler/reconcile.env"
+    )
+    assert "--github" in service["ExecStart"]
+
+
 def test_admin_stack_does_not_auto_reload_in_production():
     assert "Environment=SERVING_RELOAD=0" in (UNITS / deploy.ADMIN_UNIT).read_text()
 

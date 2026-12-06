@@ -67,3 +67,29 @@ def test_main_real_run_exits_zero(
     assert exit_code == 0
     assert "[reconcile-publications] scanned=0" in out
     assert "dry-run" not in out
+
+
+def test_github_without_token_fails_loudly(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Plan 242: anonymous reads shared a 60/h IP budget and silently went blind."""
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setattr(script, "DatabaseManager", lambda: pytest.fail("no DB"))
+    monkeypatch.setattr(sys, "argv", ["reconcile_publication_attempts.py", "--github"])
+
+    assert script.main() == 2
+    assert "needs GITHUB_TOKEN" in capsys.readouterr().err
+
+
+def test_github_anonymous_is_an_explicit_choice(
+    db_manager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setattr(script, "DatabaseManager", lambda: db_manager)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["reconcile_publication_attempts.py", "--github", "--allow-anonymous"],
+    )
+
+    assert script.main() == 0

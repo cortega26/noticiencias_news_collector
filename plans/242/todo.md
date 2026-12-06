@@ -8,7 +8,11 @@
 - [x] `tests/unit/ops/test_deploy_runtime.py` (28 tests).
 - [x] Live dry-run against `_deploy`: blocked by
       `noticiencias-webhooks-pull.service.d/90-noticiencias-runtime.conf` (exit 3).
+- [x] Reconcile without `GITHUB_TOKEN` exits 2 (`--allow-anonymous` opts out);
+      the unit requires `reconcile.env`. 2 tests.
 - [ ] Merge.
+- [ ] Create `~/.config/noticiencias-reconciler/reconcile.env` (mode 600) with
+      only `GITHUB_TOKEN`.
 - [ ] Migration: move the drop-in aside as `*.disabled-plan242`, then run
       `deploy_runtime.py --apply`.
 - [ ] Run `noticiencias-webhooks-pull.service` by hand and check its journal
