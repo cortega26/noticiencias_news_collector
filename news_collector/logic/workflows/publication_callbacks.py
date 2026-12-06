@@ -9,6 +9,7 @@ from mutating a newer attempt for the same article.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Callable
 
 from news_collector.contracts.webhook import (
@@ -209,7 +210,9 @@ def _apply_one_attempt_callback(
     counts: dict[str, int],
     outcomes: list[dict[str, Any]],
     reasons: list[str],
+    occurred_at: datetime | None = None,
 ) -> None:
+    timing = {"occurred_at": occurred_at} if occurred_at is not None else {}
     outcome = prepared.apply(
         refinery_id=ref.refinery_id,
         pull_request_number=ref.pull_request_number,
@@ -217,6 +220,7 @@ def _apply_one_attempt_callback(
         target_state=target_state,
         callback_details=details,
         deploy_url=deploy_url,
+        **timing,
     )
     _track_attempt_outcome(counts, outcomes, reasons, ref, outcome)
 
@@ -252,6 +256,7 @@ def _apply_attempt_refs(
     *,
     target_state: str,
     deploy_url: str | None = None,
+    occurred_at: datetime | None = None,
 ) -> dict[str, Any]:
     if not event.publication_ids:
         return _no_publication_ids_result(include_article_updated=True)
@@ -282,6 +287,7 @@ def _apply_attempt_refs(
             counts=counts,
             outcomes=outcomes,
             reasons=outcome_reasons,
+            occurred_at=occurred_at,
         )
 
     return _attempt_callback_result(
@@ -433,8 +439,16 @@ def apply_validation_result(
 def apply_publish_complete(
     event: PublishCompleteEvent,
     db: DatabaseManager,
+    *,
+    occurred_at: datetime | None = None,
 ) -> dict[str, Any]:
-    """Complete only the exact PR artifact whose bytes were deployed."""
+    """Complete the PR artifact whose bytes were deployed.
+
+    The exact bytes recorded at ``pr_created`` match first; a PR edited before
+    its merge still completes its only attempt, with the drift recorded, and
+    a deploy supersedes an earlier Content Guard failure (plan 243).
+    ``occurred_at`` is for replays of stored deploy evidence.
+    """
     deploy_url = extract_deploy_url(event)
     if not deploy_url:
         logger.warning(
@@ -460,4 +474,5 @@ def apply_publish_complete(
         db,
         target_state="COMPLETED",
         deploy_url=deploy_url,
+        occurred_at=occurred_at,
     )

@@ -62,6 +62,21 @@ def _pull_request_number(pr_url: str | None) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _attempts_for_pull_request(
+    session: Any, *, refinery_id: str, pull_request_number: int
+) -> list[Any]:
+    attempts = (
+        session.query(_PublicationAttemptModel)
+        .filter(_PublicationAttemptModel.refinery_id == refinery_id)
+        .all()
+    )
+    return [
+        attempt
+        for attempt in attempts
+        if _pull_request_number(attempt.pr_url) == pull_request_number
+    ]
+
+
 def _find_correlated_attempts(
     session: Any,
     *,
@@ -69,15 +84,10 @@ def _find_correlated_attempts(
     pull_request_number: int,
     content_sha256: str,
 ) -> list[Any]:
-    attempts = (
-        session.query(_PublicationAttemptModel)
-        .filter(_PublicationAttemptModel.refinery_id == refinery_id)
-        .all()
-    )
     matches = []
-    for attempt in attempts:
-        if _pull_request_number(attempt.pr_url) != pull_request_number:
-            continue
+    for attempt in _attempts_for_pull_request(
+        session, refinery_id=refinery_id, pull_request_number=pull_request_number
+    ):
         audit_rows = (
             session.query(_PublicationEventModel)
             .filter(
@@ -149,6 +159,11 @@ def map_legacy_audit_outcome(state: str | None) -> str | None:
 # assumed_pr_created`, plan 3c). REJECTED/COMPLETED are terminal — a replay
 # must never resurrect or overwrite a finished attempt. Any state not listed
 # as a key (including unknown/future values) permits no transition.
+#
+# One narrow exception lives outside this table (plan 243): a deploy callback
+# for the same article and PR completes an attempt that a failed Content Guard
+# check had rejected. The PR stayed open, was fixed and merged; the site
+# serves the article. See `_deploy_overrides_check_failure`.
 LEGAL_PUBLICATION_TRANSITIONS: dict[str, frozenset[str]] = {
     "PUBLISHING": frozenset({"PR_CREATED", "REJECTED", "COMPLETED"}),
     "PR_CREATED": frozenset({"REJECTED", "COMPLETED"}),
@@ -218,6 +233,20 @@ class _CorrelatedCallbackContext:
     article: Any | None
     article_metadata: dict[str, Any]
     current_attempt: bool
+    overrides_check_failure: bool = False
+    drift_from: str | None = None
+
+    def evidence(self, content_sha256: str) -> dict[str, Any]:
+        """Extra event details when the deploy differs from the PR as created."""
+        extra: dict[str, Any] = {}
+        if self.drift_from is not None:
+            extra["content_drift"] = {
+                "pr_created_sha256": self.drift_from,
+                "deployed_sha256": content_sha256,
+            }
+        if self.overrides_check_failure:
+            extra["supersedes_check_failure"] = True
+        return extra
 
 
 def _match_callback_attempt(
@@ -240,6 +269,94 @@ def _match_callback_attempt(
     if len(matches) != 1:
         return None, "ambiguous_attempt_reference"
     return matches[0], None
+
+
+def _match_deploy_attempt(
+    session: Any,
+    *,
+    refinery_id: str,
+    pull_request_number: int,
+    content_sha256: str,
+) -> tuple[Any | None, str | None, str | None]:
+    """Exact artifact first; else the only attempt behind that PR (plan 243).
+
+    A PR edited before its merge (a broken link fixed by hand) deploys bytes
+    that differ from the ones recorded at ``pr_created``. The PR number still
+    names one attempt, so the deploy completes it and records the drift. Two
+    attempts behind one PR stay ambiguous: nothing is guessed.
+    Returns ``(attempt, error, pr_created_sha256 when drifted)``.
+    """
+    attempt, error = _match_callback_attempt(
+        session,
+        refinery_id=refinery_id,
+        pull_request_number=pull_request_number,
+        content_sha256=content_sha256,
+    )
+    if attempt is not None or error != "attempt_not_found":
+        return attempt, error, None
+    same_pr = _attempts_for_pull_request(
+        session, refinery_id=refinery_id, pull_request_number=pull_request_number
+    )
+    if len(same_pr) != 1:
+        reason = "ambiguous_attempt_reference" if same_pr else "attempt_not_found"
+        return None, reason, None
+    return same_pr[0], None, _pr_created_content_sha256(session, same_pr[0].id)
+
+
+def _rejected_by_check(session: Any, attempt_id: int) -> bool:
+    """True when the attempt's rejection came from a failed Content Guard run."""
+    rows = (
+        session.query(_PublicationEventModel)
+        .filter(
+            _PublicationEventModel.publication_attempt_id == attempt_id,
+            _PublicationEventModel.event_type == "rejected",
+        )
+        .all()
+    )
+    return bool(rows) and all(
+        isinstance(row.details, dict)
+        and row.details.get("event") == "validation_result"
+        for row in rows
+    )
+
+
+def _deploy_overrides_check_failure(
+    session: Any, attempt: Any, target_state: str
+) -> bool:
+    """A deploy supersedes only a check-failure rejection (plan 243).
+
+    Rejections for a PR closed unmerged, a superseded attempt or a legacy
+    projection stay terminal.
+    """
+    return (
+        target_state == "COMPLETED"
+        and attempt.state == "REJECTED"
+        and _rejected_by_check(session, attempt.id)
+    )
+
+
+def _resolve_callback_attempt(
+    session: Any,
+    *,
+    refinery_id: str,
+    pull_request_number: int,
+    content_sha256: str,
+    target_state: str,
+) -> tuple[Any | None, str | None, str | None]:
+    if target_state == "COMPLETED":
+        return _match_deploy_attempt(
+            session,
+            refinery_id=refinery_id,
+            pull_request_number=pull_request_number,
+            content_sha256=content_sha256,
+        )
+    attempt, error = _match_callback_attempt(
+        session,
+        refinery_id=refinery_id,
+        pull_request_number=pull_request_number,
+        content_sha256=content_sha256,
+    )
+    return attempt, error, None
 
 
 def _callback_state_conflict(
@@ -322,11 +439,12 @@ def _prepare_correlated_callback(
     content_sha256: str,
     target_state: str,
 ) -> tuple[_CorrelatedCallbackContext | None, PublicationCallbackApplyResult | None]:
-    attempt, match_error = _match_callback_attempt(
+    attempt, match_error, drift_from = _resolve_callback_attempt(
         session,
         refinery_id=refinery_id,
         pull_request_number=pull_request_number,
         content_sha256=content_sha256,
+        target_state=target_state,
     )
     if attempt is None:
         return None, PublicationCallbackApplyResult(
@@ -335,7 +453,8 @@ def _prepare_correlated_callback(
             reason=match_error or "attempt_not_found",
         )
 
-    conflict = _callback_state_conflict(attempt, target_state)
+    overrides = _deploy_overrides_check_failure(session, attempt, target_state)
+    conflict = None if overrides else _callback_state_conflict(attempt, target_state)
     if conflict is not None:
         return None, conflict
 
@@ -345,23 +464,39 @@ def _prepare_correlated_callback(
         .first()
     )
     article_metadata, current_attempt = _callback_projection_context(attempt, article)
-    conflict = _callback_projection_conflict(
-        attempt,
-        article,
-        current_attempt=current_attempt,
-        target_state=target_state,
-    )
-    if conflict is not None:
-        return None, conflict
+    if not overrides:
+        conflict = _callback_projection_conflict(
+            attempt, article, current_attempt=current_attempt, target_state=target_state
+        )
+        if conflict is not None:
+            return None, conflict
     return (
         _CorrelatedCallbackContext(
             attempt=attempt,
             article=article,
             article_metadata=article_metadata,
             current_attempt=current_attempt,
+            overrides_check_failure=overrides,
+            drift_from=drift_from,
         ),
         None,
     )
+
+
+def _projectable(
+    article: Any, current_attempt: bool, callback_details: dict[str, Any]
+) -> bool:
+    """Only the current attempt moves the article, and only from in flight.
+
+    A deploy that supersedes a check failure may also move it from
+    ``rejected`` (plan 243).
+    """
+    if not current_attempt:
+        return False
+    projectable = {"publishing"}
+    if callback_details.get("supersedes_check_failure"):
+        projectable.add("rejected")
+    return article.processing_status in projectable
 
 
 def _project_correlated_callback(
@@ -375,11 +510,7 @@ def _project_correlated_callback(
     deploy_url: str | None,
     now: datetime,
 ) -> bool:
-    if (
-        article is None
-        or not current_attempt
-        or article.processing_status != "publishing"
-    ):
+    if article is None or not _projectable(article, current_attempt, callback_details):
         return False
 
     publication = dict(article_metadata.get("publication") or {})
@@ -1092,8 +1223,13 @@ class LifecycleRepository:
         target_state: str,
         callback_details: dict[str, Any],
         deploy_url: str | None = None,
+        occurred_at: datetime | None = None,
     ) -> PublicationCallbackApplyResult:
-        """Apply a callback only to its uniquely correlated PR artifact."""
+        """Apply a callback only to its uniquely correlated PR artifact.
+
+        ``occurred_at`` lets a replay of stored deploy evidence keep the time
+        the deploy really happened (plan 243); live callbacks use now.
+        """
         event_type = {"REJECTED": "rejected", "COMPLETED": "deployed"}.get(target_state)
         if event_type is None:
             raise ValueError(f"Unsupported callback target state: {target_state!r}")
@@ -1117,11 +1253,15 @@ class LifecycleRepository:
                 content_sha256=content_sha256,
                 target_state=target_state,
                 event_type=event_type,
-                callback_details=callback_details,
+                callback_details={
+                    **callback_details,
+                    **context.evidence(content_sha256),
+                },
                 deploy_url=deploy_url,
                 article=context.article,
                 article_metadata=context.article_metadata,
                 current_attempt=context.current_attempt,
+                occurred_at=occurred_at,
             )
 
     def apply_reconciled_pull_request_outcome(
