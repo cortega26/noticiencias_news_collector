@@ -92,4 +92,9 @@ regexes = [
   # Gitleaks sees "Token = collectPollGuard"; this exact match is an identifier,
   # not a credential. Keep the exception match-scoped and narrowly anchored.
   '''(?i)^Token = collectPollGuard$''',
+  # Plan 237 run history: `step_key`/`stepKey` hold pipeline step NAMES
+  # (editor_refinement, source_collection, a fixture's missing_timestamp),
+  # never credentials. Anchored to those exact values.
+  '''^key["'=:\s]+(editor_refinement|source_collection|missing_timestamp)$''',
+  '''^Key\s*:\s*publicationStepLabel$''',
 ]

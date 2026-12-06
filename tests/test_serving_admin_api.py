@@ -1266,7 +1266,19 @@ def test_admin_collect_status_exposes_progress_and_worker_heartbeat(
             status="running",
             started_at=now,
             heartbeat_at=now,
-            run_metadata={"progress": progress},
+            run_metadata={
+                "progress": progress,
+                "progress_events": [
+                    {
+                        "recorded_at": now.isoformat(),
+                        "phase_key": "scoring",
+                        "phase_index": 3,
+                        "phase_count": 6,
+                        "step_key": "scoring",
+                        "step_status": "running",
+                    }
+                ],
+            },
         )
         session.add(row)
         session.flush()
@@ -1283,6 +1295,119 @@ def test_admin_collect_status_exposes_progress_and_worker_heartbeat(
     body = response.json()
     assert body["heartbeat_at"] is not None
     assert body["progress"] == progress
+    assert body["progress_events"][0]["step_key"] == "scoring"
+    assert body["events_truncated"] is False
+
+
+def test_admin_list_runs_is_authenticated_and_returns_recent_pipeline_runs(
+    api_client: TestClient, db_manager: DatabaseManager
+) -> None:
+    now = datetime.now(timezone.utc)
+    with db_manager.get_session() as session:
+        older = WorkflowRun(
+            run_type="collection",
+            status="succeeded",
+            started_at=now - timedelta(minutes=2),
+            finished_at=now - timedelta(minutes=1),
+            run_metadata={
+                "summary": {
+                    "sources_processed": 4,
+                    "private_internal_detail": "not part of the run-list contract",
+                }
+            },
+        )
+        newer = WorkflowRun(
+            run_type="publication",
+            status="running",
+            started_at=now,
+            heartbeat_at=now,
+            run_metadata={
+                "progress": {
+                    "phase_key": "editor",
+                    "phase_index": 2,
+                    "phase_count": 6,
+                    "step_key": "editor_refinement",
+                    "step_status": "running",
+                    "updated_at": now.isoformat(),
+                },
+                "progress_events": [{"step_key": "editor_refinement"}],
+                "progress_events_truncated": True,
+            },
+        )
+        unrelated = WorkflowRun(
+            run_type="source_catalog_reconciliation",
+            status="succeeded",
+            started_at=now + timedelta(seconds=1),
+        )
+        session.add_all([older, newer, unrelated])
+        session.flush()
+        older_id, newer_id = older.id, newer.id
+
+    with patch.dict(os.environ, {"ADMIN_API_KEY": "dev-admin-token"}):
+        denied = api_client.get("/v1/admin/runs")
+        response = api_client.get(
+            "/v1/admin/runs", params={"limit": 2}, headers=_admin_headers()
+        )
+
+    assert denied.status_code == 401
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [run["run_id"] for run in body["runs"]] == [str(newer_id), str(older_id)]
+    assert [run["run_type"] for run in body["runs"]] == ["publication", "collection"]
+    assert body["runs"][0]["event_count"] == 1
+    assert body["runs"][0]["events_truncated"] is True
+    assert body["runs"][0]["progress"]["step_key"] == "editor_refinement"
+    assert body["runs"][1]["summary"] == {"sources_processed": 4}
+    assert "private_internal_detail" not in body["runs"][1]["summary"]
+    assert body["limit"] == 2
+
+
+def test_admin_list_runs_filters_by_supported_type_and_bounds_limit(
+    api_client: TestClient, db_manager: DatabaseManager
+) -> None:
+    now = datetime.now(timezone.utc)
+    with db_manager.get_session() as session:
+        session.add_all(
+            [
+                WorkflowRun(run_type="collection", status="succeeded", started_at=now),
+                WorkflowRun(run_type="publication", status="failed", started_at=now),
+                WorkflowRun(
+                    run_type="publication",
+                    status="waiting_for_image",
+                    started_at=now - timedelta(minutes=3),
+                ),
+            ]
+        )
+
+    with patch.dict(os.environ, {"ADMIN_API_KEY": "dev-admin-token"}):
+        filtered = api_client.get(
+            "/v1/admin/runs",
+            params={"run_type": "collection"},
+            headers=_admin_headers(),
+        )
+        invalid_type = api_client.get(
+            "/v1/admin/runs",
+            params={"run_type": "source_catalog_reconciliation"},
+            headers=_admin_headers(),
+        )
+        waiting = api_client.get(
+            "/v1/admin/runs",
+            params={"run_type": "publication"},
+            headers=_admin_headers(),
+        )
+        oversized = api_client.get(
+            "/v1/admin/runs", params={"limit": 51}, headers=_admin_headers()
+        )
+
+    assert filtered.status_code == 200, filtered.text
+    assert {run["run_type"] for run in filtered.json()["runs"]} == {"collection"}
+    assert waiting.status_code == 200, waiting.text
+    waiting_run = next(
+        run for run in waiting.json()["runs"] if run["status"] == "waiting_for_image"
+    )
+    assert waiting_run["active"] is False
+    assert invalid_type.status_code == 422
+    assert oversized.status_code == 422
 
 
 def test_admin_collect_status_non_numeric_run_id_returns_404(
@@ -4204,6 +4329,7 @@ def test_admin_publish_waiting_has_no_running_progress_or_eta(
 def test_admin_publish_status_exposes_backend_phase_and_active_step(
     api_client: TestClient, monkeypatch
 ) -> None:
+    from news_collector.contracts.admin import AdminRunProgressEvent
     from news_collector.logic.workflows.publication_run_workflow import (
         PublicationRunStatusResult,
         PublicationRunWorkflow,
@@ -4231,6 +4357,16 @@ def test_admin_publish_status_exposes_backend_phase_and_active_step(
             started_at=now,
             heartbeat_at=now,
             progress=progress,
+            progress_events=[
+                AdminRunProgressEvent(
+                    recorded_at=now.isoformat(),
+                    phase_key="editor",
+                    phase_index=1,
+                    phase_count=6,
+                    step_key="editor_refinement",
+                    step_status="running",
+                )
+            ],
         ),
     )
     with patch.dict(os.environ, {"ADMIN_API_KEY": "dev-admin-token"}):
@@ -4246,6 +4382,8 @@ def test_admin_publish_status_exposes_backend_phase_and_active_step(
     assert body["progress"]["step_status"] == "running"
     assert body["progress"]["stages"] == ["identity_resolved"]
     assert body["heartbeat_at"] is not None
+    assert body["progress_events"][0]["step_key"] == "editor_refinement"
+    assert body["events_truncated"] is False
 
 
 def test_admin_publish_terminal_status_has_no_active_progress(

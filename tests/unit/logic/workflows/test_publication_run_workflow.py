@@ -470,6 +470,7 @@ def test_stage_listener_records_progress_while_running(
     monkeypatch.setattr(workflow, "_dispatch", lambda *a, **k: None)
     run_id = workflow.start(article_id=42).run_id
     snapshots: list[dict] = []
+    event_snapshots: list[list] = []
 
     def fake_pipeline(**kw):
         kw["progress_listener"](
@@ -483,7 +484,9 @@ def test_stage_listener_records_progress_while_running(
         )
         kw["stage_listener"]("42", "image_resolution", True)
         kw["stage_listener"]("42", "editor_refinement", True)
-        snapshots.append(workflow.get_status(run_id).progress)
+        status = workflow.get_status(run_id)
+        snapshots.append(status.progress)
+        event_snapshots.append(status.progress_events)
         return {"status": "noop", "processed_count": 0}
 
     monkeypatch.setattr(
@@ -503,6 +506,8 @@ def test_stage_listener_records_progress_while_running(
     assert progress["phase_index"] == 3
     assert progress["step_key"] == "image_resolution"
     assert progress["step_status"] == "running"
+    assert event_snapshots[0]
+    assert event_snapshots[0][-1].stages == ["image_resolution", "editor_refinement"]
 
 
 def test_progress_write_failure_never_breaks_the_run(workflow, monkeypatch) -> None:

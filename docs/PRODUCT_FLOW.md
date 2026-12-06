@@ -26,10 +26,17 @@ every article follows every optional stage.
    died (dev-server reload, crash) is recovered to `interrupted` as soon as
    the next process starts, instead of blocking new runs until the lease
    timeout. A conflict response reports the active run, and the admin banner
-   shows the terminal state and error detail. While running, `/triage` reports
-   the current backend phase and step from the same run metadata, plus elapsed
-   time, progress-update age and worker-heartbeat age. Normal collection has
-   six phases; dry runs omit the export phase. Collection progress has no ETA.
+   shows the terminal state and error detail. `/triage` also loads recent
+   collection and publication rows from authenticated `GET /v1/admin/runs` and
+   fetches the selected run's detail from its existing status route. The
+   activity panel shows the stored result/error and timestamped worker signals;
+   older rows without saved events explicitly have no reconstructed history.
+   While collection runs, `/triage` reports the current backend phase and step
+   from that same run metadata, plus elapsed time, progress-update age and
+   worker-heartbeat age. Normal collection has six phases; dry runs omit the
+   export phase. Collection progress has no ETA.
+   The shared app shell checks `/readyz` to show whether the serving API and
+   its database are reachable, including the time of the last successful check.
 5. Export remains a supported boundary for the legacy Streamlit path.
    `ExportContractV2` is the preferred contract, but the collector CLI's
    `--export-json` still serializes a V1 artifact; legacy Refinery handles it.
@@ -49,7 +56,11 @@ position in a batch. A new batch item clears the previous item's active step.
 The status includes separate progress-update and worker-heartbeat timestamps.
 The ETA is an orientative whole-run estimate based on the historical median
 duration of successful single-article runs. Progress is observability only —
-recording it (or failing to) can never block or change a publication.
+recording it (or failing to) can never block or change a publication. Changed
+signals are retained with the durable run and appear chronologically in the
+Triage activity panel, including completed runs. The panel refreshes active
+run details while they execute; `waiting_for_image` is shown as a parked
+dependency state rather than a running worker.
 
 Frontend acknowledgments (`publish_complete`) are delivered to the hosted
 serving instance, which keeps them as durable receipts; the local operator

@@ -579,6 +579,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin List Runs
+         * @description List recent collection/publication runs from durable workflow rows.
+         */
+        get: operations["admin_list_runs_v1_admin_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/sources": {
         parameters: {
             query?: never;
@@ -1021,11 +1041,18 @@ export interface components {
             active: boolean;
             /** Error */
             error?: string | null;
+            /**
+             * Events Truncated
+             * @default false
+             */
+            events_truncated: boolean;
             /** Finished At */
             finished_at?: string | null;
             /** Heartbeat At */
             heartbeat_at?: string | null;
             progress?: components["schemas"]["AdminRunProgress"] | null;
+            /** Progress Events */
+            progress_events?: components["schemas"]["AdminRunProgressEvent"][];
             /** Run Id */
             run_id?: string | null;
             /** Started At */
@@ -1359,6 +1386,11 @@ export interface components {
             editorial_completed_count: number;
             /** Error */
             error?: string | null;
+            /**
+             * Events Truncated
+             * @default false
+             */
+            events_truncated: boolean;
             /** Failure Class */
             failure_class?: string | null;
             /** Final Slug */
@@ -1374,6 +1406,8 @@ export interface components {
             /** Pr Url */
             pr_url?: string | null;
             progress?: components["schemas"]["AdminPublishProgress"] | null;
+            /** Progress Events */
+            progress_events?: components["schemas"]["AdminRunProgressEvent"][];
             /** Run Id */
             run_id?: string | null;
             /** Started At */
@@ -1728,6 +1762,63 @@ export interface components {
             reason: string;
         };
         /**
+         * AdminRunHistoryEnvelope
+         * @description Recent workflow rows, ordered newest first by the serving API.
+         */
+        AdminRunHistoryEnvelope: {
+            /** Generated At */
+            generated_at: string;
+            /** Limit */
+            limit: number;
+            /** Runs */
+            runs?: components["schemas"]["AdminRunHistoryItem"][];
+        };
+        /**
+         * AdminRunHistoryItem
+         * @description A recent durable collection/publication workflow row.
+         */
+        AdminRunHistoryItem: {
+            /**
+             * Active
+             * @default false
+             */
+            active: boolean;
+            /** Error */
+            error?: string | null;
+            /** Error Code */
+            error_code?: string | null;
+            /**
+             * Event Count
+             * @default 0
+             */
+            event_count: number;
+            /**
+             * Events Truncated
+             * @default false
+             */
+            events_truncated: boolean;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Heartbeat At */
+            heartbeat_at?: string | null;
+            progress?: components["schemas"]["AdminRunProgress"] | null;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Run Type
+             * @enum {string}
+             */
+            run_type: "collection" | "publication";
+            /** Started At */
+            started_at: string;
+            /** Status */
+            status: ("queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted") | "waiting_for_image";
+            /** Summary */
+            summary?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
          * AdminRunProgress
          * @description Latest advisory workflow phase and backend step.
          */
@@ -1744,6 +1835,30 @@ export interface components {
             step_status?: ("running" | "completed" | "failed") | null;
             /** Updated At */
             updated_at?: string | null;
+        };
+        /**
+         * AdminRunProgressEvent
+         * @description One timestamped snapshot reported by a collection/publication worker.
+         */
+        AdminRunProgressEvent: {
+            /** Item Count */
+            item_count?: number | null;
+            /** Item Index */
+            item_index?: number | null;
+            /** Phase Count */
+            phase_count?: number | null;
+            /** Phase Index */
+            phase_index?: number | null;
+            /** Phase Key */
+            phase_key?: string | null;
+            /** Recorded At */
+            recorded_at: string;
+            /** Stages */
+            stages?: string[];
+            /** Step Key */
+            step_key?: string | null;
+            /** Step Status */
+            step_status?: ("running" | "completed" | "failed") | null;
         };
         /**
          * AdminSourceHealthEnvelope
@@ -3311,6 +3426,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminReaderReportDecisionResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_list_runs_v1_admin_runs_get: {
+        parameters: {
+            query?: {
+                run_type?: ("collection" | "publication") | null;
+                limit?: number;
+            };
+            header?: {
+                Authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRunHistoryEnvelope"];
                 };
             };
             /** @description Validation Error */

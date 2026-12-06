@@ -38,6 +38,8 @@ import {
   startPublish,
   startPublishBatch,
   getPublishStatus,
+  getBackendReadiness,
+  listAdminRuns,
   toggleSource,
   unpublishArticle,
   upsertSource,
@@ -472,6 +474,34 @@ describe('getArticle (openapi-fetch pilot)', () => {
     expect(err).not.toBeInstanceOf(ApiError);
     expect(err).not.toBeInstanceOf(NetworkError);
     expect((err as Error).message).toBe('HTTP 500');
+  });
+});
+
+describe('backend operational reads', () => {
+  it('lists only requested run types and includes the bearer token', async () => {
+    setToken('admin-key');
+    mockFetchResponse(200, { runs: [], generated_at: '2026-12-06T12:00:00Z', limit: 10 });
+
+    const result = await listAdminRuns('publication', 10);
+
+    expect(result.runs).toEqual([]);
+    const request = requestAt();
+    expect(new URL(request.url).pathname).toBe('/v1/admin/runs');
+    expect(new URL(request.url).search).toBe('?run_type=publication&limit=10');
+    expect(request.headers.get('Authorization')).toBe('Bearer admin-key');
+  });
+
+  it('reads public backend readiness without making up a successful state', async () => {
+    mockFetchResponse(200, { status: 'ready' });
+    await expect(getBackendReadiness()).resolves.toEqual({ status: 'ready' });
+    expect(new URL(requestAt().url).pathname).toBe('/readyz');
+
+    mockFetchResponse(503, { detail: 'database unavailable' });
+    await expect(getBackendReadiness()).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 503,
+      detail: 'database unavailable',
+    });
   });
 });
 

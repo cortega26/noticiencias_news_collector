@@ -1,0 +1,109 @@
+<div
+  id="backend-connection"
+  data-state="checking"
+  class="mt-auto rounded-xl border border-ink-800 bg-ink-900/70 p-3"
+  role="status"
+  aria-live="polite"
+>
+  <div class="flex items-start gap-2.5">
+    <span
+      id="backend-connection-dot"
+      aria-hidden="true"
+      class="mt-1.5 size-2 shrink-0 rounded-full bg-ink-500"></span>
+    <div class="min-w-0 flex-1">
+      <div class="data-label">Estado del backend</div>
+      <div id="backend-connection-title" class="mt-1 text-xs font-medium text-ink-200">
+        Consultando API y base de datos…
+      </div>
+      <div id="backend-connection-detail" class="mt-1 font-mono text-[10px] text-ink-500">
+        GET /readyz
+      </div>
+    </div>
+    <button
+      id="backend-connection-refresh"
+      class="rounded-md px-1.5 py-1 font-mono text-[10px] text-ink-400 transition-colors hover:bg-ink-800 hover:text-paper-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500"
+      type="button"
+      aria-label="Comprobar conexión con el backend"
+    >
+      Revisar
+    </button>
+  </div>
+</div>
+
+<script>
+  import { ApiError, AuthError, NetworkError, getBackendReadiness } from '../lib/api';
+
+  const root = document.getElementById('backend-connection');
+  const dot = document.getElementById('backend-connection-dot');
+  const title = document.getElementById('backend-connection-title');
+  const detail = document.getElementById('backend-connection-detail');
+  const refresh = document.getElementById('backend-connection-refresh') as HTMLButtonElement | null;
+  let lastSuccess: number | null = null;
+  let checking = false;
+
+  function timeLabel(timestamp: number | null): string {
+    if (timestamp === null) return 'sin comprobación correcta';
+    return new Intl.DateTimeFormat('es-CL', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).format(timestamp);
+  }
+
+  function display(state: string, heading: string, extra = ''): void {
+    if (!root || !dot || !title || !detail) return;
+    root.dataset.state = state;
+    title.textContent = heading;
+    detail.textContent = `${extra ? `${extra} · ` : ''}última respuesta correcta: ${timeLabel(lastSuccess)}`;
+    dot.className = `mt-1.5 size-2 shrink-0 rounded-full ${
+      state === 'ready'
+        ? 'bg-emerald-400'
+        : state === 'database-unavailable'
+          ? 'bg-amber-400'
+          : state === 'checking'
+            ? 'bg-ink-500'
+            : 'bg-red-400'
+    }`;
+  }
+
+  async function check(): Promise<void> {
+    if (checking) return;
+    checking = true;
+    if (refresh) refresh.disabled = true;
+    display('checking', 'Comprobando servicio y base de datos', 'GET /readyz');
+    try {
+      await getBackendReadiness();
+      lastSuccess = Date.now();
+      display('ready', 'API y base de datos disponibles', 'GET /readyz');
+    } catch (error) {
+      if (error instanceof AuthError) {
+        display(
+          'unauthorized',
+          'El backend rechazó la comprobación',
+          'Revisa el acceso al servicio'
+        );
+      } else if (error instanceof ApiError && error.status === 503) {
+        display(
+          'database-unavailable',
+          'API conectada · base de datos no disponible',
+          'HTTP 503 · GET /readyz'
+        );
+      } else if (error instanceof NetworkError) {
+        display(
+          'offline',
+          'No se pudo conectar con la API',
+          'Revisa el servicio y la URL configurada'
+        );
+      } else {
+        display('error', 'La API respondió con un error', 'GET /readyz');
+      }
+    } finally {
+      checking = false;
+      if (refresh) refresh.disabled = false;
+    }
+  }
+
+  refresh?.addEventListener('click', () => void check());
+  void check();
+  window.setInterval(() => void check(), 30_000);
+</script>

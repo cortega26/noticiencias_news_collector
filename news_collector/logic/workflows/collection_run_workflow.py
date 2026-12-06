@@ -46,8 +46,12 @@ from typing import Any, Literal
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
-from news_collector.contracts.admin import AdminRunProgress
+from news_collector.contracts.admin import AdminRunProgress, AdminRunProgressEvent
 from news_collector.logic.workflows._run_metadata import json_safe as _json_safe
+from news_collector.logic.workflows.progress_history import (
+    append_progress_event,
+    read_progress_events,
+)
 from news_collector.storage.models import WorkflowRun
 from news_collector.utils.logger import get_logger
 
@@ -92,6 +96,8 @@ class CollectionRunStatusResult:
     error_detail: str | None = None
     summary: dict[str, Any] = field(default_factory=dict)
     progress: dict[str, Any] | None = None
+    progress_events: list[AdminRunProgressEvent] = field(default_factory=list)
+    events_truncated: bool = False
 
 
 class CollectionRunWorkflow:
@@ -395,8 +401,10 @@ class CollectionRunWorkflow:
                 current = metadata.get("progress")
                 progress = dict(current) if isinstance(current, dict) else {}
                 update_fn(progress)
-                progress["updated_at"] = datetime.now(timezone.utc).isoformat()
+                recorded_at = datetime.now(timezone.utc).isoformat()
+                progress["updated_at"] = recorded_at
                 metadata["progress"] = progress
+                append_progress_event(metadata, progress, recorded_at=recorded_at)
                 row.run_metadata = metadata
         except Exception as exc:  # progress is advisory
             logger.warning("Could not record progress for run {}: {}", run_id, exc)
@@ -654,6 +662,9 @@ class CollectionRunWorkflow:
 
             metadata = row.run_metadata or {}
             summary = metadata.get("summary") if isinstance(metadata, dict) else None
+            progress_events, events_truncated = read_progress_events(
+                metadata if isinstance(metadata, dict) else {}
+            )
             return CollectionRunStatusResult(
                 status="found",
                 run_id=row.id,
@@ -670,6 +681,8 @@ class CollectionRunWorkflow:
                     and isinstance(metadata.get("progress"), dict)
                     else None
                 ),
+                progress_events=progress_events,
+                events_truncated=events_truncated,
             )
 
     @staticmethod

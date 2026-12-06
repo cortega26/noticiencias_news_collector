@@ -123,6 +123,10 @@ export type AdminCollectStarted = components['schemas']['AdminCollectStarted'];
 export type AdminCollectStatus = components['schemas']['AdminCollectStatus'];
 export type AdminPublishStarted = components['schemas']['AdminPublishStarted'];
 export type AdminPublishStatus = components['schemas']['AdminPublishStatus'];
+export type AdminRunHistoryItem = components['schemas']['AdminRunHistoryItem'];
+// eslint-disable-next-line no-secrets/no-secrets -- OpenAPI schema name, not a credential.
+export type AdminRunHistoryEnvelope = components['schemas']['AdminRunHistoryEnvelope'];
+export type AdminRunProgressEvent = components['schemas']['AdminRunProgressEvent'];
 
 export interface AdminPublishBatchItem {
   article_id: number;

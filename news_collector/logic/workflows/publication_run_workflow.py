@@ -49,8 +49,12 @@ from typing import Any, Literal
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from news_collector.contracts.admin import AdminRunProgress
+from news_collector.contracts.admin import AdminRunProgress, AdminRunProgressEvent
 from news_collector.logic.workflows._run_metadata import json_safe as _json_safe
+from news_collector.logic.workflows.progress_history import (
+    append_progress_event,
+    read_progress_events,
+)
 from news_collector.logic.workflows.publication_attempts import read_publication_attempt
 from news_collector.storage.models import WorkflowRun
 from news_collector.storage.publication_checkpoint_repository import (
@@ -124,6 +128,8 @@ class PublicationRunStatusResult:
     error_detail: str | None = None
     summary: dict[str, Any] = field(default_factory=dict)
     progress: dict[str, Any] = field(default_factory=dict)
+    progress_events: list[AdminRunProgressEvent] = field(default_factory=list)
+    events_truncated: bool = False
     typical_seconds: int | None = None
 
 
@@ -767,8 +773,10 @@ class PublicationRunWorkflow:
                 current = metadata.get("progress")
                 progress = dict(current) if isinstance(current, dict) else {}
                 update_fn(progress)
-                progress["updated_at"] = datetime.now(timezone.utc).isoformat()
+                recorded_at = datetime.now(timezone.utc).isoformat()
+                progress["updated_at"] = recorded_at
                 metadata["progress"] = progress
+                append_progress_event(metadata, progress, recorded_at=recorded_at)
                 row.run_metadata = metadata
         except Exception as exc:  # progress is advisory
             logger.warning("Could not record progress for run {}: {}", run_id, exc)
@@ -1132,6 +1140,9 @@ class PublicationRunWorkflow:
             metadata = row.run_metadata or {}
             summary = metadata.get("summary") if isinstance(metadata, dict) else None
             progress = metadata.get("progress") if isinstance(metadata, dict) else None
+            progress_events, events_truncated = read_progress_events(
+                metadata if isinstance(metadata, dict) else {}
+            )
             typical = (
                 self._typical_seconds(session)
                 if row.status in ("queued", "running")
@@ -1148,6 +1159,8 @@ class PublicationRunWorkflow:
                 error_detail=row.error_detail,
                 summary=summary if isinstance(summary, dict) else {},
                 progress=progress if isinstance(progress, dict) else {},
+                progress_events=progress_events,
+                events_truncated=events_truncated,
                 typical_seconds=typical,
             )
 

@@ -42,6 +42,7 @@ import type {
   AdminPublishBatchStarted,
   AdminPublishStarted,
   AdminPublishStatus,
+  AdminRunHistoryEnvelope,
   AdminConfigSnapshot,
   AdminContentEnvelope,
   AdminImageBriefItem,
@@ -215,6 +216,21 @@ export function getCollectStatus(runId?: string): Promise<AdminCollectStatus> {
       },
     })
   );
+}
+
+export function listAdminRuns(
+  runType?: 'collection' | 'publication',
+  limit = 20
+): Promise<AdminRunHistoryEnvelope> {
+  return readContract<AdminRunHistoryEnvelope>(
+    client.GET('/v1/admin/runs', {
+      params: { query: { run_type: runType, limit } },
+    })
+  );
+}
+
+export function getBackendReadiness(): Promise<{ status: 'ready' }> {
+  return readContract<{ status: 'ready' }>(client.GET('/readyz'));
 }
 
 /**
