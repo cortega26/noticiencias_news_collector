@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
@@ -25,6 +26,26 @@ if TYPE_CHECKING:
 logger = get_logger().create_module_logger(__name__)
 _CHECKPOINTS = TypeAdapter(dict[str, PublicationCheckpoint])
 _OUTCOMES = TypeAdapter(dict[str, PublicationItemOutcome])
+#: Runs that still own (or already produced) a publication for an article.
+_LIVE_OR_DONE = ("queued", "running", "waiting_for_image", "succeeded")
+
+
+@dataclass(frozen=True)
+class StrandedWaitDecision:
+    """Whether a failed run's sealed image-wait draft may be resumed (plan 239)."""
+
+    run_id: int
+    article_ids: tuple[str, ...]
+    eligible: bool
+    reason: str
+    previous_error_code: str | None = None
+
+
+def _requested_article_ids(metadata: dict) -> set[str]:
+    ids = {str(i) for i in metadata.get("article_ids") or []}
+    if metadata.get("article_id") is not None:
+        ids.add(str(metadata["article_id"]))
+    return ids | set(metadata.get("checkpoints") or {})
 
 
 class PublicationCheckpointRepository:
@@ -414,6 +435,150 @@ class PublicationCheckpointRepository:
                 key: cp.model_dump(mode="json") for key, cp in checkpoints.items()
             },
         }
+
+    def stranded_waits(self) -> list[StrandedWaitDecision]:
+        """Failed runs that still hold a sealed ``waiting_for_image`` draft.
+
+        Such a run failed while resuming (e.g. runs 222-241: the contract guard
+        rejected the enriched snapshot), so the reconciler, which only reads
+        ``waiting_for_image`` rows, never retries it. Read-only.
+        """
+        with self.db.get_session() as session:
+            rows = session.execute(
+                select(WorkflowRun)
+                .where(
+                    WorkflowRun.run_type == "publication",
+                    WorkflowRun.status == "failed",
+                )
+                .order_by(WorkflowRun.id)
+            ).scalars()
+            return [
+                self._stranded_decision(session, row)
+                for row in rows
+                if any(
+                    isinstance(value, dict)
+                    and value.get("status") == "waiting_for_image"
+                    for value in (
+                        (row.run_metadata or {}).get("checkpoints") or {}
+                    ).values()
+                )
+            ]
+
+    def requeue_stranded_wait(
+        self, run_id: int, *, reason: str
+    ) -> StrandedWaitDecision:
+        """Return an eligible stranded run to ``waiting_for_image``.
+
+        The reconciler then resumes the exact sealed draft (no LLM, no new
+        evidence). The previous failure stays in ``run_metadata.requeues``.
+        """
+        with self.db.get_session() as session:
+            row = session.get(WorkflowRun, run_id)
+            if row is None:
+                return StrandedWaitDecision(run_id, (), False, "run not found")
+            decision = self._stranded_decision(session, row)
+            if not decision.eligible:
+                return decision
+            original = row.run_metadata or {}
+            audit = {
+                "requeued_at": datetime.now(timezone.utc).isoformat(),
+                "reason": reason,
+                "previous_error_code": row.error_code,
+                "previous_error_detail": row.error_detail,
+                "previous_finished_at": (
+                    row.finished_at.isoformat() if row.finished_at else None
+                ),
+            }
+            result = session.execute(
+                update(WorkflowRun)
+                .where(
+                    WorkflowRun.id == run_id,
+                    WorkflowRun.status == "failed",
+                    WorkflowRun.run_metadata == original,
+                )
+                .values(
+                    status="waiting_for_image",
+                    run_metadata={
+                        **original,
+                        "requeues": [*original.get("requeues", []), audit],
+                    },
+                    heartbeat_at=None,
+                    finished_at=None,
+                    error_code=None,
+                    error_detail=None,
+                    updated_at=datetime.now(timezone.utc),
+                )
+            )
+            if result.rowcount != 1:
+                return replace(
+                    decision, eligible=False, reason="run changed concurrently"
+                )
+            return decision
+
+    def _stranded_decision(
+        self, session: Session, row: WorkflowRun
+    ) -> StrandedWaitDecision:
+        metadata = row.run_metadata or {}
+        ids = tuple(sorted(_requested_article_ids(metadata)))
+
+        def decide(eligible: bool, reason: str) -> StrandedWaitDecision:
+            return StrandedWaitDecision(
+                int(row.id), ids, eligible, reason, row.error_code
+            )
+
+        if row.run_type != "publication" or row.status != "failed":
+            return decide(
+                False, f"run is {row.run_type}/{row.status}, not a failed publication"
+            )
+        try:
+            checkpoints = _CHECKPOINTS.validate_python(metadata.get("checkpoints", {}))
+        except ValueError as exc:
+            return decide(False, f"invalid checkpoint evidence: {exc}")
+        blocker = self._checkpoint_blocker(
+            session, checkpoints
+        ) or self._newer_run_blocker(session, int(row.id), set(checkpoints))
+        if blocker:
+            return decide(False, blocker)
+        return decide(True, "sealed draft still waiting; source unchanged")
+
+    def _checkpoint_blocker(
+        self, session: Session, checkpoints: dict[str, PublicationCheckpoint]
+    ) -> str | None:
+        if not any(cp.status == "waiting_for_image" for cp in checkpoints.values()):
+            return "no sealed waiting_for_image draft"
+        for key, cp in checkpoints.items():
+            blocker = self._single_checkpoint_blocker(session, key, cp)
+            if blocker:
+                return blocker
+        return None
+
+    def _single_checkpoint_blocker(
+        self, session: Session, key: str, cp: PublicationCheckpoint
+    ) -> str | None:
+        if cp.status not in {"waiting_for_image", "succeeded"}:
+            return f"checkpoint {key} is {cp.status}"
+        if not self._source_revision_matches(session, cp, allow_missing=True):
+            return f"source article {key} changed after the draft was sealed"
+        source = session.get(Article, int(key)) if key.isdecimal() else None
+        if source is not None and source.published_url:
+            return f"article {key} already published at {source.published_url}"
+        return None
+
+    @staticmethod
+    def _newer_run_blocker(
+        session: Session, run_id: int, article_ids: set[str]
+    ) -> str | None:
+        rows = session.execute(
+            select(WorkflowRun).where(
+                WorkflowRun.run_type == "publication",
+                WorkflowRun.id > run_id,
+                WorkflowRun.status.in_(_LIVE_OR_DONE),
+            )
+        ).scalars()
+        for newer in rows:
+            if article_ids & _requested_article_ids(newer.run_metadata or {}):
+                return f"superseded by run {newer.id} ({newer.status})"
+        return None
 
     def standalone(self, article_ids: list[str]) -> int:
         with self.db.get_session() as session:

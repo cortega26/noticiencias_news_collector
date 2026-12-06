@@ -154,6 +154,20 @@ _IMAGE_BLOCKED_UNKNOWN_MESSAGE = (
 )
 
 
+def _validation_error_fields(exc: Exception) -> str:
+    """Field names of a pydantic ValidationError; the exception type otherwise."""
+    errors = getattr(exc, "errors", None)
+    if not callable(errors):
+        return type(exc).__name__
+    try:
+        locations = {
+            ".".join(str(part) for part in error.get("loc", ())) for error in errors()
+        }
+    except Exception:  # noqa: BLE001 - diagnostics must never mask the rejection
+        return type(exc).__name__
+    return ", ".join(sorted(loc for loc in locations if loc)) or type(exc).__name__
+
+
 class _PublicationRun:
     """Mutable per-article publication state for one `process_single_article`
     call (plan 060 Phase 7a).
@@ -432,20 +446,7 @@ class RefineryEngine:
                     # "0 processed = success" (found 2026-08-11: a taxonomy
                     # contract violation aborted publication but the CLI/UI
                     # reported success).
-                    errors.append(
-                        {
-                            "id": article_id,
-                            "error": (
-                                "Publication pipeline failed (see attempt summary "
-                                "in data/runtime/publication_attempts/)"
-                            ),
-                            "message": (
-                                "El pipeline de publicación falló antes de crear "
-                                "el PR (validación de frontend u otra etapa). "
-                                "Revisa data/runtime/publication_attempts/."
-                            ),
-                        }
-                    )
+                    errors.append({"id": article_id, **self._unattributed_failure()})
 
             except Exception as e:
                 logger.error(f"Failed to process {article_id}: {e}")
@@ -905,7 +906,48 @@ class RefineryEngine:
                 error=str(e),
             )
             run.persist_attempt(False)
+            # Plan 239: name the failure. Runs 222-241 hid this behind the
+            # generic "frontend validation or another stage" message for days.
+            fields = _validation_error_fields(e)
+            self._last_blocked_error = {
+                "error": f"Contract validation rejected article {run.article_id}: {fields}",
+                "message": (
+                    "El artículo no cumple el contrato del colector "
+                    f"(campos: {fields}). Es un fallo interno del pipeline, "
+                    "no un rechazo editorial."
+                ),
+                "error_code": "contract_validation_failed",
+            }
             return _CONTRACT_REJECTED
+
+    def _unattributed_failure(self) -> Dict[str, str]:
+        """Describe a False return that set no blocked error by its failed stage."""
+        stages = self._last_publication_stages or []
+        failed = next((stage for stage in reversed(stages) if not stage.success), None)
+        if failed is None:
+            return {
+                "error": (
+                    "Publication pipeline failed (see attempt summary "
+                    "in data/runtime/publication_attempts/)"
+                ),
+                "message": (
+                    "El pipeline de publicación falló antes de crear el PR sin "
+                    "registrar la etapa. Revisa data/runtime/publication_attempts/."
+                ),
+                "error_code": "publication_stage_unknown",
+            }
+        raw_detail = failed.details.get("error") or failed.details.get("reason") or ""
+        detail = str(raw_detail)[:300]
+        suffix = f": {detail}" if detail else ""
+        return {
+            "error": f"Publication pipeline failed at stage '{failed.name}'{suffix}",
+            "message": (
+                f"La publicación falló en la etapa «{failed.name}»{suffix}. "
+                "Detalle en data/runtime/publication_attempts/."
+            ),
+            "error_code": "publication_stage_failed",
+            "failed_stage": failed.name,
+        }
 
     def _attempt_publishing_recovery(
         self,
