@@ -65,6 +65,17 @@ import AdminLayout from '../layouts/AdminLayout.astro';
 
     <div id="status-filter" class="mb-6 flex flex-wrap gap-2"></div>
 
+    <p
+      id="unsourced-notice"
+      class="-mt-3 mb-6 hidden font-mono text-xs text-ink-400"
+      role="status"
+      aria-live="polite"
+    >
+      <span id="unsourced-text"></span>
+      <button id="unsourced-toggle" type="button" class="ml-2 underline hover:text-ink-200"
+      ></button>
+    </p>
+
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
       <!-- queue -->
       <section class="card p-4">
@@ -288,6 +299,10 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   };
 
   let status: ArticleStatus = 'publishable';
+  // Plan 241: shortlist items whose source links no primary source are hidden
+  // from "Listos" by default; the notice keeps the count visible.
+  let includeUnsourced = false;
+  let hiddenUnsourced = 0;
   let items: AdminArticleListItem[] = [];
   let selectedId: number | null = null;
   let detail: AdminArticleDetail | null = null;
@@ -340,9 +355,52 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   }
 
   /** Why the publish affordance is disabled for this row, if it is. */
+  function renderUnsourcedNotice() {
+    const notice = document.getElementById('unsourced-notice');
+    const text = document.getElementById('unsourced-text');
+    const toggle = document.getElementById('unsourced-toggle');
+    if (!notice || !text || !toggle) return;
+    const visible = status === 'publishable' && (includeUnsourced || hiddenUnsourced > 0);
+    notice.classList.toggle('hidden', !visible);
+    text.textContent = includeUnsourced
+      ? 'Mostrando también los artículos sin fuente primaria (no se pueden publicar).'
+      : `${hiddenUnsourced} oculto${hiddenUnsourced === 1 ? '' : 's'} sin fuente primaria.`;
+    toggle.textContent = includeUnsourced ? 'Ocultarlos' : 'Mostrar';
+  }
+
+  function primarySourceBadge(value: string | null | undefined): string {
+    const badges: Record<string, [string, string, string]> = {
+      none_found: [
+        'bg-red-900/50 text-red-300',
+        'Sin fuente primaria',
+        'La página de origen no enlaza un estudio, DOI ni institución',
+      ],
+      fetch_failed: [
+        'bg-amber-900/50 text-amber-300',
+        'Fuente sin verificar',
+        'No se pudo leer la página de origen; se volverá a intentar',
+      ],
+      unchecked: [
+        'bg-ink-800 text-ink-400',
+        'Fuente sin revisar',
+        'Aún no se buscó la fuente primaria de este artículo',
+      ],
+    };
+    const badge = value ? badges[value] : undefined;
+    if (!badge) return '';
+    const [cls, label, title] = badge;
+    return `<div class="mb-1.5"><span class="rounded px-1.5 py-0.5 font-mono text-[11px] ${cls}" title="${title}">${label}</span></div>`;
+  }
+
   function notPublishableReason(
-    item: Pick<AdminArticleListItem, 'processing_status' | 'published_url'>
+    item: Pick<
+      AdminArticleListItem,
+      'processing_status' | 'published_url' | 'primary_source_status'
+    >
   ): string {
+    if (item.primary_source_status === 'none_found') {
+      return 'Sin fuente primaria — la página de origen no enlaza un estudio, DOI ni institución';
+    }
     if (item.processing_status === 'publishing') {
       return 'En curso — ya hay una publicación abierta para este artículo';
     }
@@ -391,6 +449,8 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     status = nextStatus;
     cursor = null;
     items = [];
+    hiddenUnsourced = 0;
+    renderUnsourcedNotice();
     batchSelected.clear();
     resetDetail(null);
     renderFilters();
@@ -406,8 +466,18 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     loading = true;
     loadMoreBtn?.setAttribute('disabled', '');
     try {
-      const envelope = await listArticles(requestedStatus, pageCursor, 20);
+      const envelope = await listArticles(
+        requestedStatus,
+        pageCursor,
+        20,
+        requestedStatus === 'publishable' && includeUnsourced
+      );
       if (generation !== queueGeneration) return;
+      if (pageCursor === null) {
+        // An older API has no `meta` count: treat it as nothing hidden.
+        hiddenUnsourced = envelope.meta?.hidden_without_primary_source ?? 0;
+        renderUnsourcedNotice();
+      }
       items = [...items, ...envelope.data];
       const nextCursor = envelope.pagination.next_cursor;
       cursor = envelope.pagination.has_more && nextCursor !== pageCursor ? nextCursor : null;
@@ -476,6 +546,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
           <span class="${statusPillClass(item.processing_status)}">${statusLabel(item.processing_status)}</span>
           <span class="score-chip" title="${item.publishable ? 'Sobre la línea de publicación' : 'Bajo la línea de publicación'}">${item.final_score != null ? item.final_score.toFixed(3) : '—'}</span>
         </div>
+        ${primarySourceBadge(item.primary_source_status)}
         ${item.similar_group_id ? `<div class="mb-1.5"><span class="rounded bg-indigo-900/50 px-1.5 py-0.5 font-mono text-[11px] text-indigo-300" title="Grupo de casi-duplicados ${esc(item.similar_group_id)} — conserva el mejor, publica uno">≈ similares ×${item.similar_group_size ?? '?'}</span></div>` : ''}
         <div class="font-display text-[15px] leading-snug text-ink-100">${esc(item.title)}</div>
         <div class="mt-1.5 flex items-center gap-2 font-mono text-[11px] text-ink-400">
@@ -861,6 +932,11 @@ import AdminLayout from '../layouts/AdminLayout.astro';
         break;
       }
     }
+  });
+
+  document.getElementById('unsourced-toggle')?.addEventListener('click', () => {
+    includeUnsourced = !includeUnsourced;
+    resetQueue();
   });
 
   loadMoreBtn?.addEventListener('click', () => {

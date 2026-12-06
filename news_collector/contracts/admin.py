@@ -42,6 +42,11 @@ class AdminArticleListItem(BaseModel):
     # by id. Articles not in the export are published via the URL box.
     publishable: bool = False
     export_score: Optional[float] = None
+    # Plan 241: shortlist screen result. resolved | self_primary | first_party
+    # | none_found | fetch_failed | unchecked. `none_found` from a source that
+    # is not first-party cannot pass the primary-source gate, so such an item
+    # is never `publishable` and is hidden from the publishable view by default.
+    primary_source_status: Optional[str] = None
     # Runtime near-duplicate grouping (plan 111): set when this row belongs
     # to a same-page similarity group. Per-page only (no cross-page
     # grouping); absent (None) when ungrouped. Master = first-ranked member.

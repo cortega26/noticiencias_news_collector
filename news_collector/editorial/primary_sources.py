@@ -77,6 +77,26 @@ INSTITUTIONAL_SECOND_LEVEL: tuple[str, ...] = ("ac", "edu", "gov", "gob", "gouv"
 # the institution or lab speaking about its own work.
 FIRST_PARTY_GROUPS = frozenset({"INSTITUTIONAL_SOURCES", "AI_LABS", "PREPRINT_SOURCES"})
 
+
+def screen_blocks(screen: Mapping[str, Any] | None) -> bool:
+    """True when the article cannot pass the primary-source gate.
+
+    Only a page that was read and linked nothing primary blocks; an unread
+    page (``fetch_failed``) or an unscreened article stays a candidate.
+    """
+    if not isinstance(screen, Mapping):
+        return False
+    return screen.get("status") == "none_found" and not screen.get("first_party")
+
+
+def is_first_party_source(source_id: str) -> bool:
+    """A lab, institution or preprint server writing about its own work."""
+    from news_collector.config.sources import ALL_SOURCES
+
+    source = ALL_SOURCES.get(str(source_id or "")) or {}
+    return source.get("_group") in FIRST_PARTY_GROUPS
+
+
 DOI_RE = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>)\]]+", re.IGNORECASE)
 _TRAILING = ".,;:)]}'\""
 # Links on a source page that are never the study: navigation, sharing, ads.

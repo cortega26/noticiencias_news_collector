@@ -140,7 +140,8 @@ async function mutationContract<T>(
 export function listArticles(
   status: ArticleStatus,
   cursor?: string | null,
-  pageSize = 20
+  pageSize = 20,
+  includeUnsourced = false
 ): Promise<AdminArticleListEnvelope> {
   return readContract<AdminArticleListEnvelope>(
     client.GET('/v1/admin/articles', {
@@ -150,6 +151,8 @@ export function listArticles(
           page_size: pageSize,
           // `apiFetch` omitted an empty cursor; keep that wire behavior.
           cursor: cursor || undefined,
+          // Plan 241: only sent when asked, so the default URL is unchanged.
+          include_unsourced: includeUnsourced || undefined,
         },
       },
     })

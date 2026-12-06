@@ -4446,3 +4446,63 @@ def test_admin_lifespan_starts_and_stops_publication_reconciler(
     with TestClient(create_app(db_manager, sources_yaml_path=sources_yaml_path)):
         assert events == ["start"]
     assert events == ["start", "stop"]
+
+
+def test_publishable_view_hides_articles_without_a_primary_source(
+    api_client: TestClient, db_manager: DatabaseManager, monkeypatch, tmp_path
+) -> None:
+    """Plan 241: a shortlist item whose source links no primary source is
+    hidden from the publishable view (with a visible count), is never
+    `publishable`, and can still be listed on request."""
+    from news_collector.serving import api as serving_api
+
+    screens = {
+        601: {"status": "resolved", "first_party": False, "blocks": False},
+        602: {"status": "none_found", "first_party": False, "blocks": True},
+        603: {"status": "none_found", "first_party": True, "blocks": False},
+        604: None,  # not screened yet: stays visible
+    }
+    with db_manager.get_session() as session:
+        for aid, screen in screens.items():
+            session.add(
+                Article(
+                    id=aid,
+                    title=f"article {aid}",
+                    url=f"https://example.com/{aid}",
+                    source_id="nature",
+                    source_name="Nature",
+                    processing_status="completed",
+                    final_score=0.9,
+                    article_metadata=(
+                        {"primary_source_screen": screen} if screen else None
+                    ),
+                )
+            )
+        session.commit()
+    export = tmp_path / "latest_articles.json"
+    export.write_text(
+        json.dumps({"articles": [{"id": i, "score": 0.9} for i in screens]}), "utf-8"
+    )
+    monkeypatch.setattr(serving_api, "_EXPORT_ARTIFACT_PATH", export, raising=False)
+
+    with patch.dict(os.environ, {"ADMIN_API_KEY": "dev-admin-token"}):
+        default = api_client.get(
+            "/v1/admin/articles?status=publishable", headers=_admin_headers()
+        ).json()
+        everything = api_client.get(
+            "/v1/admin/articles?status=publishable&include_unsourced=true",
+            headers=_admin_headers(),
+        ).json()
+
+    rows = {r["id"]: r for r in default["data"]}
+    assert set(rows) == {601, 603, 604}
+    assert default["meta"]["hidden_without_primary_source"] == 1
+    assert rows[603]["primary_source_status"] == "first_party"
+    assert rows[604]["primary_source_status"] == "unchecked"
+    assert all(r["publishable"] for r in rows.values())
+
+    listed = {r["id"]: r for r in everything["data"]}
+    assert set(listed) == set(screens)
+    assert everything["meta"]["hidden_without_primary_source"] == 0
+    assert listed[602]["publishable"] is False
+    assert listed[602]["primary_source_status"] == "none_found"

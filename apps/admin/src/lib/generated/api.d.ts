@@ -908,6 +908,8 @@ export interface components {
             final_score?: number | null;
             /** Id */
             id: number;
+            /** Primary Source Status */
+            primary_source_status?: string | null;
             /** Processing Status */
             processing_status?: string | null;
             /**
@@ -2543,6 +2545,7 @@ export interface operations {
                 source?: string[] | null;
                 page_size?: number;
                 cursor?: string | null;
+                include_unsourced?: boolean;
             };
             header?: {
                 Authorization?: string | null;

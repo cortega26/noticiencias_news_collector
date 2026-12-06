@@ -64,6 +64,7 @@ from news_collector.editorial.grounding import (
     repair_text_hygiene,
 )
 from news_collector.editorial.health_claims import find_guarantee_language
+from news_collector.editorial.primary_sources import screen_blocks
 from news_collector.editorial.readability import analyze_body_readability
 from news_collector.editorial.voice_tics import check_voice_tics
 from news_collector.logic.workflows._run_metadata import json_safe
@@ -561,11 +562,9 @@ class RefineryEngine:
         """
         if self.primary_source_resolver is None or "primary_resolution" in article:
             return article
-        from news_collector.config.sources import ALL_SOURCES
-        from news_collector.editorial.primary_sources import FIRST_PARTY_GROUPS
+        from news_collector.editorial.primary_sources import is_first_party_source
 
-        source = ALL_SOURCES.get(str(article.get("source_id") or "")) or {}
-        first_party = source.get("_group") in FIRST_PARTY_GROUPS
+        first_party = is_first_party_source(str(article.get("source_id") or ""))
         url = str(article.get("url") or article.get("source_url") or "")
         try:
             outcome = self.primary_source_resolver(url)
@@ -612,7 +611,10 @@ class RefineryEngine:
             return False
 
         article = self._normalize_article_payload(article)
+        resolved_now = "primary_resolution" not in article
         article = self._attach_primary_sources(article, run)
+        if resolved_now and self._hold_unsourced_before_editor(article, run):
+            return False
 
         if (
             self.checkpoint_repository is not None
@@ -1419,8 +1421,35 @@ class RefineryEngine:
         run.record_stage("primary_source", verdict.ok, reason=verdict.reason)
         if verdict.ok:
             return True
+        self._hold_missing_primary_source(article, verdict.reason, run)
+        return False
+
+    def _hold_unsourced_before_editor(
+        self, article: Dict[str, Any], run: "_PublicationRun"
+    ) -> bool:
+        """Plan 241: hold before any LLM call when the source links nothing primary.
+
+        Only a page that was read and linked no primary source, from a source
+        that is not first-party, is held: the editor could then pass the final
+        gate only by citing a study the resolver did not find on that page.
+        Resumed snapshots never reach here, so a sealed draft is not re-judged.
+        """
+        screen = {
+            "status": article.get("primary_resolution"),
+            "first_party": article.get("source_first_party"),
+        }
+        if not screen_blocks(screen):
+            return False
+        reason = "la página de origen no enlaza un estudio, DOI ni institución"
+        run.record_stage("primary_source", False, reason=reason, early=True)
+        self._hold_missing_primary_source(article, reason, run)
+        return True
+
+    def _hold_missing_primary_source(
+        self, article: Dict[str, Any], reason: str, run: "_PublicationRun"
+    ) -> None:
         article_id = str(article.get("id") or "")
-        message = f"Sin fuente primaria: {verdict.reason}"
+        message = f"Sin fuente primaria: {reason}"
         logger.warning(f"Blocked before publish (missing_primary_source): {message}")
         self._last_blocked_error = {
             "error": message,
@@ -1429,7 +1458,6 @@ class RefineryEngine:
         }
         self._record_editorial_rejection(article_id, "missing_primary_source", message)
         run.persist_attempt(False)
-        return False
 
     def _enforce_evidence_gate(
         self, article: Dict[str, Any], refined_content: Any, run: "_PublicationRun"

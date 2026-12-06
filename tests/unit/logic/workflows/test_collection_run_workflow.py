@@ -17,6 +17,7 @@ import inspect
 import os
 import threading
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -38,9 +39,18 @@ def db_manager(tmp_path):
     manager.close()
 
 
+def _no_network_resolver(url):
+    raise AssertionError(f"unexpected primary-source fetch: {url}")
+
+
 @pytest.fixture
-def workflow(db_manager):
-    return CollectionRunWorkflow(db_manager, lease_timeout_seconds=60)
+def workflow(db_manager, tmp_path):
+    return CollectionRunWorkflow(
+        db_manager,
+        lease_timeout_seconds=60,
+        export_path=tmp_path / "latest_articles.json",
+        primary_source_resolver=_no_network_resolver,
+    )
 
 
 def test_start_inserts_queued_row_and_dispatches(db_manager, workflow, monkeypatch):
@@ -447,6 +457,8 @@ class _FakeSystem:
 
     def export_latest_articles(self, file_path=None, limit=50):
         self.export_called = True
+        if file_path:
+            Path(file_path).write_text('{"articles": []}', encoding="utf-8")
         return {}
 
 
@@ -466,7 +478,15 @@ def test_run_completes_and_exports_when_not_dry_run(
     assert fake.shutdown_called is True
     status = workflow.get_status(result.run_id)
     assert status.run_status == "succeeded"
-    assert status.summary == {"sources_processed": 5}
+    assert status.summary == {
+        "sources_processed": 5,
+        "primary_source_screen": {
+            "screened": 0,
+            "reused": 0,
+            "blocked": 0,
+            "by_status": {},
+        },
+    }
     assert status.progress is not None
     assert status.progress["phase_key"] == "export"
     assert status.progress["phase_index"] == 5
@@ -519,7 +539,7 @@ def test_run_keeps_the_shared_db_open_for_its_bookkeeping_writes(
     assert db_manager.SessionLocal is not None  # engine survived the run
     status = workflow.get_status(run_id)  # ... so bookkeeping + status work
     assert status.run_status == "succeeded"
-    assert status.summary == {"sources_processed": 7}
+    assert status.summary["sources_processed"] == 7
 
 
 def test_run_skips_export_when_dry_run(db_manager, workflow, monkeypatch) -> None:
