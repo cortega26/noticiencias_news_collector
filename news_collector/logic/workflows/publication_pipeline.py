@@ -588,6 +588,25 @@ def run_collector_script(
         traceback.print_exc()
 
 
+def validate_collector_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """S1 contract guard for publication payloads.
+
+    Validates collector content only. Pipeline enrichment (primary sources,
+    plans 228/230) is carried through verbatim so a resumed checkpoint keeps the
+    exact evidence its draft was sealed against instead of failing the
+    collector schema or triggering a new network resolution.
+    """
+    from news_collector.contracts.adapters import (
+        split_pipeline_enrichment,
+        strip_lifecycle_metadata,
+    )
+    from news_collector.contracts.collector import CollectorArticleModel
+
+    contract, enrichment = split_pipeline_enrichment(strip_lifecycle_metadata(payload))
+    validated = CollectorArticleModel.model_validate(contract).model_dump()
+    return {**validated, **enrichment}
+
+
 def run_publication_pipeline(  # noqa: C901
     fetch_only=False,
     process_id=None,
@@ -720,15 +739,7 @@ def run_publication_pipeline(  # noqa: C901
         config=config,
     )
 
-    # Contract Validator to inject into Domain layer
-    from news_collector.contracts.adapters import strip_lifecycle_metadata
-    from news_collector.contracts.collector import CollectorArticleModel
-
-    def validate_collector_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
-        return CollectorArticleModel.model_validate(
-            strip_lifecycle_metadata(payload)
-        ).model_dump()
-
+    # Contract validator (module-level, injected into the Domain layer)
     # Initialize Engine
     engine = RefineryEngine(
         db_manager=db_manager,

@@ -6,12 +6,13 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from news_collector.contracts.adapters import strip_lifecycle_metadata
-from news_collector.contracts.collector import CollectorArticleModel
 from news_collector.editorial.evidence_gate import (
     GATE_ERROR_CODE,
     EvidenceGateDecision,
     UnsupportedSpecific,
+)
+from news_collector.logic.workflows.publication_pipeline import (
+    validate_collector_payload,
 )
 from news_collector.logic.workflows.refinery_engine import RefineryEngine
 from news_collector.logic.workflows.target_repo_publication import PublicationOutcome
@@ -89,12 +90,6 @@ def test_gate_ignores_non_string_content_from_mock_editors():
     run.record_stage.assert_not_called()
 
 
-def _validate_source(payload):
-    return CollectorArticleModel.model_validate(
-        strip_lifecycle_metadata(payload)
-    ).model_dump()
-
-
 def test_resumed_checkpoint_draft_is_gated_before_publication(tmp_path, monkeypatch):
     """A sealed draft reused after the image wait skips the editor, so the gate
     must run on the resumed path too, before the target-repo workflow."""
@@ -150,7 +145,7 @@ def test_resumed_checkpoint_draft_is_gated_before_publication(tmp_path, monkeypa
             MagicMock(),
             agent,
             config,
-            contract_validator=_validate_source,
+            contract_validator=validate_collector_payload,
             checkpoint_run_id=run_id,
             checkpoint_repository=repo,
         )

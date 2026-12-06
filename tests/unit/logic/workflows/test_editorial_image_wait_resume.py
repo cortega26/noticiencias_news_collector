@@ -7,9 +7,10 @@ from unittest.mock import MagicMock
 import pytest
 import yaml
 
-from news_collector.contracts.adapters import strip_lifecycle_metadata
-from news_collector.contracts.collector import CollectorArticleModel
 from news_collector.contracts.frontend_schema import AstroPost
+from news_collector.logic.workflows.publication_pipeline import (
+    validate_collector_payload,
+)
 from news_collector.logic.workflows.refinery_engine import RefineryEngine
 from news_collector.logic.workflows.target_repo_publication import PublicationOutcome
 from news_collector.storage.database import DatabaseManager
@@ -21,14 +22,11 @@ from tests.fixtures.images import raster_bytes
 from tests.unit.editorial.test_editorial_draft import BODY, pipeline_agent
 
 
-def _validate_source(payload):
-    return CollectorArticleModel.model_validate(
-        strip_lifecycle_metadata(payload)
-    ).model_dump()
-
-
+@pytest.mark.parametrize(
+    "with_primary_sources", [False, True], ids=["no-resolver", "primary-sources"]
+)
 def test_real_editor_survives_image_wait_and_restarts_without_llm(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, with_primary_sources
 ):
     db = DatabaseManager({"type": "sqlite", "path": tmp_path / "wait.db"})
     now = datetime.now(timezone.utc)
@@ -76,15 +74,23 @@ def test_real_editor_survives_image_wait_and_restarts_without_llm(
     )
     target = tmp_path / "site"
     (target / "src/content/posts").mkdir(parents=True)
+    resolver_calls: list[str] = []
+
+    def fake_primary_sources(url):
+        resolver_calls.append(url)
+        return {"status": "self_primary", "links": [], "evidence": []}
+
+    resolver = fake_primary_sources if with_primary_sources else None
     engine = RefineryEngine(
         db,
         MagicMock(),
         agent,
         config,
-        contract_validator=_validate_source,
+        contract_validator=validate_collector_payload,
         checkpoint_run_id=run_id,
         checkpoint_repository=repo,
     )
+    engine.primary_source_resolver = resolver
     try:
         result = engine.process_articles([article], MagicMock(), target)
         assert result["errors"] == []
@@ -115,10 +121,11 @@ def test_real_editor_survives_image_wait_and_restarts_without_llm(
             MagicMock(),
             agent2,
             config,
-            contract_validator=_validate_source,
+            contract_validator=validate_collector_payload,
             checkpoint_run_id=run_id,
             checkpoint_repository=repo,
         )
+        engine.primary_source_resolver = resolver
         published = []
 
         class Publisher:
@@ -142,6 +149,9 @@ def test_real_editor_survives_image_wait_and_restarts_without_llm(
         AstroPost.model_validate(metadata)
         assert metadata["image_alt"].count("Ilustración generada con IA:") == 1
         assert metadata["refinery_id"] == "3822"
+        # Enrichment is resolved once, sealed into the checkpoint, and reused.
+        assert ("primary_resolution" in checkpoint.article) == with_primary_sources
+        assert len(resolver_calls) == (1 if with_primary_sources else 0)
     finally:
         engine.close()
         db.close()

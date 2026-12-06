@@ -160,13 +160,9 @@ def test_process_single_article_accepts_legacy_export_after_adapter(tmp_path):
 
 def test_process_single_article_accepts_audited_article_after_strip(tmp_path):
     """Plan 104: audit-then-republish passes the S1 guard end to end."""
-    from news_collector.contracts.adapters import strip_lifecycle_metadata
-    from news_collector.contracts.collector import CollectorArticleModel
-
-    def production_validator(payload):
-        return CollectorArticleModel.model_validate(
-            strip_lifecycle_metadata(payload)
-        ).model_dump()
+    from news_collector.logic.workflows.publication_pipeline import (
+        validate_collector_payload as production_validator,
+    )
 
     config = SimpleNamespace(
         app=SimpleNamespace(

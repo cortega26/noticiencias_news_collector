@@ -581,6 +581,8 @@ class RefineryEngine:
                 len(e.get("text") or "") for e in outcome.get("evidence") or []
             ),
         )
+        # These keys must stay in adapters.PIPELINE_ENRICHMENT_KEYS: the contract
+        # guard carries exactly that set through resume (see the parity test).
         return {
             **article,
             "primary_sources": list(outcome.get("links") or []),
