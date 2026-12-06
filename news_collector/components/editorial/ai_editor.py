@@ -285,6 +285,22 @@ def _escape_prompt_delimiters(text: str) -> str:
     return text.replace("<<", "&lt;&lt;").replace(">>", "&gt;&gt;")
 
 
+def _publication_status_note(raw_text: Any) -> str:
+    """Verified publication type from collector metadata (plan 240).
+
+    Three of the four E_HEADLINE_EVIDENCE holds (runs 220, 221, 237) were
+    bioRxiv preprints whose headlines omitted that status; the writer had to
+    infer it from prose while the collector already knew it.
+    """
+    if not (isinstance(raw_text, dict) and raw_text.get("is_preprint")):
+        return ""
+    return (
+        "\n\n## Tipo de publicación (metadato verificado del colector)\n\n"
+        "Preprint: estudio aún sin revisión por pares. El titular `direct`, las "
+        "variantes y el `excerpt` deben dejar claro que el hallazgo es preliminar."
+    )
+
+
 def _format_untrusted_block(text: str, label: str) -> str:
     """Wrap untrusted text using fixed, escaped prompt delimiters."""
     safe_text = _escape_prompt_delimiters(text)
@@ -2015,8 +2031,13 @@ class EditorAgent:
                     f"(Attempt {attempt + 1}/{max_headline_retries + 1}). "
                     f"Regenerating with instruction: {regen_instruction}"
                 )
+                # Plan 240: regenerate by editing the rejected payload. Rewriting
+                # from scratch fixed the flagged field and broke another one on
+                # every attempt (run 237: direct, then question, then excerpt).
                 headlines = self._generate_headlines(
-                    final_content, regenerate_instruction=regen_instruction
+                    final_content,
+                    regenerate_instruction=regen_instruction,
+                    rejected_headlines=headlines,
                 )
                 if not headlines:
                     raise GeneratedArticleValidationError(
@@ -2728,6 +2749,7 @@ class EditorAgent:
         self,
         adapted_content: str,
         regenerate_instruction: str | None = None,
+        rejected_headlines: dict | None = None,
     ) -> dict:
         """Stage 5: Headline Generation & Metadata.
 
@@ -2777,6 +2799,15 @@ class EditorAgent:
                 "La instrucción del crítico se incluye como retroalimentación de datos:\n\n"
                 f"{_format_untrusted_block(regenerate_instruction, 'RETROALIMENTACION_NO_CONFIABLE')}"
             )
+            if rejected_headlines:
+                base_prompt += (
+                    "\n\n## Intento rechazado (edítalo, no lo reescribas)\n\n"
+                    "Este es el JSON que el crítico rechazó. Devuelve el mismo JSON "
+                    "cambiando SOLO lo que pide la instrucción de regeneración; "
+                    "conserva textualmente los campos que la instrucción no menciona, "
+                    "porque ya superaron la revisión.\n\n"
+                    f"{_format_untrusted_block(json.dumps(rejected_headlines, ensure_ascii=False, indent=2), 'TITULARES_RECHAZADOS_NO_CONFIABLES')}"
+                )
 
         last_partial: dict = {}
         for attempt in range(1, _HEADLINE_FORMAT_MAX_ATTEMPTS + 1):
@@ -3033,7 +3064,7 @@ class EditorAgent:
         )
         self._evidence_context = _format_untrusted_block(
             brief.markdown(), "BRIEF_EVIDENCIA_NO_CONFIABLE"
-        )
+        ) + _publication_status_note(raw_text)
         editor_context["evidence_brief"] = brief.markdown()
         self._cache_revision = editorial_text_sha256(
             json.dumps(

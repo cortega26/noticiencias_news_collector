@@ -8,5 +8,8 @@
 - [x] Tests: 14 new, plus the existing repository and engine suites.
 - [x] Dry run on the production DB: runs 222, 231, 232, 236, 238, 240, 241 eligible; run 86 skipped.
 - [x] Full unit suite (4774 passed, 41 skipped), ruff, mypy, import-linter.
-- [ ] PR, CI, merge, deploy.
+- [x] PR #464, CI (Codacy CCN fixed), merge `90d4040d`, deploy to `_deploy`.
+- [x] Deploy finding: `_deploy/data/image-briefs` held per-file symlinks that failed the
+  brief path-containment check (no brief ever looked ready), and `data/exports` was the
+  stale tracked copy. Both now symlink the canonical directories (skip-worktree).
 - [ ] Canary requeue of run 241, then the other six.
