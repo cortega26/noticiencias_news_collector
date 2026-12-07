@@ -97,8 +97,13 @@ def is_first_party_source(source_id: str) -> bool:
     return source.get("_group") in FIRST_PARTY_GROUPS
 
 
-DOI_RE = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>)\]]+", re.IGNORECASE)
+# ``?`` and ``#`` end a DOI taken from a URL: the query string or fragment
+# (bioRxiv RSS links end in ``?rss=1``) is not part of the identifier.
+DOI_RE = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>)\]?#]+", re.IGNORECASE)
 _TRAILING = ".,;:)]}'\""
+# bioRxiv/medRxiv paths append the article version (``…767653v1``); the
+# registered DOI never carries it, so doi.org answers 404 when it does.
+_VERSIONED_PREPRINT_DOI = re.compile(r"^(10\.(?:1101|64898)/[0-9.]+)v\d+$")
 # Links on a source page that are never the study: navigation, sharing, ads.
 _NOISE_HOSTS = (
     "facebook.com",
@@ -150,11 +155,16 @@ def link_kind(url: str) -> str | None:
     return None
 
 
+def normalize_doi(raw: str) -> str:
+    """The registered identifier: lowercase, no trailing punctuation or version."""
+    doi = raw.rstrip(_TRAILING).lower()
+    versioned = _VERSIONED_PREPRINT_DOI.match(doi)
+    return versioned.group(1) if versioned else doi
+
+
 def doi_of(text: str) -> str | None:
     match = DOI_RE.search(text or "")
-    if not match:
-        return None
-    return match.group(0).rstrip(_TRAILING).lower()
+    return normalize_doi(match.group(0)) if match else None
 
 
 def _is_homepage(url: str) -> bool:
@@ -221,7 +231,7 @@ def extract_primary_links(
             found.setdefault(_link_key(link), link)
     # DOIs written in the text without a link ("doi:10.1038/...").
     for raw in DOI_RE.findall(scope.get_text(" ")):
-        doi = raw.rstrip(_TRAILING).lower()
+        doi = normalize_doi(raw)
         found.setdefault(
             f"doi:{doi}", PrimaryLink(f"https://doi.org/{doi}", "doi", "", doi)
         )
@@ -235,14 +245,17 @@ def _with_role(
 ) -> dict[str, Any]:
     item = dict(raw)
     url = str(item.get("url") or "")
-    doi = item.get("doi") or doi_of(url)
+    given = item.get("doi")
+    doi = doi_of(str(given)) if given else doi_of(url)
     first_party_page = bool(
         source_first_party and own and url.split("#")[0].rstrip("/") == own
     )
     if doi or link_kind(url) or first_party_page:
         item["role"] = "primary"
-        if doi and not item.get("doi"):
+        if doi:
             item["doi"] = doi
+        else:
+            item.pop("doi", None)  # not a DOI: never render a broken link
     else:
         item["role"] = "secondary"
         item.pop("doi", None)

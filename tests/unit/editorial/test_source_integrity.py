@@ -75,6 +75,16 @@ def test_doi_present_in_the_evidence_is_kept() -> None:
     assert result.dropped == []
 
 
+def test_registered_doi_of_a_versioned_preprint_link_is_kept() -> None:
+    """Plan 244: evidence cites the bioRxiv RSS link; the source cites the DOI."""
+    result = _ground(
+        [{"title": "Preprint", "url": "https://doi.org/10.64898/2026.11.18.767653"}],
+        evidence_text="Read https://biorxiv.org/content/10.64898/2026.11.18.767653v1?rss=1",
+    )
+
+    assert result.dropped == []
+
+
 def test_url_present_in_evidence_is_kept_ignoring_scheme_www_and_query() -> None:
     result = _ground(
         [{"title": "Preprint", "url": "http://biorxiv.org/content/10.1101/xyz?rss=1"}]
