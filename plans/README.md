@@ -730,3 +730,19 @@ Auditoría profunda del Collector y del panel `apps/admin/` sobre `6cb1462c`, co
 | 244 | [DOIs que resuelven (versión de preprint y query string)](244/spec.md) | P1 | XS | — | DONE — PR #472 (`4fb6a258`), desplegado 2026-12-06; borradores corregidos y publicados. `doi_of` aceptaba `?rss=1` y `v1` en enlaces de bioRxiv; `doi.org` respondía 404 en 4 borradores. `normalize_doi` única. |
 
 Los cinco planes (`232`–`236`) tocan archivos disjuntos y se verificaron en ramas aisladas. Hallazgos descartados: workflows CI del backend (100% fijados por SHA y sin `pull_request_target`) y planes que ya estaban activos (`188`, `191`, `193`, `215`–`231`).
+
+### Auditoría de endurecimiento del 7 de diciembre de 2026 (base `018c230a`)
+
+Deuda técnica, código y pruebas sin uso, refactors a medio terminar y sad paths en el Collector y el panel. Deduplicada contra 2026-11-22, 2026-12-04 (`232`–`236`) y `244`. [Informe](audit-2026-12-07.md) · [informe del frontend](../../noticiencias/plans/audit-2026-12-07.md). Los hallazgos de calidad de pruebas se agregaron a las fases 1c/3c de [`todo-test-suite-audit.md`](../todo-test-suite-audit.md).
+
+| Plan | Trabajo | Prioridad | Esfuerzo | Dependencias | Estado |
+| --- | --- | --- | --- | --- | --- |
+| 245 | [El pipeline de publicación falla en voz alta](245/spec.md) | P1 | M | — | TODO |
+| 246 | [Timeouts acotados en subprocesos, git y fetch del panel](246/spec.md) | P1 | S–M | — | TODO |
+| 247 | [Las pruebas no escriben fuera de `tmp_path`](247/spec.md) | P1 | S–M | — | TODO |
+| 248 | [Escritura atómica única y configuración que no se degrada en silencio](248/spec.md) | P2 | M | 245 | TODO |
+| 249 | [Errores LLM tipados, SSRF de imágenes y un solo extractor de DOI](249/spec.md) | P2 | M | 232, 233 | TODO |
+| 250 | [Eliminar código muerto verificado](250/spec.md) | P3 | S–M | 249 | TODO |
+| 251 | [Ratchet de `except` ciego, errores de admin e higiene de la raíz](251/spec.md) | P3 | M | 245, 246, 248 | TODO |
+
+Orden sugerido: 247 primero (barato, deja la suite confiable), después 245 y 246 en paralelo (archivos disjuntos), luego 248 → 249 → 250 → 251. Decisiones pendientes del dueño: gate de identidad del export a fallo cerrado, rastreo de `data/exports/latest_articles.json` y borrado de `MagicMock/`, `temp/` y `backups/` (ver el informe).
