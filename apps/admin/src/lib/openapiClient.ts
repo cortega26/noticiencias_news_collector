@@ -16,7 +16,8 @@
 import createClient, { type Middleware } from 'openapi-fetch';
 
 import { getToken } from './auth';
-import { NetworkError, throwHttpError } from './errors';
+import { throwHttpError } from './errors';
+import { networkErrorFrom, withRequestTimeout } from './requestTimeout';
 import type { paths } from './generated/api';
 
 export const API_BASE: string = (import.meta.env.PUBLIC_ADMIN_API_BASE as string) ?? '';
@@ -31,8 +32,8 @@ const adminMiddleware: Middleware = {
   async onResponse({ response }) {
     if (!response.ok) await throwHttpError(response);
   },
-  onError() {
-    return new NetworkError();
+  onError({ error, request }) {
+    return networkErrorFrom(error, request.url);
   },
 };
 
@@ -43,7 +44,8 @@ const adminMiddleware: Middleware = {
  */
 export const client = createClient<paths>({
   baseUrl: API_BASE,
-  fetch: (request) => globalThis.fetch(request),
+  fetch: (request) =>
+    globalThis.fetch(request, { signal: withRequestTimeout(request.signal, request.url) }),
 });
 
 client.use(adminMiddleware);

@@ -44,6 +44,27 @@ logger = get_logger().create_module_logger("components.publishing.github_publish
 DEFAULT_BASE_BRANCH = "main"
 MAX_NON_FAST_FORWARD_RETRIES = 1
 
+# Plan 246: a stalled network must fail a remote git operation, never hang
+# the long-lived admin worker. The low-speed pair aborts an HTTP transfer
+# that stays under 1 KB/s for 60 s (this is what bounds ``clone_from``,
+# whose GitPython implementation ignores ``kill_after_timeout``);
+# GIT_TERMINAL_PROMPT=0 turns a missing credential into an error instead of
+# a prompt nobody answers. ``kill_after_timeout`` is the hard ceiling for
+# fetch/pull/push.
+GIT_REMOTE_TIMEOUT_SECONDS = 600
+GIT_STALL_GUARD_ENV = {
+    "GIT_HTTP_LOW_SPEED_LIMIT": "1000",
+    "GIT_HTTP_LOW_SPEED_TIME": "60",
+    "GIT_TERMINAL_PROMPT": "0",
+}
+
+
+def git_remote_env() -> dict[str, str]:
+    """Process environment plus the stall guards, for any remote git call."""
+    env = os.environ.copy()
+    env.update(GIT_STALL_GUARD_ENV)
+    return env
+
 
 class GitHubPublisher:
     """
@@ -109,16 +130,23 @@ class GitHubPublisher:
         return script_path
 
     def _auth_env(self) -> dict[str, str]:
-        """Build a safe auth environment for Git without persisting tokens."""
+        """Build a safe auth environment for Git without persisting tokens.
+
+        Always carries the stall guards (plan 246); the askpass credentials
+        are added only when a token is configured.
+        """
+        env = git_remote_env()
         if not self.github_token:
-            return {}
+            return env
         askpass_path = self._ensure_askpass_script()
-        env = os.environ.copy()
         env["NOTICIENCIAS_GIT_TOKEN"] = self.github_token
-        env["GIT_TERMINAL_PROMPT"] = "0"
         env["GIT_ASKPASS"] = str(askpass_path)
         env["GIT_ASKPASS_REQUIRE"] = "force"
         return env
+
+    def remote_env(self) -> dict[str, str]:
+        """Environment for remote git calls made outside this class."""
+        return self._auth_env()
 
     @staticmethod
     def _remote_branch_exists(repo: git.Repo, branch_name: str) -> bool:
@@ -247,7 +275,7 @@ class GitHubPublisher:
         env = self._auth_env()
 
         logger.info(f"Cloning {self._strip_credentials(repo_url)} to {target_dir}...")
-        return git.Repo.clone_from(auth_url, target_dir, env=env or None)
+        return git.Repo.clone_from(auth_url, target_dir, env=env)
 
     def fetch_remote(self, repo: git.Repo) -> None:
         """Fetch ``origin`` (with prune) using the same auth env as the
@@ -259,7 +287,12 @@ class GitHubPublisher:
         follow the fetch need no credentials.
         """
         env = self._auth_env()
-        repo.git.fetch("origin", "--prune", env=env or None)
+        repo.git.fetch(
+            "origin",
+            "--prune",
+            env=env,
+            kill_after_timeout=GIT_REMOTE_TIMEOUT_SECONDS,
+        )
 
     def create_branch(
         self,
@@ -293,7 +326,12 @@ class GitHubPublisher:
             env=env,
             operation="Branch setup",
         ):
-            repo.git.fetch("origin", "--prune", env=env or None)
+            repo.git.fetch(
+                "origin",
+                "--prune",
+                env=env,
+                kill_after_timeout=GIT_REMOTE_TIMEOUT_SECONDS,
+            )
 
             remote_ref = f"origin/{branch_name}"
             if self._remote_branch_exists(repo, branch_name):
@@ -347,7 +385,12 @@ class GitHubPublisher:
 
             while True:
                 try:
-                    repo.git.push("origin", branch_name, env=env or None)
+                    repo.git.push(
+                        "origin",
+                        branch_name,
+                        env=env,
+                        kill_after_timeout=GIT_REMOTE_TIMEOUT_SECONDS,
+                    )
                     if retry_attempts == 0:
                         logger.info(f"Pushed branch {branch_name} to origin.")
                     else:
@@ -375,7 +418,12 @@ class GitHubPublisher:
                     )
 
                     try:
-                        repo.git.fetch("origin", "--prune", env=env or None)
+                        repo.git.fetch(
+                            "origin",
+                            "--prune",
+                            env=env,
+                            kill_after_timeout=GIT_REMOTE_TIMEOUT_SECONDS,
+                        )
                         # Remote history is never rewritten: we only rebase local commits
                         # onto origin/<branch> and retry push exactly once.
                         repo.git.rebase(remote_ref, env=env or None)

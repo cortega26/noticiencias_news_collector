@@ -29,8 +29,9 @@
  */
 
 import { getToken } from './auth';
-import { NetworkError, mapOpenApiError, throwHttpError } from './errors';
+import { mapOpenApiError, throwHttpError } from './errors';
 import { API_BASE, client } from './openapiClient';
+import { networkErrorFrom, withRequestTimeout } from './requestTimeout';
 import type { components } from './generated/api';
 import type {
   AdminAnalyticsEnvelope,
@@ -89,11 +90,12 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers['Content-Type'] = 'application/json';
   }
 
+  const url = `${API_BASE}${path}`;
   let response: Response;
   try {
-    response = await fetch(`${API_BASE}${path}`, { ...init, headers });
-  } catch {
-    throw new NetworkError();
+    response = await fetch(url, { ...init, headers, signal: withRequestTimeout(init.signal, url) });
+  } catch (error) {
+    throw networkErrorFrom(error, url);
   }
 
   if (!response.ok) {

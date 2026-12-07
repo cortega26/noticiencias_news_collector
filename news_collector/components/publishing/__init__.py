@@ -1,1 +1,3 @@
+from .github_publisher import GIT_REMOTE_TIMEOUT_SECONDS as GIT_REMOTE_TIMEOUT_SECONDS
 from .github_publisher import GitHubPublisher as GitHubPublisher
+from .github_publisher import git_remote_env as git_remote_env

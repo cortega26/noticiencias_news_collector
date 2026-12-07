@@ -11,7 +11,11 @@ from urllib.parse import urlparse
 import git
 import requests
 
-from news_collector.components.publishing import GitHubPublisher
+from news_collector.components.publishing import (
+    GIT_REMOTE_TIMEOUT_SECONDS,
+    GitHubPublisher,
+    git_remote_env,
+)
 from news_collector.contracts import MANIFEST_FILENAME
 from news_collector.contracts.frontend_publication import (
     FRONTEND_REQUIRED_PUBLICATION_WORKFLOWS,
@@ -370,7 +374,10 @@ def refresh_published_target_clone(
     if target_dir.exists() and (target_dir / ".git").exists():
         try:
             repo = git.Repo(target_dir)
-            repo.remotes.origin.pull()
+            repo.git.pull(
+                env=publisher.remote_env(),
+                kill_after_timeout=GIT_REMOTE_TIMEOUT_SECONDS,
+            )
             return target_dir, "Clon temporal actualizado desde origin"
         except Exception:
             publisher.clone_repo(target_repo_url, target_dir)
@@ -690,7 +697,7 @@ def reset_one_article(
 
     # 2. Commit + push (per-item, not batched)
     repo.index.commit(f"Deleted (Reset) {article.file_name}")
-    repo.remotes.origin.push()
+    repo.git.push(env=git_remote_env(), kill_after_timeout=GIT_REMOTE_TIMEOUT_SECONDS)
 
     # 3. Only now delete DB rows — the git push succeeded, so the
     #    remote is in sync. If this raises, the remote is already

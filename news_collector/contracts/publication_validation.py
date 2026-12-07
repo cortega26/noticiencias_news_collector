@@ -16,6 +16,9 @@ PublicationFailureClass = Literal[
     "frontend_build_failure",
     "frontend_dist_failure",
     "frontend_audit_failure",
+    # Plan 246: a gate command outlived its timeout (a hang, not a verdict on
+    # the post), so no repair strategy applies.
+    "frontend_check_timeout",
     "deploy_smoke_regression",
     "missing_primary_source",
 ]

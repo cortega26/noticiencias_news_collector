@@ -6,7 +6,11 @@ from unittest.mock import ANY, MagicMock, call, patch
 import git
 import pytest
 
-from news_collector.components.publishing.github_publisher import GitHubPublisher
+from news_collector.components.publishing.github_publisher import (
+    GIT_REMOTE_TIMEOUT_SECONDS,
+    GIT_STALL_GUARD_ENV,
+    GitHubPublisher,
+)
 
 
 @pytest.fixture
@@ -164,7 +168,9 @@ def test_commit_and_push_retry_non_fast_forward_success(publisher, mock_repo):
     publisher.commit_and_push(mock_repo, "Commit Msg", "feat/branch")
 
     assert mock_repo.git.push.call_count == 2
-    mock_repo.git.fetch.assert_called_once_with("origin", "--prune", env=ANY)
+    mock_repo.git.fetch.assert_called_once_with(
+        "origin", "--prune", env=ANY, kill_after_timeout=GIT_REMOTE_TIMEOUT_SECONDS
+    )
     mock_repo.git.rebase.assert_called_once_with("origin/feat/branch", env=ANY)
 
 
@@ -504,8 +510,24 @@ def test_ensure_askpass_script_posix_writes_executable(publisher, tmp_path):
     assert stat.S_IMODE(script_path.stat().st_mode) == 0o700
 
 
-def test_auth_env_without_token_returns_empty():
-    assert _no_token_publisher()._auth_env() == {}
+def test_auth_env_without_token_has_stall_guards_but_no_credentials():
+    env = _no_token_publisher()._auth_env()
+    assert "NOTICIENCIAS_GIT_TOKEN" not in env
+    assert "GIT_ASKPASS" not in env
+    for key, value in GIT_STALL_GUARD_ENV.items():
+        assert env[key] == value
+
+
+def test_remote_git_operations_carry_stall_guards_and_a_hard_timeout(tmp_path):
+    """Plan 246: fetch/push never run without a ceiling."""
+    publisher = _no_token_publisher()
+    repo = MagicMock()
+
+    publisher.fetch_remote(repo)
+
+    kwargs = repo.git.fetch.call_args.kwargs
+    assert kwargs["kill_after_timeout"] == GIT_REMOTE_TIMEOUT_SECONDS
+    assert kwargs["env"]["GIT_HTTP_LOW_SPEED_TIME"] == "60"
 
 
 def test_get_conflict_files_returns_empty_on_git_error(publisher, mock_repo):
