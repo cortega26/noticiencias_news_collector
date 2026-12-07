@@ -212,7 +212,9 @@ class TestEvaluatorDeterminism:
         assert report["topics"]["micro_f1"] == 1.0
         assert report["entities"]["micro_f1"] == 1.0
 
-    def test_unreviewed_seed_corpus_records_are_excluded_from_evaluation(self):
+    def test_unreviewed_seed_corpus_records_are_excluded_from_evaluation(
+        self, tmp_path
+    ):
         """The evaluator must only ever score reviewed (gold-labeled)
         records — an unreviewed draft's null gold labels must never be
         silently treated as ground truth. Uses explicit fixture records
@@ -224,16 +226,10 @@ class TestEvaluatorDeterminism:
         fixture[1]["review_status"] = "draft"
         fixture[1]["gold_topics"] = None
         fixture[1]["gold_entities"] = None
-        with open(REPO_ROOT / ".hypothesis" / "tmp_eval_fixture.jsonl", "w") as fh:
-            for rec in fixture:
-                fh.write(json.dumps(rec) + "\n")
-        try:
-            loaded = evaluator._load_reviewed_records(
-                REPO_ROOT / ".hypothesis" / "tmp_eval_fixture.jsonl"
-            )
-        finally:
-            (REPO_ROOT / ".hypothesis" / "tmp_eval_fixture.jsonl").unlink(
-                missing_ok=True
-            )
+        # tmp_path, not REPO_ROOT/.hypothesis: that directory only exists after
+        # a Hypothesis run, so a fresh checkout failed with FileNotFoundError.
+        path = tmp_path / "eval_fixture.jsonl"
+        path.write_text("".join(json.dumps(rec) + "\n" for rec in fixture))
+        loaded = evaluator._load_reviewed_records(path)
         assert len(loaded) == 1
         assert loaded[0]["id"] == fixture[0]["id"]
