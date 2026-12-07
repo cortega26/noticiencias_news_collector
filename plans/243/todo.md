@@ -8,7 +8,10 @@
 - [x] `occurred_at` for replays; `scripts/ops/replay_deploy_evidence.py`.
 - [x] Tests: 7 lifecycle + 3 script; old test rewritten; unit suite 4804 passed.
 - [x] DB copy: `--apply` completed the 6; second run found 0.
-- [ ] Merge, deploy.
-- [ ] Back up the production DB, run `replay_deploy_evidence.py`, then run it
-      again with `--apply`; check the 6 articles are `completed`.
-- [ ] Check `noticiencias-webhooks-pull` no longer fails on #483.
+- [x] PR #470 merged (`76e84d38`), deployed with `deploy_runtime.py --apply`.
+- [x] Production 2026-12-06: DB backed up
+      (`backups/news_v3.pre-plan243-replay-*`, integrity ok); the dry-run
+      listed 6; `--apply` completed 28/29/37/42/46/58 with their real deploy
+      dates; a second run found 0. The 8 remaining `REJECTED` attempts are
+      closed-unmerged, superseded or legacy ones.
+- [x] `noticiencias-webhooks-pull` exits 0 (the #483 receipt ran out of retries; the replay completed its attempt).
