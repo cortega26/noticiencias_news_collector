@@ -20,6 +20,8 @@ see `scripts/validate_plans_ledger.py`.
 > Completed plans (001–017, 018–030, 021, 023, 032, 033, 034, 035, 036, 037, 038, 039, 040,
 > 041, 042, 043, 044, 047, 049, 050, 051, 053, 054, 055, 056)
 > have been moved to `plans/archive/`.
+> Archivados el 2026-12-07: 243 y 244 (la fila del ledger, con su evidencia,
+> está al final de `archive/<n>/todo.md`).
 > **Read first — out-of-band action:** Plan 001 covers code hygiene for committed
 > secrets — the operator must still **rotate both credentials** and decide on
 > git-history purge. Deleting the values does not undo the exposure.
@@ -725,9 +727,7 @@ Auditoría profunda del Collector y del panel `apps/admin/` sobre `6cb1462c`, co
 | 239 | [Recuperar borradores varados y nombrar cada fallo de publicación](239/spec.md) | P1 | S | 238 | DONE — PR #464 (`90d4040d`), desplegado en `_deploy` 2026-12-06; canary run 241 reencolado. KEEP: runbook de recuperación. |
 | 240 | [La regeneración de titulares edita el intento rechazado; preprints declarados](240/spec.md) | P1 | S | — | DONE — PR #465 (`c974c86f`), desplegado en `_deploy` 2026-12-06; corrige `E_HEADLINE_EVIDENCE` por reescritura total en cada reintento (runs 220/221/233/237). Replay A/B real: 4/4 al primer intento. KEEP: contrato de regeneración por edición. |
 | 241 | [Solo llegan a triage artículos con fuente primaria](241/spec.md) | P1 | M | 237 | DONE — PR #467 (`b56db73f`), desplegado en `_deploy` 2026-12-06; backfill en producción: 50 revisados, 14 bloqueados, triage muestra 29 y oculta 13. el shortlist se revisa al exportar (10 s/50 artículos) y triage oculta los `none_found` con contador; retención temprana antes del LLM. En datos reales: 14 de 50 ocultos. KEEP: un solo predicado de fuente primaria. |
-| 242 | [Todas las unidades systemd corren desde el checkout de despliegue](242/spec.md) | P1 | S | — | DONE — PR #469 (`3569bb4c`); migrado 2026-12-06 con `deploy_runtime.py --apply`: 4 unidades instaladas, drop-in apartado, admin sin reload, reconcile lee PRs con token. el job diario corría el checkout canónico con WIP (instalación editable) y los reconciliadores, copias de octubre. Unidades rastreadas apuntan a `_deploy`; `scripts/ops/deploy_runtime.py` avanza el checkout solo en reposo. |
-| 243 | [Un despliegue completa el intento que un check fallido rechazó](243/spec.md) | P1 | S | — | DONE — PR #470 (`76e84d38`), desplegado y reparado en producción 2026-12-06 (6 artículos `completed` con su fecha real). 6/6 artículos rechazados por un check fallido se fusionaron y están publicados, pero seguían `rejected`. El deploy los completa (con `content_drift` si el PR se editó); `replay_deploy_evidence.py` repara los 6. |
-| 244 | [DOIs que resuelven (versión de preprint y query string)](244/spec.md) | P1 | XS | — | DONE — PR #472 (`4fb6a258`), desplegado 2026-12-06; borradores corregidos y publicados. `doi_of` aceptaba `?rss=1` y `v1` en enlaces de bioRxiv; `doi.org` respondía 404 en 4 borradores. `normalize_doi` única. |
+| 242 | [Todas las unidades systemd corren desde el checkout de despliegue](242/spec.md) | P1 | S | — | DONE — PR #469 (`3569bb4c`); migrado 2026-12-06 con `deploy_runtime.py --apply`: 4 unidades instaladas, drop-in apartado, admin sin reload, reconcile lee PRs con token. el job diario corría el checkout canónico con WIP (instalación editable) y los reconciliadores, copias de octubre. Unidades rastreadas apuntan a `_deploy`; `scripts/ops/deploy_runtime.py` avanza el checkout solo en reposo. KEEP: runbook vigente de `make deploy-runtime`. |
 
 Los cinco planes (`232`–`236`) tocan archivos disjuntos y se verificaron en ramas aisladas. Hallazgos descartados: workflows CI del backend (100% fijados por SHA y sin `pull_request_target`) y planes que ya estaban activos (`188`, `191`, `193`, `215`–`231`).
 
