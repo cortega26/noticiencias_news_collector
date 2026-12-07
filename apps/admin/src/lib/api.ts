@@ -93,6 +93,9 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const url = `${API_BASE}${path}`;
   let response: Response;
   try {
+    // `path` is a fixed route of this client appended to the configured API_BASE,
+    // never user input.
+    // nosemgrep
     response = await fetch(url, { ...init, headers, signal: withRequestTimeout(init.signal, url) });
   } catch (error) {
     throw networkErrorFrom(error, url);

@@ -336,8 +336,14 @@ def test_hung_check_fails_the_gate_with_a_timeout_cause(tmp_path):
     def runner(command: list[str], cwd: Path, timeout: float):
         seen.append((command[-1], timeout))
         if command[-1] == "build":
-            raise subprocess.TimeoutExpired(cmd=command, timeout=timeout, stderr=b"..")
-        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+            # Builds the exception object only; nothing is executed.
+            raise subprocess.TimeoutExpired(  # nosemgrep
+                cmd=command, timeout=timeout, stderr=b".."
+            )
+        # A result object for the fake runner; nothing is executed.
+        return subprocess.CompletedProcess(  # nosemgrep
+            command, 0, stdout="", stderr=""
+        )
 
     summary = fpv.run_frontend_publication_validation(
         tmp_path,
@@ -362,7 +368,10 @@ def test_default_runner_passes_the_timeout_to_subprocess(tmp_path, monkeypatch):
 
     def fake_run(*args, **kwargs):
         captured.update(kwargs)
-        return subprocess.CompletedProcess(args[0], 0, stdout="", stderr="")
+        # A result object for the fake subprocess.run; nothing is executed.
+        return subprocess.CompletedProcess(  # nosemgrep
+            args[0], 0, stdout="", stderr=""
+        )
 
     monkeypatch.setattr(fpv.subprocess, "run", fake_run)
     fpv._default_command_runner(["npm", "run", "lint"], tmp_path, 42)
