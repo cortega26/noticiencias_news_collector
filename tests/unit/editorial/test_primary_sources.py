@@ -84,6 +84,54 @@ def test_doi_of_strips_trailing_punctuation():
     assert doi_of("no doi here") is None
 
 
+# Plan 244: the real bioRxiv RSS link behind draft PR #477 (doi.org 404'd on it).
+BIORXIV_RSS = "https://biorxiv.org/content/10.64898/2026.11.18.767653v1?rss=1"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (BIORXIV_RSS, "10.64898/2026.11.18.767653"),
+        (
+            "https://www.medrxiv.org/content/10.1101/2024.01.02.123456v3",
+            "10.1101/2024.01.02.123456",
+        ),
+        (
+            "https://doi.org/10.1038/s41586-026-11143-w#refs",
+            "10.1038/s41586-026-11143-w",
+        ),
+        (
+            "https://example.org/10.1234/abc.v2",
+            "10.1234/abc.v2",
+        ),  # not a preprint prefix
+    ],
+)
+def test_doi_of_returns_the_registered_identifier(text, expected):
+    assert doi_of(text) == expected
+
+
+def test_self_primary_preprint_gets_a_resolvable_doi():
+    sources, _ = assign_source_roles(
+        [
+            {
+                "title": "bioRxiv",
+                "url": BIORXIV_RSS,
+                "doi": "10.64898/2026.11.18.767653v1?rss=1",
+            }
+        ],
+        source_url=BIORXIV_RSS,
+    )
+    assert sources[0]["role"] == "primary"
+    assert sources[0]["doi"] == "10.64898/2026.11.18.767653"
+
+
+def test_a_given_doi_that_is_not_a_doi_is_dropped():
+    sources, _ = assign_source_roles(
+        [{"title": "Paper", "url": "https://arxiv.org/abs/1", "doi": "n/a"}]
+    )
+    assert sources[0]["role"] == "primary" and "doi" not in sources[0]
+
+
 def test_roles_assigned_and_primary_appended_when_missing():
     sources, notes = assign_source_roles(
         [{"title": "The Decoder", "url": DECODER}],

@@ -27,9 +27,11 @@ from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import urlsplit
 
+from news_collector.editorial.primary_sources import normalize_doi
+
 # A DOI is a stable identifier: it either appears in the evidence or it does
 # not. Trailing punctuation is not part of the identifier.
-_DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"'<>)\]]+", re.IGNORECASE)
+_DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"'<>)\]?#]+", re.IGNORECASE)
 _EVIDENCE_DOI_RE = re.compile(
     rf"(?<![0-9A-Za-z._/-])(?:{_DOI_RE.pattern})", _DOI_RE.flags
 )
@@ -54,9 +56,7 @@ def _norm_url(url: str) -> str:
 
 def _doi_of(url: str) -> str | None:
     match = _DOI_RE.search(url)
-    if not match:
-        return None
-    return match.group(0).rstrip(_TRAILING_PUNCT).lower()
+    return normalize_doi(match.group(0)) if match else None
 
 
 def _is_homepage(url: str) -> bool:
@@ -137,11 +137,11 @@ def ground_sources(
     evidence_urls = frozenset(_norm_url(url) for url in evidence_url_texts)
     evidence_dois = frozenset(
         {
-            match.group(0).rstrip(_TRAILING_PUNCT).lower()
+            normalize_doi(match.group(0))
             for match in _EVIDENCE_DOI_RE.finditer(evidence_text)
         }
         | {
-            match.group(1).rstrip(_TRAILING_PUNCT).lower()
+            normalize_doi(match.group(1))
             for match in _DOI_RESOLVER_RE.finditer(evidence_text)
         }
         | {doi for url in evidence_url_texts if (doi := _doi_of(url)) is not None}
