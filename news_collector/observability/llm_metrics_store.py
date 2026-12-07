@@ -124,9 +124,11 @@ class LLMMetricsStore:
         self.environment = environment or run_context.get_context().get(
             "environment", "development"
         )
-        self.db_path = Path(
-            db_path or f"data/metrics/{self.environment}/llm_metrics.db"
-        )
+        if db_path is None:
+            from news_collector.config.settings import runtime_data_path
+
+            db_path = runtime_data_path("metrics", self.environment, "llm_metrics.db")
+        self.db_path = Path(db_path)
         self.retention_days = retention_days
         self.failed_writes = 0
         self._warned = False

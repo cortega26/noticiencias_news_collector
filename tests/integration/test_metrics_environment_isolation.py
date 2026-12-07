@@ -4,6 +4,7 @@ import sqlite3
 import unittest
 from unittest.mock import patch
 
+from news_collector.config.settings import runtime_data_path
 from news_collector.enrichment.strategy_optimizer import StrategyOptimizer
 from news_collector.infrastructure.run_context import run_context
 from news_collector.observability.enrichment_metrics_store import EnrichmentMetricsStore
@@ -15,8 +16,10 @@ class TestMetricsEnvironmentIsolation(unittest.TestCase):
         run_context.set_environment("test")
 
         # Clean up test DBs
-        self.test_db_dir = "data/metrics/test"
-        self.prod_db_dir = "data/metrics/production"
+        # Plan 247: resolve under the configured data dir (a temp dir in the
+        # suite), never the repo's data/metrics, which this setUp wipes.
+        self.test_db_dir = str(runtime_data_path("metrics", "test"))
+        self.prod_db_dir = str(runtime_data_path("metrics", "production"))
 
         if os.path.exists(self.test_db_dir):
             shutil.rmtree(self.test_db_dir)
@@ -27,9 +30,7 @@ class TestMetricsEnvironmentIsolation(unittest.TestCase):
             production_metrics_view,
         )
 
-        production_metrics_view.db_path = (
-            "data/metrics/production/enrichment_metrics.db"
-        )
+        production_metrics_view.db_path = f"{self.prod_db_dir}/enrichment_metrics.db"
         # Close before dropping the reference: an open connection orphaned
         # here survives until arbitrary GC, surfacing as a ResourceWarning
         # attributed to a random later test.

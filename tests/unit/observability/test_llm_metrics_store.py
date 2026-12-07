@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from news_collector.config.settings import runtime_data_path
 from news_collector.infrastructure.llm import attempts
 from news_collector.infrastructure.llm.factory import FallbackProvider
 from news_collector.infrastructure.llm.failure_kinds import FailureKind
@@ -174,7 +175,10 @@ def test_install_default_sink_is_idempotent(monkeypatch, tmp_path):
     first = store_mod.install_default_metrics_sink()
     try:
         assert first is not None and store_mod.install_default_metrics_sink() is first
-        assert (tmp_path / "data" / "metrics").exists()
+        # The default DB lives under paths.data_dir, not the working directory.
+        assert first.db_path.parent == runtime_data_path("metrics", first.environment)
+        assert first.db_path.parent.exists()
+        assert not (tmp_path / "data").exists()
     finally:
         attempts.unregister_attempt_sink(first.record)
 

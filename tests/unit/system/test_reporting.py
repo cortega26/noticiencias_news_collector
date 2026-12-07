@@ -3,13 +3,15 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from news_collector.contracts.source_health import SourceHealthRecord
+from news_collector.system import reporter as reporter_module
 from news_collector.system.reporter import SessionReporter
 
 
 def test_generate_session_report_exports_stable_source_health_shape(
     tmp_path, monkeypatch
 ):
-    monkeypatch.chdir(tmp_path)
+    export_path = tmp_path / "data" / "exports" / "source_health.json"
+    monkeypatch.setattr(reporter_module, "SOURCE_HEALTH_EXPORT_PATH", export_path)
 
     system = SimpleNamespace(
         start_time=datetime(2026, 5, 8, 12, 0, tzinfo=timezone.utc),
@@ -77,9 +79,7 @@ def test_generate_session_report_exports_stable_source_health_shape(
 
     assert report["summary"]["articles_saved"] == 1
 
-    export_payload = (tmp_path / "data" / "exports" / "source_health.json").read_text(
-        encoding="utf-8"
-    )
+    export_payload = export_path.read_text(encoding="utf-8")
     source_health = __import__("json").loads(export_payload)
 
     assert set(source_health) == {"s1", "s2"}

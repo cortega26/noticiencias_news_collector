@@ -10,6 +10,14 @@ from news_collector.infrastructure.run_context import run_context
 from news_collector.utils.logger import get_logger
 from news_collector.utils.warn_once import warn_once
 
+
+def _default_db_path(environment: str) -> str:
+    """<paths.data_dir>/metrics/<environment>/enrichment_metrics.db."""
+    from news_collector.config.settings import runtime_data_path
+
+    return str(runtime_data_path("metrics", environment, "enrichment_metrics.db"))
+
+
 logger = get_logger().create_module_logger(__name__)
 
 # Aggregate-row column defaults, used both to create a fresh row for a
@@ -238,7 +246,7 @@ class EnrichmentMetricsStore:
         self, environment: Optional[str] = None, db_path: Optional[str] = None
     ):
         env = environment or run_context.get_context().get("environment", "development")
-        self.db_path = db_path or f"data/metrics/{env}/enrichment_metrics.db"
+        self.db_path = db_path or _default_db_path(env)
         self._conn_inode: Optional[int] = None
 
         logger.info(f"Initializing Metrics Store for env='{env}' at '{self.db_path}'")
@@ -768,7 +776,7 @@ class ProductionReadonlyStore:
 
     def __init__(self, db_path: Optional[str] = None):
         # Force Production Path unless a caller (tests) injects one.
-        self.db_path = db_path or "data/metrics/production/enrichment_metrics.db"
+        self.db_path = db_path or _default_db_path("production")
         self.conn = None
         # One connection can be shared across worker threads; every read
         # holds this lock so concurrent callers never interleave on it.

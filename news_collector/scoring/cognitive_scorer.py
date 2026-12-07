@@ -22,7 +22,16 @@ from .heuristic_scorer import HeuristicScorer
 
 logger = get_logger().create_module_logger(__name__)
 
-CACHE_DB_PATH = Path("data/cache_cognitive.db")
+# None means "<paths.data_dir>/cache_cognitive.db"; tests may pin a path.
+CACHE_DB_PATH: Optional[Path] = None
+
+
+def _cache_db_path() -> Path:
+    if CACHE_DB_PATH is not None:
+        return CACHE_DB_PATH
+    from news_collector.config.settings import runtime_data_path
+
+    return runtime_data_path("cache_cognitive.db")
 
 
 class CognitiveScorer(BasicScorer):
@@ -114,10 +123,10 @@ class CognitiveScorer(BasicScorer):
 
     def _init_cache(self):
         try:
-            CACHE_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+            _cache_db_path().parent.mkdir(parents=True, exist_ok=True)
             from contextlib import closing
 
-            with closing(sqlite3.connect(CACHE_DB_PATH)) as conn:  # noqa: SIM117
+            with closing(sqlite3.connect(_cache_db_path())) as conn:  # noqa: SIM117
                 with conn:
                     conn.execute("""
                         CREATE TABLE IF NOT EXISTS cognitive_scores (
@@ -198,7 +207,7 @@ class CognitiveScorer(BasicScorer):
         try:
             from contextlib import closing
 
-            with closing(sqlite3.connect(CACHE_DB_PATH)) as conn:
+            with closing(sqlite3.connect(_cache_db_path())) as conn:
                 # Default read is not transactional but good practice to be consistent
                 cursor = conn.execute(
                     "SELECT score, details, reasoning FROM cognitive_scores WHERE key=?",
@@ -219,7 +228,7 @@ class CognitiveScorer(BasicScorer):
         try:
             from contextlib import closing
 
-            with closing(sqlite3.connect(CACHE_DB_PATH)) as conn:  # noqa: SIM117
+            with closing(sqlite3.connect(_cache_db_path())) as conn:  # noqa: SIM117
                 with conn:
                     conn.execute(
                         "INSERT OR REPLACE INTO cognitive_scores (key, score, details, reasoning) VALUES (?, ?, ?, ?)",

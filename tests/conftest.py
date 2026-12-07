@@ -15,7 +15,23 @@ os.environ.setdefault(
     "NOTICIENCIAS_DEFAULT_ENV_PATH",
     os.path.join(os.path.dirname(__file__), "_no_such_dir", ".env"),
 )
+# Plan 247: every runtime file (SQLite DB, metrics, caches, exports) resolves
+# under paths.data_dir; pointing it at a per-session temp dir keeps the suite
+# out of the repo's data/ even on a fresh checkout. Set before any
+# news_collector import so the first config refresh already sees it;
+# subprocesses inherit it. Each xdist worker gets its own directory.
+import tempfile  # noqa: E402
 
+_TEST_DATA_ROOT = tempfile.mkdtemp(prefix="noticiencias-tests-")
+os.environ.setdefault(
+    "NOTICIENCIAS__PATHS__DATA_DIR", os.path.join(_TEST_DATA_ROOT, "data")
+)
+os.environ.setdefault(
+    "NOTICIENCIAS__DATABASE__PATH",
+    os.path.join(_TEST_DATA_ROOT, "data", "news_v3.db"),
+)
+
+import shutil
 import sqlite3
 import time
 from pathlib import Path
@@ -226,8 +242,9 @@ _REPO_WRITE_IGNORED_DIRS = frozenset(
     }
 )
 _REPO_WRITE_IGNORED_PREFIXES = (".coverage",)
-# Deliberate outputs of `make typecheck` / `make coverage-full`.
-_REPO_WRITE_IGNORED_PATHS = (Path("reports") / "coverage",)
+# Deliberate tool outputs: coverage (`make typecheck`, `make coverage-full`)
+# and JUnit XML (`make perf`). The directory is git-ignored.
+_REPO_WRITE_IGNORED_PATHS = (Path("reports"),)
 _session_started_at: float | None = None
 
 
@@ -310,3 +327,10 @@ def pytest_sessionfinish(session, exitstatus):
                 obj.close()
             except sqlite3.Error:
                 pass
+
+    # Plan 247: the per-session data dir is disposable; a leftover temp dir
+    # is harmless, so a failed removal is reported but does not fail the run.
+    try:
+        shutil.rmtree(_TEST_DATA_ROOT)
+    except OSError as exc:
+        logging.warning("Could not remove test data dir %s: %s", _TEST_DATA_ROOT, exc)

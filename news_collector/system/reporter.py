@@ -9,14 +9,16 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
+from news_collector.config.settings import runtime_data_path
 from news_collector.config.sources import ALL_SOURCES
 from news_collector.observability.enrichment_metrics_store import enrichment_metrics
 from news_collector.system.source_health import serialize_source_health_report
 
-# Read back by the admin API (``serving.api.ADMIN_SOURCE_HEALTH_PATH``).
-SOURCE_HEALTH_EXPORT_PATH = Path("data/exports/source_health.json")
+# Read back by the admin API (``serving.api.ADMIN_SOURCE_HEALTH_PATH``); both
+# default to <paths.data_dir>/exports/source_health.json. Tests may pin a path.
+SOURCE_HEALTH_EXPORT_PATH: Optional[Path] = None
 
 
 class SessionReporter:
@@ -96,7 +98,9 @@ class SessionReporter:
                 last_run=datetime.now(timezone.utc),
             )
 
-            export_path = SOURCE_HEALTH_EXPORT_PATH
+            export_path = SOURCE_HEALTH_EXPORT_PATH or runtime_data_path(
+                "exports", "source_health.json"
+            )
             export_path.parent.mkdir(parents=True, exist_ok=True)
             export_path.write_text(json.dumps(health_data, indent=2))
         except (OSError, TypeError) as e:
