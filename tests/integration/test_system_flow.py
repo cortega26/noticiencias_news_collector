@@ -154,21 +154,8 @@ def test_system_auxiliary_methods(mock_system_components, tmp_path):
     payload = json.loads(export_path.read_text(encoding="utf-8"))
     assert "articles" in payload
     assert not (tmp_path / ".export.json.tmp").exists()
-
-    # A failure while serializing leaves the previous export intact.
-    export_path.write_text("previous export", encoding="utf-8")
-    with patch("json.dump", side_effect=TypeError("not serializable")):
-        with pytest.raises(TypeError):
-            system.export_latest_articles(str(export_path))
-    assert export_path.read_text(encoding="utf-8") == "previous export"
-    assert not (tmp_path / ".export.json.tmp").exists()
-
-    # An interrupted replace also leaves the previous export intact.
-    with patch("os.replace", side_effect=OSError("disk full")):
-        with pytest.raises(OSError):
-            system.export_latest_articles(str(export_path))
-    assert export_path.read_text(encoding="utf-8") == "previous export"
-    assert not (tmp_path / ".export.json.tmp").exists()
+    # Failure paths (previous export kept, temp file removed) are covered in
+    # tests/unit/system/test_reporting_export_diversity.py.
 
 
 @pytest.mark.asyncio
