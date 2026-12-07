@@ -246,15 +246,27 @@ def test_emit_uses_the_configured_threshold_and_scope_window(tmp_path):
     llm_run_stats.record("scoring", "llm", 3)
     llm_run_stats.record("scoring", "heuristic.chunk_failed", 5)  # 62.5 % heuristic
     strict = rr.emit_run_report(
-        _cfg(ratio=0.5), emit=lambda _t: None, store=_Store([_provider()])
+        _cfg(ratio=0.5),
+        emit=lambda _t: None,
+        export_path=tmp_path / "report.json",
+        store=_Store([_provider()]),
     )
     lax = rr.emit_run_report(
-        _cfg(ratio=0.9), emit=lambda _t: None, store=_Store([_provider()])
+        _cfg(ratio=0.9),
+        emit=lambda _t: None,
+        export_path=tmp_path / "report.json",
+        store=_Store([_provider()]),
     )
     assert strict.degraded is True and lax.degraded is False
     scope = llm_run_stats.begin_scope()
     store = _Store([_provider()])
-    scoped = rr.emit_run_report(_cfg(), emit=lambda _t: None, store=store, scope=scope)
+    scoped = rr.emit_run_report(
+        _cfg(),
+        emit=lambda _t: None,
+        export_path=tmp_path / "report.json",
+        store=store,
+        scope=scope,
+    )
     assert store.since_ts == scope.started_at
     assert all(
         s.total == 0 for s in scoped.stages

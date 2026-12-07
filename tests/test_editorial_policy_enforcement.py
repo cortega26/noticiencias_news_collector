@@ -10,7 +10,7 @@ from news_collector.logic.workflows.refinery_engine import RefineryEngine
 class TestEditorialPolicyEnforcement:
 
     @pytest.fixture
-    def mock_components(self):
+    def mock_components(self, tmp_path):
         db = MagicMock()
         db.get_canonical_slug.return_value = None  # Default: No slug in DB
         # Default: nothing stuck in "publishing" (mirrors the real DB's None;
@@ -19,6 +19,7 @@ class TestEditorialPolicyEnforcement:
         git = MagicMock()
         editor = MagicMock()
         config = MagicMock()
+        config.paths = SimpleNamespace(data_dir=str(tmp_path))
         config.app.editorial_mode = "standard"
         config.github = SimpleNamespace(target_repo_url="https://github.com/org/repo")
         return db, git, editor, config

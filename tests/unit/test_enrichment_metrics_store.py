@@ -11,12 +11,14 @@ from news_collector.observability.enrichment_metrics_store import (
 
 class TestEnrichmentMetricsStore(unittest.TestCase):
     def setUp(self):
-        # Use a separate test db or reset the existing one
-        self.store = EnrichmentMetricsStore()
-        # Hack path for testing to avoid messing with real db?
-        # The class uses a hardcoded path. For unit tests, we should probably mock or patch the path.
-        # But for now, let's just use the reset method which clears the table.
-        self.store.reset()
+        # Plan 247: an isolated store on a temporary file. The shared default
+        # store points at the repo's data/metrics/<env>/ and reset() would wipe
+        # real local metrics.
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.store = EnrichmentMetricsStore.create_isolated(
+            db_path=str(Path(self._tmp.name) / "enrichment_metrics.db")
+        )
 
     def tearDown(self):
         # Each test opens a sqlite connection; close it so it is not collected

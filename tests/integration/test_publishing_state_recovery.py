@@ -22,12 +22,13 @@ import pytest
 
 
 @pytest.fixture
-def _engine_deps():
+def _engine_deps(tmp_path):
     """Build a minimal RefineryEngine with mocked dependencies."""
     mock_db = MagicMock()
     mock_git = MagicMock()
     mock_editor = MagicMock()
     mock_config = MagicMock()
+    mock_config.paths = SimpleNamespace(data_dir=str(tmp_path))
     mock_config.github = SimpleNamespace(
         target_repo_url="https://github.com/owner/repo.git"
     )

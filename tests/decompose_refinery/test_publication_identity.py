@@ -520,12 +520,13 @@ class TestExtractSlug:
 # ---------------------------------------------------------------------------
 
 
-def _make_engine_for_slug_parity():
+def _make_engine_for_slug_parity(data_dir):
     """Minimal RefineryEngine (mirrors tests/test_refinery_slug_security.py)."""
     from news_collector.logic.workflows.refinery_engine import RefineryEngine
 
     with patch("news_collector.logic.workflows.refinery_engine.EditorialAuditor"):
         mock_config = MagicMock()
+        mock_config.paths = SimpleNamespace(data_dir=str(data_dir))
         mock_config.app.policy_integrity_mode = "disabled"
         mock_config.app.editorial_mode = "standard"
         mock_config.github = SimpleNamespace(
@@ -557,8 +558,8 @@ class TestSlugExtractionParity:
             ("---\nslug: my-slug\ntitle: Other Title\n---", "123"),
         ],
     )
-    def test_engine_delegates_to_resolver(self, content, fallback_id):
-        engine = _make_engine_for_slug_parity()
+    def test_engine_delegates_to_resolver(self, content, fallback_id, tmp_path):
+        engine = _make_engine_for_slug_parity(tmp_path)
         assert engine._extract_slug(
             content, fallback_id
         ) == PublicationIdentityResolver.extract_slug(content, fallback_id)

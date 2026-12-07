@@ -22,6 +22,9 @@ class TestRefineryEngine(unittest.TestCase):
         )
         self.mock_editor = MagicMock()
         self.mock_config = MagicMock()
+        self._data_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._data_dir.cleanup)
+        self.mock_config.paths = SimpleNamespace(data_dir=self._data_dir.name)
         self.mock_config.github = SimpleNamespace(
             target_repo_url="http://github.com/target"
         )
@@ -752,7 +755,7 @@ class TestRefineryEngine(unittest.TestCase):
         mock_repo = MagicMock()
         self.mock_db.get_canonical_slug.return_value = None
         self.mock_editor.process_article.return_value = (
-            "---\n" "slug: test-slug\n" "date: '2026-03-02'\n" "---\n" "Content"
+            "---\nslug: test-slug\ndate: '2026-03-02'\n---\nContent"
         )
 
         result = self.engine.process_single_article(article, mock_repo, Path("/tmp"))
@@ -1125,6 +1128,9 @@ class TestRefineryEngineCoverage(unittest.TestCase):
         )
         self.mock_editor = MagicMock()
         self.mock_config = MagicMock()
+        self._data_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._data_dir.cleanup)
+        self.mock_config.paths = SimpleNamespace(data_dir=self._data_dir.name)
         self.mock_config.github = SimpleNamespace(
             target_repo_url="http://github.com/target"
         )
@@ -1372,6 +1378,7 @@ class TestRefineryEngineCoverage(unittest.TestCase):
         mock_policy.auditor_threshold = 50.0
 
         config = MagicMock()
+        config.paths = SimpleNamespace(data_dir=self._data_dir.name)
         config.github = SimpleNamespace(target_repo_url="http://x")
         config.app.policy_integrity_mode = "warn"
 
@@ -1384,6 +1391,7 @@ class TestRefineryEngineCoverage(unittest.TestCase):
 
     def test_policy_integrity_non_fatal_outer_error(self):
         config = MagicMock()
+        config.paths = SimpleNamespace(data_dir=self._data_dir.name)
         config.github = SimpleNamespace(target_repo_url="http://x")
         config.app.policy_integrity_mode = "warn"
 
@@ -1409,8 +1417,18 @@ class TestRefineryEngineCoverage(unittest.TestCase):
         config.app.policy_integrity_mode = "disabled"
         config.app.editorial_mode = "standard"
         config.paths = {"data_dir": 123}
-        engine = self._make_engine(config)
-        self.assertEqual(engine.data_dir, Path("./data"))
+        with self.assertRaisesRegex(TypeError, "data_dir as str or Path"):
+            self._make_engine(config)
+
+    def test_data_dir_unconfigured_mock_fails_loudly(self):
+        # Plan 247: a bare MagicMock implements __fspath__; it used to become
+        # a real ``MagicMock/mock.paths.data_dir/<id>`` tree in the repo.
+        config = MagicMock()
+        config.github = SimpleNamespace(target_repo_url="http://x")
+        config.app.policy_integrity_mode = "disabled"
+        config.app.editorial_mode = "standard"
+        with self.assertRaisesRegex(TypeError, "got MagicMock"):
+            self._make_engine(config)
 
     def test_has_quoted_date_only_unclosed_frontmatter(self):
         self.assertFalse(
@@ -1562,6 +1580,9 @@ class TestDownloadImageDelegation(unittest.TestCase):
         self.mock_git = MagicMock()
         self.mock_editor = MagicMock()
         self.mock_config = MagicMock()
+        self._data_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._data_dir.cleanup)
+        self.mock_config.paths = SimpleNamespace(data_dir=self._data_dir.name)
         self.mock_config.github = SimpleNamespace(
             target_repo_url="http://github.com/target"
         )

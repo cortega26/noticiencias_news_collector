@@ -31,7 +31,6 @@ Failure modes:
 import concurrent.futures
 import contextlib
 import json
-import os
 import re
 import tempfile
 from datetime import datetime
@@ -336,8 +335,15 @@ class RefineryEngine:
             data_dir = paths.get("data_dir", "./data")
         else:
             data_dir = getattr(paths, "data_dir", "./data")
-        if not isinstance(data_dir, (str, os.PathLike)):
-            data_dir = "./data"
+        # Plan 247: only a real str/Path is a data directory. ``os.PathLike``
+        # also matches ``MagicMock`` (it implements ``__fspath__``), which
+        # turned unconfigured test configs into ``MagicMock/...`` trees in the
+        # repository root. Fail loudly instead of guessing a path.
+        if not isinstance(data_dir, (str, Path)):
+            raise TypeError(
+                "RefineryEngine needs config.paths.data_dir as str or Path; "
+                f"got {type(data_dir).__name__}"
+            )
         self.data_dir = Path(data_dir)
         runtime_dir = self.data_dir / "runtime"
         runtime_dir.mkdir(parents=True, exist_ok=True)

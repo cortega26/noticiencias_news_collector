@@ -62,7 +62,7 @@ async def test_pipeline_flow_simplified(mock_db):
 
 
 @pytest.mark.asyncio
-async def test_refinery_integration_stub():
+async def test_refinery_integration_stub(tmp_path):
     """
     Verify RefineryEngine can be instantiated and mock-processed.
     """
@@ -75,6 +75,7 @@ async def test_refinery_integration_stub():
         mock_git = MagicMock()
         mock_editor = MagicMock()
         mock_config = MagicMock()
+        mock_config.paths = SimpleNamespace(data_dir=str(tmp_path))
         mock_config.app.policy_integrity_mode = "disabled"
         # RefineryEngine builds an LLMRateLimiter from config; a bare
         # MagicMock leaks into threading.Semaphore and crashes

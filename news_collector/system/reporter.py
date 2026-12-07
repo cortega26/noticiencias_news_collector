@@ -15,6 +15,9 @@ from news_collector.config.sources import ALL_SOURCES
 from news_collector.observability.enrichment_metrics_store import enrichment_metrics
 from news_collector.system.source_health import serialize_source_health_report
 
+# Read back by the admin API (``serving.api.ADMIN_SOURCE_HEALTH_PATH``).
+SOURCE_HEALTH_EXPORT_PATH = Path("data/exports/source_health.json")
+
 
 class SessionReporter:
     """Generates structured session reports with performance metrics.
@@ -93,7 +96,7 @@ class SessionReporter:
                 last_run=datetime.now(timezone.utc),
             )
 
-            export_path = Path("data/exports/source_health.json")
+            export_path = SOURCE_HEALTH_EXPORT_PATH
             export_path.parent.mkdir(parents=True, exist_ok=True)
             export_path.write_text(json.dumps(health_data, indent=2))
         except (OSError, TypeError) as e:
