@@ -79,6 +79,16 @@ PROCESSED_LOG_FILE = "processed_log.json"
 TEMP_DIR = Path("temp")
 SOURCE_DIR = TEMP_DIR / "source"
 TARGET_DIR = TEMP_DIR / "target"
+
+
+class ExportUnreadableError(RuntimeError):
+    """A collector export exists but cannot be read as an export (plan 245).
+
+    Distinct from "readable, no candidates": that is a legitimate ``noop``;
+    an unreadable export is a failure the run must report.
+    """
+
+
 # DB_PATH = Path("refinery.db") # Deprecated
 
 
@@ -301,9 +311,10 @@ def _load_export_articles(  # noqa: C901
     try:
         with open(export_path, "r", encoding="utf-8") as f:
             export_payload = json.load(f)
-    except Exception as exc:
-        logger.error(f"Failed to load collector export at {export_path}: {exc}")
-        return []
+    except (OSError, ValueError) as exc:
+        raise ExportUnreadableError(
+            f"Failed to load collector export at {export_path}: {exc}"
+        ) from exc
 
     schema_version_raw: Any = None
     contract_name = ""
@@ -318,10 +329,10 @@ def _load_export_articles(  # noqa: C901
         schema_version_raw = 1
 
     if not isinstance(header_articles, list):
-        logger.error(
-            f"Export payload has unexpected format at {export_path}: {type(header_articles)}"
+        raise ExportUnreadableError(
+            f"Export payload has unexpected format at {export_path}: "
+            f"{type(header_articles).__name__}"
         )
-        return []
 
     try:
         schema_version = (
@@ -448,8 +459,15 @@ def _load_export_articles(  # noqa: C901
                 )
                 continue
         except ValueError:
-            # Fallback or skip if ID is not numeric (rare/legacy)
-            pass
+            # Plan 245: without a numeric id the in-flight and plan-205
+            # rejection gates cannot run, so the entry is not a candidate.
+            logger.warning(
+                "Skipping export entry with non-numeric id {!r} at {}: "
+                "publication gates need the database id.",
+                art_id,
+                export_path,
+            )
+            continue
         articles.append(art)
     return articles
 
@@ -467,6 +485,47 @@ def _is_editorially_rejected(db_manager: DatabaseManager, article_id: int) -> bo
         return False
 
 
+class _ExportLoader:
+    """Loads exports for one selection pass and remembers which were unreadable."""
+
+    def __init__(self, db_manager: DatabaseManager, process_id: Optional[str]):
+        self._db_manager = db_manager
+        self._process_id = process_id
+        self.unreadable: List[str] = []
+        self.readable_seen = False
+        self.last_load_readable = False
+
+    def load(self, path: Path) -> List[Dict[str, Any]]:
+        self.last_load_readable = False
+        try:
+            loaded = _load_export_articles(path, self._db_manager, self._process_id)
+        except ExportUnreadableError as exc:
+            logger.error(str(exc))
+            self.unreadable.append(str(exc))
+            return []
+        self.readable_seen = True
+        self.last_load_readable = True
+        return loaded
+
+
+def _load_preferred_export(
+    loader: _ExportLoader, preferred_path: Path
+) -> List[Dict[str, Any]]:
+    """Candidates from the explicitly requested export; raises if unreadable."""
+    if not preferred_path.exists():
+        logger.warning(f"Preferred export path does not exist: {preferred_path}")
+        return []
+    logger.info(f"Found Preferred export at {preferred_path}")
+    articles = loader.load(preferred_path)
+    if loader.unreadable:
+        raise ExportUnreadableError(loader.unreadable[-1])
+    if not articles:
+        logger.info(
+            "No candidate articles found in preferred export; checking other exports."
+        )
+    return articles
+
+
 def _select_export_articles(
     cloned_path: Path,
     sibling_path: Path,
@@ -474,27 +533,26 @@ def _select_export_articles(
     process_id: Optional[str],
     preferred_path: Optional[Path] = None,
 ) -> tuple[List[Dict[str, Any]], Optional[Path]]:
+    """Pick candidates from the preferred, cloud and local exports, in order.
+
+    Plan 245: an export with no candidates falls through to the next one, as
+    before. An *unreadable* export is logged at error level and also falls
+    through, except that an unreadable explicitly preferred export, or no
+    readable export at all, raises :class:`ExportUnreadableError`.
+    """
+    loader = _ExportLoader(db_manager, process_id)
+    if preferred_path:
+        preferred_articles = _load_preferred_export(loader, preferred_path)
+        if preferred_articles:
+            return preferred_articles, preferred_path
+
     selected_path = None
     articles: List[Dict[str, Any]] = []
-
-    if preferred_path:
-        if preferred_path.exists():
-            logger.info(f"Found Preferred export at {preferred_path}")
-            preferred_articles = _load_export_articles(
-                preferred_path, db_manager, process_id
-            )
-            if preferred_articles:
-                return preferred_articles, preferred_path
-            logger.info(
-                "No candidate articles found in preferred export; checking other exports."
-            )
-        else:
-            logger.warning(f"Preferred export path does not exist: {preferred_path}")
-
     if cloned_path.exists():
         logger.info(f"Found Cloud export at {cloned_path}")
-        articles = _load_export_articles(cloned_path, db_manager, process_id)
-        selected_path = cloned_path
+        articles = loader.load(cloned_path)
+        # Never report an unreadable export as the one inspected.
+        selected_path = cloned_path if loader.last_load_readable else None
         if not articles:
             logger.info(
                 "No candidate articles found in cloud export; checking local fallback."
@@ -502,10 +560,13 @@ def _select_export_articles(
 
     if (not articles) and sibling_path.exists() and sibling_path != cloned_path:
         logger.info(f"Found Local Sibling export at {sibling_path}")
-        fallback_articles = _load_export_articles(sibling_path, db_manager, process_id)
-        if fallback_articles:
+        fallback_articles = loader.load(sibling_path)
+        if fallback_articles or (selected_path is None and loader.last_load_readable):
             articles = fallback_articles
             selected_path = sibling_path
+
+    if loader.unreadable and not loader.readable_seen:
+        raise ExportUnreadableError("; ".join(loader.unreadable))
 
     return articles, selected_path
 
@@ -532,8 +593,9 @@ def run_collector_script(
         system = create_system(config_override=config_override)
 
         if not system.initialize():
-            logger.error("System initialization failed.")
-            return
+            # Plan 245: returning here would let the caller publish from
+            # whatever export is already on disk.
+            raise RuntimeError("Collector system initialization failed")
 
         # 3. Run Method Wrapper (Async to Sync)
         async def _run_and_export():
@@ -581,11 +643,10 @@ def run_collector_script(
                 raise
             raise
 
-    except Exception as e:
-        logger.error(f"Error running collector: {e}")
-        import traceback
-
-        traceback.print_exc()
+    except Exception:
+        # Plan 245: the caller must not go on to publish from a stale export.
+        logger.exception("Error running collector")
+        raise
 
 
 def validate_collector_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -820,8 +881,14 @@ def run_publication_pipeline(  # noqa: C901
         # 2. Run News Collector (if available) -> Generates new data in SOURCE_DIR/data
         # SKIP if process_id is set (Refine Only Mode) to separate workflows
         if not process_id and replay is None:
-            # Pass dry_run
-            run_collector_script(SOURCE_DIR, fast_mode=fast_mode, dry_run=dry_run)
+            try:
+                run_collector_script(SOURCE_DIR, fast_mode=fast_mode, dry_run=dry_run)
+            except Exception as e:
+                logger.critical(f"Collector run failed; not publishing: {e}")
+                return {
+                    "status": "error",
+                    "message": f"Collector run failed: {e}",
+                }
         else:
             logger.info(f"Skipping Collector (Refine Only Mode for ID: {process_id})")
 
@@ -861,13 +928,17 @@ def run_publication_pipeline(  # noqa: C901
             or CLONED_EXPORT_PATH.exists()
             or SIBLING_EXPORT_PATH.exists()
         ):
-            articles_to_process, selected_export_path = _select_export_articles(
-                CLONED_EXPORT_PATH,
-                SIBLING_EXPORT_PATH,
-                db_manager,
-                process_id,
-                preferred_path=preferred_export_path,
-            )
+            try:
+                articles_to_process, selected_export_path = _select_export_articles(
+                    CLONED_EXPORT_PATH,
+                    SIBLING_EXPORT_PATH,
+                    db_manager,
+                    process_id,
+                    preferred_path=preferred_export_path,
+                )
+            except ExportUnreadableError as e:
+                logger.critical(f"Collector export unreadable: {e}")
+                return {"status": "error", "message": str(e)}
             if selected_export_path:
                 logger.info(f"Using export at {selected_export_path}")
             logger.info(

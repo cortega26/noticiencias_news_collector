@@ -325,7 +325,9 @@ def test_export_identity_db_failure_fails_open(tmp_path):
     assert len(articles) == 1
 
 
-def test_export_identity_non_numeric_process_id_untouched(tmp_path):
+def test_export_entry_without_numeric_id_is_skipped(tmp_path):
+    # Plan 245: selection by title (legacy, no caller passes a title as
+    # process_id) would bypass the in-flight and plan-205 gates.
     article = _identity_article()
     del article["id"]
     export_path = _identity_export(tmp_path, article)
@@ -334,7 +336,7 @@ def test_export_identity_non_numeric_process_id_untouched(tmp_path):
         _IdentityDB(row=_identity_row(title="Tornado science article")),
         process_id="Tornado science article",
     )
-    assert len(articles) == 1
+    assert articles == []
 
 
 def test_load_export_articles_skips_editorial_rejections_even_by_id(tmp_path):

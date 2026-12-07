@@ -17,6 +17,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from news_collector.logic.workflows.target_repo_writer import (
+    ManifestUnreadableError,
     PendingImageAsset,
     TargetRepoWriter,
 )
@@ -548,21 +549,36 @@ class TestCoverageGaps:
                     target_dir=target_dir,
                 )
 
-    def test_load_manifest_invalid_json_resets_cache(self, writer, posts_dir):
+    def test_load_manifest_invalid_json_raises(self, writer, posts_dir):
         (posts_dir / MANIFEST_FILENAME).write_text("{invalid json", encoding="utf-8")
 
-        writer.load_manifest(posts_dir)
+        with pytest.raises(ManifestUnreadableError, match="unreadable"):
+            writer.load_manifest(posts_dir)
 
-        assert writer._manifest_cache == {}
-        assert writer._manifest_loaded is True
+        assert writer._manifest_loaded is False
 
-    def test_update_manifest_persist_failure_keeps_memory_cache(
-        self, writer, posts_dir
-    ):
-        with patch("os.replace", side_effect=OSError("disk full")):
+    def test_corrupt_manifest_is_never_overwritten(self, writer, posts_dir):
+        """Plan 245: before, the empty cache from a failed load was persisted
+        over the real manifest with a single entry."""
+        manifest = posts_dir / MANIFEST_FILENAME
+        manifest.write_text('{"1": "a.md", "2": "b.md"', encoding="utf-8")
+
+        with pytest.raises(ManifestUnreadableError):
             writer.update_manifest(posts_dir, "42", "2024-01-25-test.md")
 
-        assert writer._manifest_cache == {"42": "2024-01-25-test.md"}
+        assert manifest.read_text(encoding="utf-8") == '{"1": "a.md", "2": "b.md"'
+
+    def test_load_manifest_rejects_non_object_json(self, writer, posts_dir):
+        (posts_dir / MANIFEST_FILENAME).write_text("[1, 2]", encoding="utf-8")
+
+        with pytest.raises(ManifestUnreadableError, match="expected an object"):
+            writer.load_manifest(posts_dir)
+
+    def test_update_manifest_persist_failure_raises(self, writer, posts_dir):
+        with patch("os.replace", side_effect=OSError("disk full")):
+            with pytest.raises(OSError, match="disk full"):
+                writer.update_manifest(posts_dir, "42", "2024-01-25-test.md")
+
         assert not (posts_dir / MANIFEST_FILENAME).exists()
 
     def test_find_existing_file_skips_undecodable_files(self, writer, posts_dir):

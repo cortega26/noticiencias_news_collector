@@ -1,6 +1,7 @@
 import asyncio
+import json
 from datetime import datetime, timezone
-from unittest.mock import ANY, AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -94,7 +95,7 @@ async def test_run_collection_cycle(mock_system_components):
         assert report["summary"] == "success"
 
 
-def test_system_auxiliary_methods(mock_system_components):
+def test_system_auxiliary_methods(mock_system_components, tmp_path):
     # Setup health
     # Setup health (fixture default)
     system = NewsCollectorSystem()
@@ -143,21 +144,31 @@ def test_system_auxiliary_methods(mock_system_components):
     stats = system.get_system_statistics()
     assert stats["system_info"]["is_healthy"] is True  # loosely true based on fixture
 
-    # Export
-    with (
-        patch("builtins.open", new_callable=MagicMock) as mock_open_func,
-        patch("json.dump"),
-    ):
+    # Export (plan 245: written to a sibling temp file, then swapped in)
+    mock_system_components["db"].get_articles_by_score.return_value = [
+        mock_article
+    ]  # Reuse
+    export_path = tmp_path / "export.json"
+    export_path.write_text("previous export", encoding="utf-8")
+    system.export_latest_articles(str(export_path))
+    payload = json.loads(export_path.read_text(encoding="utf-8"))
+    assert "articles" in payload
+    assert not (tmp_path / ".export.json.tmp").exists()
 
-        # Mock open context manager
-        mock_file = MagicMock()
-        mock_open_func.return_value.__enter__.return_value = mock_file
+    # A failure while serializing leaves the previous export intact.
+    export_path.write_text("previous export", encoding="utf-8")
+    with patch("json.dump", side_effect=TypeError("not serializable")):
+        with pytest.raises(TypeError):
+            system.export_latest_articles(str(export_path))
+    assert export_path.read_text(encoding="utf-8") == "previous export"
+    assert not (tmp_path / ".export.json.tmp").exists()
 
-        mock_system_components["db"].get_articles_by_score.return_value = [
-            mock_article
-        ]  # Reuse
-        system.export_latest_articles("export.json")
-        mock_open_func.assert_called_with(ANY, "w", encoding="utf-8")
+    # An interrupted replace also leaves the previous export intact.
+    with patch("os.replace", side_effect=OSError("disk full")):
+        with pytest.raises(OSError):
+            system.export_latest_articles(str(export_path))
+    assert export_path.read_text(encoding="utf-8") == "previous export"
+    assert not (tmp_path / ".export.json.tmp").exists()
 
 
 @pytest.mark.asyncio
