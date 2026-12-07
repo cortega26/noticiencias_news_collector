@@ -35,24 +35,27 @@ capturar todo. Sin un ratchet, cada PR puede agregar otro.
 
 ## Decisiones
 
-**Fase A — ratchet (sin cambiar comportamiento)**
-1. Activar `BLE001` en `pyproject.toml` y fijar los casos actuales con
+### Fase A — ratchet (sin cambiar comportamiento)
+
+- **1.** Activar `BLE001` en `pyproject.toml` y fijar los casos actuales con
    `# noqa: BLE001  # TODO(plan-251): clasificar`, generado por script. A partir de ahí,
    un `except Exception` nuevo necesita una razón escrita en el `noqa`.
 
-**Fase B — clasificación por lotes (un PR por paquete: collectors, editorial, workflows, serving, scripts)**
-2. Cada caso queda como uno de dos: (a) justificado, con `# noqa: BLE001  # <razón concreta>`
+### Fase B — clasificación por lotes (un PR por paquete: collectors, editorial, workflows, serving, scripts)
+
+- **2.** Cada caso queda como uno de dos: (a) justificado, con `# noqa: BLE001  # <razón concreta>`
    y log `warning`/`error` con `exc_info`; o (b) corregido para capturar excepciones
    concretas o relanzar. El TODO de la fase A desaparece.
-3. `apps/refinery/admin_panel.py` (legacy, protegido) solo recibe la fase A.
+- **3.** `apps/refinery/admin_panel.py` (legacy, protegido) solo recibe la fase A.
 
-**Fase C — errores de admin e higiene**
-4. Los 500 del admin devuelven un mensaje genérico con un `error_id`; el detalle va al log
+### Fase C — errores de admin e higiene
+
+- **4.** Los 500 del admin devuelven un mensaje genérico con un `error_id`; el detalle va al log
    con el mismo `error_id`. Los 422 conservan un mensaje de validación sin rutas ni salida de git.
-5. Los pares `spec-*/todo-*` cerrados pasan a `plans/archive/` (con `git mv`); los abiertos
+- **5.** Los pares `spec-*/todo-*` cerrados pasan a `plans/archive/` (con `git mv`); los abiertos
    pasan a una carpeta `plans/<NNN>/` si tienen plan, o se listan en `plans/README.md`.
    El par raíz `spec.md`/`todo.md` queda solo si describe una tarea en curso.
-6. Los artefactos rastreados se eliminan con `git rm` y se agregan a `.gitignore`; se
+- **6.** Los artefactos rastreados se eliminan con `git rm` y se agregan a `.gitignore`; se
    borra la línea duplicada de `temp/`.
 
 ## Comandos

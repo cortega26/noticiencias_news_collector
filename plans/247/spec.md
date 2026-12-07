@@ -77,7 +77,7 @@ puede filtrarse entre pruebas y el código de producción acepta una ruta que no
 | Propósito | Comando | Esperado |
 | --- | --- | --- |
 | Suite | `make test` | verde |
-| Raíz limpia | `git status --porcelain --ignored -- . ':!*.pyc' | grep -v '^!! \(\.venv\|node_modules\|\.pytest_cache\|\.mypy_cache\|\.hypothesis\)'` antes y después de `make test` | sin entradas nuevas |
+| Raíz limpia | `touch /tmp/marcador && make test && find . -newer /tmp/marcador -type f -not -path './.venv/*' -not -path '*/__pycache__/*' -not -path './.pytest_cache/*'` | sin archivos nuevos fuera de las cachés |
 | Lint | `make lint` | exit 0 |
 | Config | `make config-docs-check` (si se agrega la clave de `TEMP_DIR`: `make config-docs`) | exit 0 |
 
