@@ -19,6 +19,6 @@
 - [x] Reconcile `--github --dry-run` in the unit environment (systemd-run):
       reads `still open` instead of `unknown`.
 - [x] `daily_publish.py --help` in the unit environment: exit 0.
-- [ ] Read the 2026-12-07 06:15 and 07:30 runs in the journal.
+- [x] 2026-12-07 runs from `_deploy`: reconcile 06:15 exit 0 (1 attempt `stale_pr_open`, #463 open draft); daily-publish 07:30 exit 0 (run 244, article 7297 → PR #484); webhooks-pull 09:00 exit 0.
 - [ ] After a week without incidents, remove
       `~/.local/share/noticiencias-serving-*`.
