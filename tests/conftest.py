@@ -248,22 +248,30 @@ _REPO_WRITE_IGNORED_PATHS = (Path("reports"),)
 _session_started_at: float | None = None
 
 
+def _is_ignored_repo_file(name: str, relative: Path) -> bool:
+    return name.startswith(_REPO_WRITE_IGNORED_PREFIXES) or any(
+        relative.is_relative_to(p) for p in _REPO_WRITE_IGNORED_PATHS
+    )
+
+
+def _modified_since(path: Path, started_at: float) -> bool:
+    try:
+        return path.stat().st_mtime >= started_at
+    except FileNotFoundError:  # removed by the test that created it
+        return False
+
+
 def _files_written_since(started_at: float) -> list[Path]:
     written: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(_REPO_ROOT):
         dirnames[:] = [d for d in dirnames if d not in _REPO_WRITE_IGNORED_DIRS]
         for name in filenames:
-            if name.startswith(_REPO_WRITE_IGNORED_PREFIXES):
-                continue
             path = Path(dirpath, name)
             relative = path.relative_to(_REPO_ROOT)
-            if any(relative.is_relative_to(p) for p in _REPO_WRITE_IGNORED_PATHS):
-                continue
-            try:
-                if path.stat().st_mtime >= started_at:
-                    written.append(relative)
-            except FileNotFoundError:
-                continue
+            if not _is_ignored_repo_file(name, relative) and _modified_since(
+                path, started_at
+            ):
+                written.append(relative)
     return sorted(written)
 
 
