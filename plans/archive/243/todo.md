@@ -15,3 +15,9 @@
       dates; a second run found 0. The 8 remaining `REJECTED` attempts are
       closed-unmerged, superseded or legacy ones.
 - [x] `noticiencias-webhooks-pull` exits 0 (the #483 receipt ran out of retries; the replay completed its attempt).
+
+## Fila del ledger al archivar (2026-12-07)
+
+| Plan | Trabajo | Prioridad | Esfuerzo | Dependencias | Estado |
+| --- | --- | --- | --- | --- | --- |
+| 243 | [Un despliegue completa el intento que un check fallido rechazó](spec.md) | P1 | S | — | DONE — PR #470 (`76e84d38`), desplegado y reparado en producción 2026-12-06 (6 artículos `completed` con su fecha real). 6/6 artículos rechazados por un check fallido se fusionaron y están publicados, pero seguían `rejected`. El deploy los completa (con `content_drift` si el PR se editó); `replay_deploy_evidence.py` repara los 6. |

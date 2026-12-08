@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-07T13:57:13.052943+00:00",
-  "python_version": "3.14.3",
+  "generated_at": "2026-12-07T21:50:28.396980+00:00",
+  "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
       "rules"
@@ -343,8 +343,6 @@
       "240",
       "241",
       "242",
-      "243",
-      "244",
       "245",
       "246",
       "247",
@@ -1628,10 +1626,6 @@
     "plans/241/todo.md",
     "plans/242/spec.md",
     "plans/242/todo.md",
-    "plans/243/spec.md",
-    "plans/243/todo.md",
-    "plans/244/spec.md",
-    "plans/244/todo.md",
     "plans/245/spec.md",
     "plans/245/todo.md",
     "plans/246/spec.md",
@@ -1818,6 +1812,10 @@
     "plans/archive/128-backend-hygiene.md",
     "plans/archive/129-backend-dx-docs.md",
     "plans/archive/130-backend-deps.md",
+    "plans/archive/243/spec.md",
+    "plans/archive/243/todo.md",
+    "plans/archive/244/spec.md",
+    "plans/archive/244/todo.md",
     "plans/audit-2026-11-22.md",
     "plans/audit-2026-12-07.md",
     "quality_gate/README.md",
