@@ -38,6 +38,12 @@ export interface AdminArticleListItem {
   similar_group_size?: number | null;
   /** Plan 241: resolved | self_primary | first_party | none_found | fetch_failed | unchecked. */
   primary_source_status?: string | null;
+  /** Plan 252: slug of the published post (or "articulo <id>" with an open PR) with this DOI. */
+  covered_by?: string | null;
+  covered_doi?: string | null;
+  /** Plan 252: published post whose source title resembles this one; a person decides. */
+  possible_duplicate_of?: string | null;
+  possible_duplicate_score?: number | null;
 }
 
 export interface AdminArticleDetail extends AdminArticleListItem {

@@ -122,6 +122,15 @@ def test_pick_candidate_filters_topic_score_and_state():
     assert dp.pick_candidate(items, CFG.categories, 0.5, {6})["id"] == 3
 
 
+def test_possible_duplicate_of_a_published_post_waits_for_a_person():
+    # Plan 252: a title that resembles a published post is never autopublished.
+    items = [
+        item(1, "technology", 0.99, possible_duplicate_of="2026-10-29-un-trozo"),
+        item(2, "biology", 0.7),
+    ]
+    assert dp.pick_candidate(items, CFG.categories, 0.5)["id"] == 2
+
+
 def test_run_collects_publishes_waits_for_the_pr_and_marks_the_day(tmp_path):
     client = FakeClient(
         [item(3, "medicine", 0.8)],

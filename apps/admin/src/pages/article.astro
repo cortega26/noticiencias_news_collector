@@ -19,8 +19,14 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   const root = document.getElementById('detail');
 
   function notPublishableReason(
-    article: Pick<AdminArticleDetail, 'processing_status' | 'published_url'>
+    article: Pick<
+      AdminArticleDetail,
+      'processing_status' | 'published_url' | 'covered_by' | 'covered_doi'
+    >
   ): string {
+    if (article.covered_by) {
+      return `Ya cubierto — el estudio ${article.covered_doi ?? ''} ya está en ${article.covered_by}`;
+    }
     if (article.processing_status === 'publishing') {
       return 'En curso — ya hay una publicación abierta para este artículo';
     }

@@ -67,6 +67,10 @@ def _needs_screen(metadata: Any) -> bool:
     screen = metadata.get(SCREEN_KEY) if isinstance(metadata, dict) else None
     if not isinstance(screen, Mapping):
         return True
+    # Plan 252: screens from before DOIs were stored are read again once, so
+    # the already-published check sees the study the page links.
+    if screen.get("status") == "resolved" and "dois" not in screen:
+        return True
     return screen.get("status") in _RETRY_STATUSES
 
 
@@ -85,6 +89,14 @@ def _build_screen(
         "status": str(outcome.get("status") or "fetch_failed"),
         "first_party": bool(is_first_party(str(row.source_id or ""))),
         "link_count": len(outcome.get("links") or []),
+        # Plan 252: the studies the page reports on, for the coverage check.
+        "dois": sorted(
+            {
+                str(link["doi"])
+                for link in outcome.get("links") or []
+                if isinstance(link, Mapping) and link.get("doi")
+            }
+        ),
         "checked_at": at,
     }
     # Stored, so triage can filter in SQL without re-deriving policy.

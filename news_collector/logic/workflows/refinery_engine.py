@@ -85,6 +85,12 @@ from news_collector.logic.workflows.publication_identity import (
     PublicationIdentity,
     PublicationIdentityResolver,
 )
+from news_collector.logic.workflows.published_coverage import (
+    candidate_dois,
+    find_doi_coverage,
+    in_flight_dois,
+    load_published_posts,
+)
 from news_collector.logic.workflows.target_repo_publication import (
     PublicationDeps,
     PublicationRequest,
@@ -621,6 +627,8 @@ class RefineryEngine:
         resolved_now = "primary_resolution" not in article
         article = self._attach_primary_sources(article, run)
         if resolved_now and self._hold_unsourced_before_editor(article, run):
+            return False
+        if self._hold_already_covered(article, target_dir, run):
             return False
 
         if (
@@ -1450,6 +1458,48 @@ class RefineryEngine:
         reason = "la página de origen no enlaza un estudio, DOI ni institución"
         run.record_stage("primary_source", False, reason=reason, early=True)
         self._hold_missing_primary_source(article, reason, run)
+        return True
+
+    def _hold_already_covered(
+        self, article: Dict[str, Any], target_dir: Path, run: "_PublicationRun"
+    ) -> bool:
+        """Plan 252: never tell again a study that is already published.
+
+        Runs before any LLM call, on resumed snapshots too: a study published
+        while this article waited is just as covered. The candidate's own post
+        and own open PR never block it.
+        """
+        dois = candidate_dois(article)
+        if not dois:
+            return False
+        coverage = find_doi_coverage(
+            dois,
+            load_published_posts(Path(target_dir) / "src/content/posts"),
+            in_flight=in_flight_dois(self.db),
+            own_id=article.get("id"),
+        )
+        if coverage is None:
+            return False
+        message = (
+            f"Ya publicado: el estudio {coverage.doi} ya está en {coverage.covered_by}"
+        )
+        logger.warning(f"Blocked before publish (already_covered): {message}")
+        run.record_stage(
+            "already_covered",
+            False,
+            doi=coverage.doi,
+            covered_by=coverage.covered_by,
+            early=True,
+        )
+        self._last_blocked_error = {
+            "error": message,
+            "message": message,
+            "error_code": "already_covered",
+        }
+        self._record_editorial_rejection(
+            str(article.get("id") or ""), "already_covered", message
+        )
+        run.persist_attempt(False)
         return True
 
     def _hold_missing_primary_source(

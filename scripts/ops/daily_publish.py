@@ -86,7 +86,8 @@ def rank_candidates(
 
     ``excluded`` holds ids already tried by this script (a parked image wait,
     an editorial hold or an earlier failure), so one stuck article can never
-    take every day's slot again (plan 225).
+    take every day's slot again (plan 225). A possible duplicate of a
+    published post waits for a person (plan 252).
     """
     allowed = {c.lower() for c in categories}
     eligible = [
@@ -94,6 +95,7 @@ def rank_candidates(
         for item in items
         if item.get("publishable")
         and not item.get("published_url")
+        and not item.get("possible_duplicate_of")
         and str(item.get("category") or "").lower() in allowed
         and (item.get("final_score") or 0.0) >= min_score
         and int(item.get("id") or 0) not in excluded

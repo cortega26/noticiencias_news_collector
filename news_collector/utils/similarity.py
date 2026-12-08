@@ -64,6 +64,16 @@ def _cosine(left: Counter[str], right: Counter[str]) -> float:
     return dot / norm if norm else 0.0
 
 
+def text_features(text: object) -> Counter[str]:
+    """Feature vector of ``text`` (the one :func:`group_similar_articles` uses)."""
+    return _features(text)
+
+
+def feature_similarity(left: Counter[str], right: Counter[str]) -> float:
+    """Cosine similarity of two :func:`text_features` vectors."""
+    return _cosine(left, right)
+
+
 def _document_text(item: dict) -> str:
     return f"{item.get('title') or ''}\n{item.get('summary') or ''}"
 

@@ -120,6 +120,28 @@
             ],
             "title": "Content"
           },
+          "covered_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Covered By"
+          },
+          "covered_doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Covered Doi"
+          },
           "error_message": {
             "anyOf": [
               {
@@ -179,6 +201,28 @@
               }
             ],
             "title": "Latest Score Explanation"
+          },
+          "possible_duplicate_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Possible Duplicate Of"
+          },
+          "possible_duplicate_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Possible Duplicate Score"
           },
           "processing_status": {
             "anyOf": [
@@ -362,6 +406,28 @@
             ],
             "title": "Collected At"
           },
+          "covered_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Covered By"
+          },
+          "covered_doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Covered Doi"
+          },
           "error_message": {
             "anyOf": [
               {
@@ -398,6 +464,28 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "possible_duplicate_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Possible Duplicate Of"
+          },
+          "possible_duplicate_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Possible Duplicate Score"
           },
           "primary_source_status": {
             "anyOf": [

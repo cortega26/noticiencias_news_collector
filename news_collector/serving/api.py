@@ -35,6 +35,7 @@ import logging
 import os
 import shutil
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import (
@@ -135,6 +136,15 @@ from news_collector.enrichment.primary_source_screen import SCREEN_KEY, screen_l
 from news_collector.logic.workflows.collection_run_workflow import CollectionRunWorkflow
 from news_collector.logic.workflows.publication_run_workflow import (
     PublicationRunWorkflow,
+)
+from news_collector.logic.workflows.published_coverage import (
+    Coverage,
+    PublishedPost,
+    candidate_dois,
+    find_doi_coverage,
+    find_similar_post,
+    in_flight_dois,
+    load_published_posts,
 )
 from news_collector.logic.workflows.source_catalog_workflow import (
     SourceCatalogMutationRejected,
@@ -804,8 +814,53 @@ def _run_history_item(row: WorkflowRun) -> AdminRunHistoryItem:
     )
 
 
+@dataclass(frozen=True)
+class _CoverageContext:
+    """Plan 252: published posts and open-PR DOIs, read once per request."""
+
+    posts: List[PublishedPost]
+    in_flight: Dict[str, int]
+
+
+#: The publication pipeline's frontend clone (reset to ``origin/main`` on
+#: every publish run). Triage reads it; the refinery gate re-checks fresh.
+_PUBLICATION_POSTS_DIR = Path("temp/target/src/content/posts")
+
+
+def _load_coverage_context(manager: Any) -> Optional[_CoverageContext]:
+    """None when coverage cannot be read: triage keeps working, the gate decides."""
+    try:
+        posts = (
+            load_published_posts(_PUBLICATION_POSTS_DIR)
+            if _PUBLICATION_POSTS_DIR.is_dir()
+            else []
+        )
+        return _CoverageContext(posts=posts, in_flight=in_flight_dois(manager))
+    except Exception as exc:  # noqa: BLE001 - logged; the refinery gate still blocks
+        logger.error("Plan 252: cobertura no disponible en triage: {!r}", exc)
+        return None
+
+
+def _coverage_signals(
+    row: RowType, coverage: Optional[_CoverageContext]
+) -> tuple[Optional[Coverage], Optional[tuple[str, float]]]:
+    if coverage is None:
+        return None, None
+    article = {"doi": row.doi, "article_metadata": row.article_metadata or {}}
+    covered = find_doi_coverage(
+        candidate_dois(article),
+        coverage.posts,
+        in_flight=coverage.in_flight,
+        own_id=row.article_id,
+    )
+    similar = find_similar_post(row.title or "", coverage.posts, own_id=row.article_id)
+    return covered, similar
+
+
 def _build_admin_list_item(
-    row: RowType, export_scores: Optional[Dict[int, float]] = None
+    row: RowType,
+    export_scores: Optional[Dict[int, float]] = None,
+    coverage: Optional[_CoverageContext] = None,
 ) -> AdminArticleListItem:
     """Build an admin triage-row payload from an explicit-projection row.
 
@@ -826,12 +881,16 @@ def _build_admin_list_item(
     # article `completed` as soon as it is scored, so a scored-but-never-
     # published article is exactly what an editor wants to publish.
     screen = metadata.get(SCREEN_KEY) if isinstance(metadata, dict) else None
+    covered, similar = (
+        _coverage_signals(row, coverage) if export_score is not None else (None, None)
+    )
     publishable = (
         export_score is not None
         and (row.processing_status or "") not in ("publishing", "rejected")
         and row.published_url is None
         and row.published_at is None
         and not screen_blocks(screen)
+        and covered is None
     )
     return AdminArticleListItem(
         id=row.article_id,
@@ -853,6 +912,10 @@ def _build_admin_list_item(
         publishable=publishable,
         export_score=export_score,
         primary_source_status=screen_label(screen),
+        covered_by=covered.covered_by if covered else None,
+        covered_doi=covered.doi if covered else None,
+        possible_duplicate_of=similar[0] if similar else None,
+        possible_duplicate_score=similar[1] if similar else None,
     )
 
 
@@ -1835,6 +1898,7 @@ def create_app(  # noqa: C901
                     Article.error_message,
                     Article.published_url,
                     Article.published_at,
+                    Article.doi,
                     score_log_alias.score_explanation,
                 )
                 .outerjoin(
@@ -1901,7 +1965,10 @@ def create_app(  # noqa: C901
             if has_more:
                 records = records[:page_size]
 
-            items = [_build_admin_list_item(row, export_scores) for row in records]
+            coverage = _load_coverage_context(manager)
+            items = [
+                _build_admin_list_item(row, export_scores, coverage) for row in records
+            ]
             next_cursor = _encode_cursor(records[-1]) if has_more else None
             _attach_similar_groups(items)
 
@@ -1956,6 +2023,7 @@ def create_app(  # noqa: C901
                     Article.error_message,
                     Article.published_url,
                     Article.published_at,
+                    Article.doi,
                     Article.content,
                     Article.cluster_id,
                     score_log_alias.final_score.label("latest_score"),
@@ -1975,7 +2043,9 @@ def create_app(  # noqa: C901
             if row is None:
                 raise HTTPException(status_code=404, detail="Article not found")
 
-            list_item = _build_admin_list_item(row, load_export_candidate_scores())
+            list_item = _build_admin_list_item(
+                row, load_export_candidate_scores(), _load_coverage_context(manager)
+            )
             metadata = dict(row.article_metadata or {})
             detail = list_item.model_dump()
             detail.update(
