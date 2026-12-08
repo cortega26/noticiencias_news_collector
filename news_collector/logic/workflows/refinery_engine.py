@@ -98,6 +98,7 @@ from news_collector.storage.publication_checkpoint_repository import (
     PublicationCheckpointRepository,
 )
 from news_collector.utils.logger import get_logger
+from news_collector.utils.url_canonicalizer import article_public_url
 
 if "TYPE_CHECKING":
     from news_collector.storage.database import DatabaseManager
@@ -571,7 +572,7 @@ class RefineryEngine:
         from news_collector.editorial.primary_sources import is_first_party_source
 
         first_party = is_first_party_source(str(article.get("source_id") or ""))
-        url = str(article.get("url") or article.get("source_url") or "")
+        url = article_public_url(article) or ""
         try:
             outcome = self.primary_source_resolver(url)
         except Exception as exc:  # noqa: BLE001 - recorded, gates decide
@@ -1579,7 +1580,7 @@ class RefineryEngine:
         audit_should_run: bool,
         run: "_PublicationRun",
     ) -> None:
-        source_url = article.get("url") or article.get("source_url") or ""
+        source_url = article_public_url(article) or ""
         if audit_should_run:
             self._record_audit_status(
                 article_numeric_id=run.numeric_id,

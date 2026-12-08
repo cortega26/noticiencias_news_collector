@@ -18,7 +18,7 @@ from __future__ import annotations
 import posixpath
 import re
 from functools import lru_cache
-from typing import Callable, Iterable, Tuple
+from typing import Any, Callable, Iterable, Mapping, Tuple
 from urllib.parse import parse_qsl, quote, unquote, urlparse, urlunparse
 
 TRACKING_PARAM_PREFIXES: Tuple[str, ...] = (
@@ -60,9 +60,11 @@ AMP_PATH_PATTERNS: Tuple[re.Pattern, ...] = (
 SAFE_PATH_CHARS = "@:$&'()*+,;=-._~!%/"
 
 
-def _clean_host(host: str) -> str:
+def _clean_host(host: str, *, keep_www: bool = False) -> str:
     host = host.lower()
     for prefix in MOBILE_HOST_PREFIXES:
+        if keep_www and prefix == "www.":
+            continue
         if not host.startswith(prefix):
             continue
         remainder = host[len(prefix) :]
@@ -106,8 +108,11 @@ def _filter_query_params(pairs: Iterable[Tuple[str, str]]) -> Iterable[Tuple[str
         yield pair
 
 
-def _canonicalize_url_impl(url: str) -> str:  # noqa: C901
-    """Canonicalize a URL string as per the rule set."""
+def _canonicalize_url_impl(url: str, keep_www: bool = False) -> str:  # noqa: C901
+    """Canonicalize a URL string as per the rule set.
+
+    ``keep_www`` preserves a leading ``www.`` (see :func:`public_url`).
+    """
     if not url:
         return url
 
@@ -159,7 +164,7 @@ def _canonicalize_url_impl(url: str) -> str:  # noqa: C901
 
     netloc = netloc.lower()
 
-    host = _clean_host(netloc)
+    host = _clean_host(netloc, keep_www=keep_www)
 
     # Normalize path, stripping AMP markers
     normalized_path = _normalize_path(path)
@@ -227,6 +232,23 @@ def clear_canonicalization_cache() -> None:
 canonicalize_url: Callable[[str], str] = _canonicalize_url_impl
 
 
+def public_url(original: str | None, canonical: str | None) -> str | None:
+    """Return the link to show readers and to fetch for an article.
+
+    ``canonicalize_url`` drops ``www.`` because it is the deduplication key,
+    but a bare host is not guaranteed to serve the page: ``caltech.edu``
+    presents a broken TLS chain while ``www.caltech.edu`` answers 200. This
+    keeps the feed's own host and still applies every other rule (https,
+    tracking parameters, fragments). Falls back to ``canonical`` when the
+    original is missing or names a different resource.
+    """
+    if not original or not original.strip():
+        return canonical
+    if canonical and canonicalize_url(original) != canonical:
+        return canonical
+    return _canonicalize_url_impl(original, keep_www=True)
+
+
 configure_canonicalization_cache(2048)
 
 
@@ -235,3 +257,20 @@ __all__ = [
     "configure_canonicalization_cache",
     "clear_canonicalization_cache",
 ]
+
+
+def article_public_url(article: Mapping[str, Any]) -> str | None:
+    """:func:`public_url` for an article payload (collector dump or export).
+
+    The collector keeps the feed link as top-level ``original_url`` and in
+    ``article_metadata``; legacy exports carry it under ``metadata``.
+    """
+    metadata = article.get("article_metadata") or article.get("metadata") or {}
+    original = article.get("original_url") or (
+        metadata.get("original_url") if isinstance(metadata, Mapping) else None
+    )
+    canonical = article.get("url") or article.get("source_url")
+    # A pydantic ``model_dump()`` yields ``AnyHttpUrl`` objects, not strings.
+    return public_url(
+        str(original) if original else None, str(canonical) if canonical else None
+    )

@@ -18,6 +18,8 @@ import hashlib
 from dataclasses import dataclass
 from typing import Optional
 
+from news_collector.utils.url_canonicalizer import article_public_url
+
 
 @dataclass(frozen=True)
 class EditorialInput:
@@ -64,8 +66,9 @@ class EditorialInput:
 
     @staticmethod
     def _source_url(raw: dict, metadata: dict) -> Optional[str]:
+        # The feed's own link, not the dedup key: a bare host may not serve.
         entry_id = (metadata.get("source_metadata") or {}).get("entry_id")
-        return raw.get("url") or metadata.get("original_url") or entry_id
+        return article_public_url(raw) or entry_id
 
     @classmethod
     def _from_dict(cls, raw: dict, article_id: str) -> "EditorialInput":
