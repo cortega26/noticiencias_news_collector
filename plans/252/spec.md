@@ -44,9 +44,16 @@ y su artículo compañero. Nada lo impidió:
    y antes de cualquier llamada LLM: DOIs del candidato contra los posts del
    clon objetivo (sincronizado con `main`) más los artículos `publishing`. Si
    coincide, rechazo editorial `already_covered` con el slug que lo cubre, para
-   que no vuelva. Cubre triage, `daily_publish` y «Publicar desde URL».
+   que no vuelva. Cubre triage, `daily_publish`, publicar por id (la API solo
+   exige estar en el export) y «Publicar desde URL» (la ingesta manual también
+   pasa por la refinería). El guard de contrato elimina `primary_source_screen`
+   del payload (clave de ciclo de vida, PR #481), así que el gate lee además
+   los DOIs de la fila en la base.
 5. **Triage** usa el clon de publicación (`temp/target`), excluyendo el propio
-   post del candidato (`refinery_id`). Si no hay clon, no bloquea: el gate
+   post del candidato (`refinery_id`; solo el post de bienvenida no lo tiene).
+   En la vista «Listos» un candidato cubierto no aparece (filtro SQL, la
+   paginación sigue correcta) y `meta.hidden_already_covered` lo cuenta; en
+   «Completados» se ve con el motivo. Si no hay clon, no bloquea: el gate
    decide.
 
 ## Límites conocidos

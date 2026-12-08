@@ -90,6 +90,7 @@ from news_collector.logic.workflows.published_coverage import (
     find_doi_coverage,
     in_flight_dois,
     load_published_posts,
+    stored_dois,
 )
 from news_collector.logic.workflows.target_repo_publication import (
     PublicationDeps,
@@ -1469,7 +1470,7 @@ class RefineryEngine:
         while this article waited is just as covered. The candidate's own post
         and own open PR never block it.
         """
-        dois = candidate_dois(article)
+        dois = candidate_dois(article) | stored_dois(self.db, article.get("id"))
         if not dois:
             return False
         coverage = find_doi_coverage(

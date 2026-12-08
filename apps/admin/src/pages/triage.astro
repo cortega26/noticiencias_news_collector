@@ -303,6 +303,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   // from "Listos" by default; the notice keeps the count visible.
   let includeUnsourced = false;
   let hiddenUnsourced = 0;
+  let hiddenCovered = 0;
   let items: AdminArticleListItem[] = [];
   let selectedId: number | null = null;
   let detail: AdminArticleDetail | null = null;
@@ -360,11 +361,21 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     const text = document.getElementById('unsourced-text');
     const toggle = document.getElementById('unsourced-toggle');
     if (!notice || !text || !toggle) return;
-    const visible = status === 'publishable' && (includeUnsourced || hiddenUnsourced > 0);
+    const visible =
+      status === 'publishable' && (includeUnsourced || hiddenUnsourced > 0 || hiddenCovered > 0);
     notice.classList.toggle('hidden', !visible);
-    text.textContent = includeUnsourced
+    const unsourced = includeUnsourced
       ? 'Mostrando también los artículos sin fuente primaria (no se pueden publicar).'
-      : `${hiddenUnsourced} oculto${hiddenUnsourced === 1 ? '' : 's'} sin fuente primaria.`;
+      : hiddenUnsourced > 0
+        ? `${hiddenUnsourced} oculto${hiddenUnsourced === 1 ? '' : 's'} sin fuente primaria.`
+        : '';
+    // Plan 252: never listed here; visible under "Completados" with the reason.
+    const covered =
+      hiddenCovered > 0
+        ? `${hiddenCovered} oculto${hiddenCovered === 1 ? '' : 's'} porque el estudio ya está publicado.`
+        : '';
+    text.textContent = [unsourced, covered].filter(Boolean).join(' ');
+    toggle.classList.toggle('hidden', !includeUnsourced && hiddenUnsourced === 0);
     toggle.textContent = includeUnsourced ? 'Ocultarlos' : 'Mostrar';
   }
 
@@ -453,6 +464,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     cursor = null;
     items = [];
     hiddenUnsourced = 0;
+    hiddenCovered = 0;
     renderUnsourcedNotice();
     batchSelected.clear();
     resetDetail(null);
@@ -479,6 +491,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
       if (pageCursor === null) {
         // An older API has no `meta` count: treat it as nothing hidden.
         hiddenUnsourced = envelope.meta?.hidden_without_primary_source ?? 0;
+        hiddenCovered = envelope.meta?.hidden_already_covered ?? 0;
         renderUnsourcedNotice();
       }
       items = [...items, ...envelope.data];

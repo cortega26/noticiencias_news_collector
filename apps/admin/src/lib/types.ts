@@ -67,7 +67,12 @@ export interface AdminArticleListEnvelope {
   data: AdminArticleListItem[];
   pagination: AdminPagination;
   filters: { status: string; source: string[]; include_unsourced?: boolean };
-  meta: { generated_at: string; hidden_without_primary_source?: number };
+  meta: {
+    generated_at: string;
+    hidden_without_primary_source?: number;
+    /** Plan 252: shortlist items whose study is already published (never listed). */
+    hidden_already_covered?: number;
+  };
 }
 
 export interface AdminSourceHealthEnvelope {

@@ -4514,6 +4514,7 @@ def test_admin_articles_flag_studies_already_published(
     """Plan 252: a candidate whose DOI a published post already reports is
     not publishable; one whose title resembles a published source is flagged
     for a person but stays publishable."""
+    from news_collector.logic.workflows import published_coverage
     from news_collector.serving import api as serving_api
 
     doi = "10.1126/science.adz5646"
@@ -4568,22 +4569,29 @@ def test_admin_articles_flag_studies_already_published(
         "utf-8",
     )
     monkeypatch.setattr(serving_api, "_EXPORT_ARTIFACT_PATH", export, raising=False)
-    monkeypatch.setattr(serving_api, "_PUBLICATION_POSTS_DIR", posts)
+    monkeypatch.setattr(published_coverage, "PUBLICATION_POSTS_DIR", posts)
 
     with patch.dict(os.environ, {"ADMIN_API_KEY": "dev-admin-token"}):
-        rows = {
+        listing = api_client.get(
+            "/v1/admin/articles?status=publishable", headers=_admin_headers()
+        ).json()
+        completed = {
             r["id"]: r
             for r in api_client.get(
-                "/v1/admin/articles?status=publishable", headers=_admin_headers()
+                "/v1/admin/articles?status=completed", headers=_admin_headers()
             ).json()["data"]
         }
         detail = api_client.get(
             "/v1/admin/articles/601", headers=_admin_headers()
         ).json()
+    rows = {r["id"]: r for r in listing["data"]}
 
-    assert rows[601]["publishable"] is False
-    assert rows[601]["covered_by"] == "2026-10-29-un-trozo-de-marte"
-    assert rows[601]["covered_doi"] == doi
+    # The covered study never reaches the candidate list; the count says so.
+    assert 601 not in rows
+    assert listing["meta"]["hidden_already_covered"] == 1
+    assert completed[601]["publishable"] is False
+    assert completed[601]["covered_by"] == "2026-10-29-un-trozo-de-marte"
+    assert completed[601]["covered_doi"] == doi
     assert detail["covered_by"] == "2026-10-29-un-trozo-de-marte"
     assert rows[602]["publishable"] is True
     assert rows[602]["possible_duplicate_of"] == "2026-10-29-un-trozo-de-marte"

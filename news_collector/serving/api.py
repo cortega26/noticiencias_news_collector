@@ -133,6 +133,7 @@ from news_collector.contracts.source_health import (
 )
 from news_collector.editorial.primary_sources import screen_blocks
 from news_collector.enrichment.primary_source_screen import SCREEN_KEY, screen_label
+from news_collector.logic.workflows import published_coverage
 from news_collector.logic.workflows.collection_run_workflow import CollectionRunWorkflow
 from news_collector.logic.workflows.publication_run_workflow import (
     PublicationRunWorkflow,
@@ -822,23 +823,40 @@ class _CoverageContext:
     in_flight: Dict[str, int]
 
 
-#: The publication pipeline's frontend clone (reset to ``origin/main`` on
-#: every publish run). Triage reads it; the refinery gate re-checks fresh.
-_PUBLICATION_POSTS_DIR = Path("temp/target/src/content/posts")
-
-
 def _load_coverage_context(manager: Any) -> Optional[_CoverageContext]:
     """None when coverage cannot be read: triage keeps working, the gate decides."""
     try:
-        posts = (
-            load_published_posts(_PUBLICATION_POSTS_DIR)
-            if _PUBLICATION_POSTS_DIR.is_dir()
-            else []
-        )
+        posts_dir = published_coverage.PUBLICATION_POSTS_DIR
+        posts = load_published_posts(posts_dir) if posts_dir.is_dir() else []
         return _CoverageContext(posts=posts, in_flight=in_flight_dois(manager))
     except Exception as exc:  # noqa: BLE001 - logged; the refinery gate still blocks
         logger.error("Plan 252: cobertura no disponible en triage: {!r}", exc)
         return None
+
+
+def _covered_shortlist_ids(
+    session: Any, export_scores: Dict[int, float], coverage: Optional[_CoverageContext]
+) -> List[int]:
+    """Shortlist ids whose study a published post or an open PR already reports."""
+    if coverage is None or not export_scores:
+        return []
+    rows = (
+        session.query(Article.id, Article.doi, Article.article_metadata)
+        .filter(Article.id.in_(tuple(export_scores)))
+        .all()
+    )
+    return [
+        int(row.id)
+        for row in rows
+        if find_doi_coverage(
+            candidate_dois(
+                {"doi": row.doi, "article_metadata": row.article_metadata or {}}
+            ),
+            coverage.posts,
+            in_flight=coverage.in_flight,
+            own_id=row.id,
+        )
+    ]
 
 
 def _coverage_signals(
@@ -1929,6 +1947,18 @@ def create_app(  # noqa: C901
             if source:
                 query = query.filter(Article.source_id.in_(source))
 
+            # Plan 252: a study already published never reaches the candidate
+            # list; the count keeps the hiding visible (as plan 241 does).
+            coverage = _load_coverage_context(manager)
+            hidden_already_covered = 0
+            if publishable_only:
+                covered_ids = _covered_shortlist_ids(session, export_scores, coverage)
+                if covered_ids:
+                    hidden_already_covered = query.filter(
+                        Article.id.in_(covered_ids)
+                    ).count()
+                    query = query.filter(Article.id.notin_(covered_ids))
+
             # Plan 241: the publishable view hides shortlist items whose source
             # page links no primary source; the count keeps the hiding visible.
             hidden_without_primary = 0
@@ -1965,7 +1995,6 @@ def create_app(  # noqa: C901
             if has_more:
                 records = records[:page_size]
 
-            coverage = _load_coverage_context(manager)
             items = [
                 _build_admin_list_item(row, export_scores, coverage) for row in records
             ]
@@ -1988,6 +2017,7 @@ def create_app(  # noqa: C901
                 meta={
                     "generated_at": datetime.now(timezone.utc).isoformat(),
                     "hidden_without_primary_source": hidden_without_primary,
+                    "hidden_already_covered": hidden_already_covered,
                 },
             )
 

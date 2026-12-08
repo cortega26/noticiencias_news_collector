@@ -163,3 +163,22 @@ def test_own_post_and_background_papers_do_not_block(tmp_path, monkeypatch):
         assert llm_calls, "the editor must run when nothing covers the study"
     finally:
         engine.close()
+
+
+def test_doi_known_only_to_the_stored_screen_still_blocks(tmp_path, monkeypatch):
+    # The contract guard strips primary_source_screen before the gate, and the
+    # page may not be readable at publication time: the row still knows.
+    engine, db, article, target, llm_calls = _engine(tmp_path, monkeypatch)
+    engine.primary_source_resolver = lambda url: {"status": "fetch_failed", "links": []}
+    with db.get_session() as session:
+        session.get(Article, 8534).article_metadata = {
+            "primary_source_screen": {"status": "resolved", "dois": [DOI]}
+        }
+    _post(target / "src/content/posts", "2026-10-29-un-trozo-de-marte")
+    try:
+        result = engine.process_articles([article], MagicMock(), target)
+        [error] = result["errors"]
+        assert error["error_code"] == "already_covered"
+        assert llm_calls == []
+    finally:
+        engine.close()

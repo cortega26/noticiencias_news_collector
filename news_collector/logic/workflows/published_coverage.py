@@ -37,6 +37,9 @@ logger = get_logger().create_module_logger(__name__)
 #: Plan 252 backtest: the only real duplicate scored 0.49, the highest
 #: unrelated candidate 0.36. One positive sample: provisional.
 SIMILARITY_THRESHOLD = 0.45
+#: The publication pipeline's frontend clone (reset to ``origin/main`` on
+#: every publish run). Triage reads it; the refinery gate re-checks fresh.
+PUBLICATION_POSTS_DIR = Path("temp/target/src/content/posts")
 
 
 @dataclass(frozen=True)
@@ -216,3 +219,28 @@ def in_flight_dois(db_manager: Any) -> dict[str, int]:
         for doi in candidate_dois(payload):
             out.setdefault(doi, int(row.id))
     return out
+
+
+def stored_dois(db_manager: Any, article_id: Any) -> set[str]:
+    """DOIs the database holds for one article, screen included.
+
+    The contract guard strips ``primary_source_screen`` (a lifecycle key)
+    before the refinery sees the payload, so the gate reads it from the row.
+    """
+    from news_collector.storage.models import Article
+
+    try:
+        numeric_id = int(article_id)
+    except (TypeError, ValueError):
+        return set()
+    with db_manager.get_session() as session:
+        row = (
+            session.query(Article.doi, Article.article_metadata)
+            .filter(Article.id == numeric_id)
+            .first()
+        )
+    if row is None:
+        return set()
+    return candidate_dois(
+        {"doi": row.doi, "article_metadata": row.article_metadata or {}}
+    )
