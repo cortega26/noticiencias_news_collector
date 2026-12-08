@@ -83,6 +83,14 @@ def test_number_forms_examples_in_context():
     )  # trailing-zero strip must not eat integers
 
 
+def test_scaled_source_figures_add_exact_integer_readings():
+    src = g._source_number_set("4.1 billion, 2.5 million, 1,500 thousand, 3 bn")
+    assert {"4100000000", "4100000", "4100", "2500000", "2500"} <= src
+    assert {"1500000", "3000000000", "3000"} <= src
+    assert "25" not in src and "41" not in src  # no invented readings
+    assert "2" not in g._scaled_forms("2.5 million")  # 2.5 millones stays decimal
+
+
 def test_frontmatter_split_edges():
     meta, body = g._split_frontmatter("sin frontmatter")
     assert meta == {} and body == "sin frontmatter"
