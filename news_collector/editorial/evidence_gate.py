@@ -31,6 +31,7 @@ from news_collector.editorial.grounding import (
     extract_claim_segments,
     fold_text,
 )
+from news_collector.editorial.primary_sources import DOI_RE, normalize_doi
 
 GATE_ERROR_CODE = "editorial_unsupported_specifics"
 DEFAULT_THRESHOLD = 2
@@ -41,7 +42,6 @@ _GATED_KINDS = frozenset({"number", "vague_quantifier"})
 _QUOTED_VALUE_RE = re.compile(r"«([^»]+)»")
 _ACRONYM_RE = re.compile(r"\b[A-Z][A-Za-z]*[A-Z0-9][A-Za-z0-9]*(?:[-/][A-Za-z0-9]+)*\b")
 _ROMAN_RE = re.compile(r"[IVXLCDM]+")
-_DOI_RE = re.compile(r"\b10\.\d{4,9}/[^\s)>\]\"']+")
 
 # Spanish acronyms and their English source-side equivalents: either form in
 # the evidence grounds the acronym (the sources are English, the drafts Spanish).
@@ -193,9 +193,10 @@ def _lexical_specifics(
                 and not _defined_in_text(token, whole_article)
             ):
                 found.append(UnsupportedSpecific("acronym", token, field_name))
-        for doi in _DOI_RE.findall(text):
-            if doi.rstrip(".,;").lower() not in lowered_source:
-                found.append(UnsupportedSpecific("doi", doi.rstrip(".,;"), field_name))
+        for raw in DOI_RE.findall(text):
+            doi = normalize_doi(raw)
+            if doi not in lowered_source:
+                found.append(UnsupportedSpecific("doi", doi, field_name))
     return found
 
 

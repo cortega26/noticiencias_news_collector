@@ -1,5 +1,4 @@
 import json
-import random
 import re
 import time
 from typing import Any, Dict, Generator, Optional, Union
@@ -7,26 +6,18 @@ from typing import Any, Dict, Generator, Optional, Union
 import httpx
 import requests
 
+from news_collector.infrastructure.llm.errors import (  # noqa: F401  (re-export)
+    RateLimitError,
+)
 from news_collector.infrastructure.llm.rate_limiter import (
     LLMRateLimiter,
+    exponential_backoff,
     parse_retry_after,
     redact_message,
 )
 from news_collector.utils.logger import get_logger
 
 logger = get_logger().create_module_logger("infrastructure.llm.gemini_provider")
-
-
-class RateLimitError(Exception):
-    """Raised when the provider returns 429 and the circuit breaker is open."""
-
-    def __init__(
-        self,
-        message: str = "LLM rate limit exceeded",
-        retry_after: Optional[float] = None,
-    ):
-        super().__init__(message)
-        self.retry_after = retry_after
 
 
 class GeminiProvider:
@@ -182,8 +173,7 @@ class GeminiProvider:
     def _backoff_delay(
         attempt: int, base: float = 2.0, cap: float = 30.0, jitter: float = 2.0
     ) -> float:
-        delay = min(cap, base * (2.0**attempt))
-        return delay + random.uniform(0, jitter)  # noqa: S311
+        return exponential_backoff(attempt, base=base, cap=cap, jitter=jitter)
 
     @staticmethod
     def _is_429(exc: BaseException) -> bool:

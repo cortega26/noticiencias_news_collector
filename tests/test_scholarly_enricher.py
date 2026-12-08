@@ -20,7 +20,8 @@ class TestScholarlyMetadataEnricher:
 
         # Test URL where DOI is path param
         url4 = "https://nejm.org/doi/full/10.1056/NEJMoa2210000"
-        assert enricher.extract_doi(url4) == "10.1056/NEJMoa2210000"
+        # DOIs are case-insensitive; the shared extractor returns the canonical lowercase form (plan 249).
+        assert enricher.extract_doi(url4) == "10.1056/nejmoa2210000"
 
     def test_format_content_success(self):
         enricher = ScholarlyMetadataEnricher()

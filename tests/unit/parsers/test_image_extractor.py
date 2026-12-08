@@ -5,13 +5,18 @@ from unittest.mock import MagicMock
 import pytest
 
 from news_collector.editorial.hero_alt import is_boilerplate_alt
-from news_collector.logic.parsers.image_extractor import ImageCandidate, ImageExtractor
+from news_collector.logic.parsers.image_extractor import (
+    MAX_IMAGE_REDIRECTS,
+    ImageCandidate,
+    ImageExtractor,
+)
 
 
 @pytest.fixture
 def image_extractor():
     session = MagicMock()
-    return ImageExtractor(session=session)
+    # No real DNS in unit tests; the SSRF guard has its own tests below.
+    return ImageExtractor(session=session, url_guard=lambda url: None)
 
 
 def test_extract_candidates_metadata(image_extractor):
@@ -221,3 +226,85 @@ def test_metadata_site_logo_is_skipped(image_extractor):
     urls = [c.url for c in candidates]
     assert all("biorxiv_logo" not in u for u in urls)
     assert "https://example.com/analogous-study.jpg" in urls
+
+
+# --- Plan 249: SSRF guard on image probes ------------------------------------
+
+
+def _response(status, headers=None):
+    resp = MagicMock()
+    resp.status_code = status
+    resp.headers = headers or {}
+    return resp
+
+
+def _image_ok():
+    return _response(200, {"Content-Type": "image/jpeg", "Content-Length": "10000"})
+
+
+def test_metadata_address_is_rejected_without_any_request():
+    """The real guard (no DNS needed for a literal IP) blocks link-local."""
+    session = MagicMock()
+    extractor = ImageExtractor(session=session)
+    candidate = ImageCandidate(
+        url="http://169.254.169.254/latest/meta-data/", source="feed"
+    )
+
+    assert extractor.validate_image(candidate) is False
+    session.head.assert_not_called()
+    session.get.assert_not_called()
+
+
+def test_redirect_to_private_address_is_rejected_before_following():
+    session = MagicMock()
+    session.head.return_value = _response(302, {"Location": "http://10.0.0.5/x.jpg"})
+    checked = []
+
+    def guard(url):
+        checked.append(url)
+        if "10.0.0.5" in url:
+            raise ValueError("SSRF Protection: private address")
+
+    extractor = ImageExtractor(session=session, url_guard=guard)
+    candidate = ImageCandidate(url="https://cdn.example.org/a.jpg", source="feed")
+
+    assert extractor.validate_image(candidate) is False
+    assert checked == ["https://cdn.example.org/a.jpg", "http://10.0.0.5/x.jpg"]
+    session.head.assert_called_once_with(
+        "https://cdn.example.org/a.jpg", timeout=5, allow_redirects=False
+    )
+
+
+def test_safe_redirect_is_followed_and_validated():
+    session = MagicMock()
+    session.head.side_effect = [
+        _response(301, {"Location": "/img/a.jpg"}),
+        _image_ok(),
+    ]
+    checked = []
+    extractor = ImageExtractor(session=session, url_guard=checked.append)
+    candidate = ImageCandidate(url="https://example.org/old.jpg", source="dom")
+
+    assert extractor.validate_image(candidate) is True
+    assert checked == ["https://example.org/old.jpg", "https://example.org/img/a.jpg"]
+
+
+def test_redirect_loop_is_bounded():
+    session = MagicMock()
+    session.head.return_value = _response(302, {"Location": "/again"})
+    extractor = ImageExtractor(session=session, url_guard=lambda url: None)
+    candidate = ImageCandidate(url="https://example.org/loop.jpg", source="dom")
+
+    assert extractor.validate_image(candidate) is False
+    assert session.head.call_count == MAX_IMAGE_REDIRECTS + 1
+
+
+def test_unparsable_content_length_is_rejected():
+    session = MagicMock()
+    session.head.return_value = _response(
+        200, {"Content-Type": "image/jpeg", "Content-Length": "lots"}
+    )
+    extractor = ImageExtractor(session=session, url_guard=lambda url: None)
+    candidate = ImageCandidate(url="https://example.org/a.jpg", source="dom")
+
+    assert extractor.validate_image(candidate) is False

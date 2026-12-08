@@ -9,7 +9,6 @@ Rate-limit aware:
 """
 
 import json
-import random
 import re
 import time
 from typing import Any, Dict, Generator, Optional, Union
@@ -17,6 +16,9 @@ from typing import Any, Dict, Generator, Optional, Union
 import httpx
 import requests
 
+from news_collector.infrastructure.llm.errors import (  # noqa: F401  (re-export)
+    RateLimitError,
+)
 from news_collector.infrastructure.llm.model_registry import (
     NonCanonicalModelIdError,
     canonicalize_model_id,
@@ -29,24 +31,13 @@ from news_collector.infrastructure.llm.ollama_errors import (
 )
 from news_collector.infrastructure.llm.rate_limiter import (
     LLMRateLimiter,
+    exponential_backoff,
     redact_message,
 )
 from news_collector.utils.logger import get_logger
 
 logger = get_logger().create_module_logger("infrastructure.llm.provider")
 _NON_CANONICAL_WARNED: set[tuple[str, str, str]] = set()
-
-
-class RateLimitError(Exception):
-    """Raised when the provider returns 429 and the circuit breaker is open."""
-
-    def __init__(
-        self,
-        message: str = "LLM rate limit exceeded",
-        retry_after: Optional[float] = None,
-    ):
-        super().__init__(message)
-        self.retry_after = retry_after
 
 
 class OllamaProvider:
@@ -189,8 +180,7 @@ class OllamaProvider:
     def _backoff_delay(
         attempt: int, base: float = 2.0, cap: float = 15.0, jitter: float = 1.5
     ) -> float:
-        delay = min(cap, base * (2.0**attempt))
-        return delay + random.uniform(0, jitter)  # noqa: S311
+        return exponential_backoff(attempt, base=base, cap=cap, jitter=jitter)
 
     @staticmethod
     def _is_429_response(response: requests.Response) -> bool:
