@@ -119,11 +119,16 @@ class TestS1RefactorSafety:
         assert report["summary"] == {"test": "ok"}
 
     @pytest.mark.asyncio
-    async def test_collector_dispatch_paths(self, system):
+    async def test_collector_dispatch_paths(self, system, tmp_path, monkeypatch):
         """
         Contract: Pipeline delegates to collector.collect_from_multiple_sources_async
         if available, falling back to sync.
         """
+        # Plan 247: keep the report's health export out of the repo's data/.
+        monkeypatch.setattr(
+            "news_collector.system.reporter.SOURCE_HEALTH_EXPORT_PATH",
+            tmp_path / "source_health.json",
+        )
         system.initialize()
 
         # Case A: Async Collector

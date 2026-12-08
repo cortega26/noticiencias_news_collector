@@ -1,6 +1,7 @@
 import json
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -10,14 +11,14 @@ from news_collector.logic.workflows.refinery_engine import RefineryEngine
 
 
 class TestPolicyIntegrity:
-
     @pytest.fixture
-    def mock_components(self):
+    def mock_components(self, tmp_path):
         db = MagicMock()
         db.get_canonical_slug.return_value = None
         git = MagicMock()
         editor = MagicMock()
         config = MagicMock()
+        config.paths = SimpleNamespace(data_dir=str(tmp_path))
         config.app.editorial_mode = "standard"
         config.app.policy_integrity_mode = "enforced"
         return db, git, editor, config

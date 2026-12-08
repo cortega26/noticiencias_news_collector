@@ -416,6 +416,17 @@ def get_runtime_config() -> RuntimeConfigSnapshot:
     return _CURRENT_SNAPSHOT
 
 
+def runtime_data_path(*parts: str) -> Path:
+    """Path under the configured ``paths.data_dir``.
+
+    Runtime files (caches, metrics, exports) resolve here instead of a
+    hard-coded ``data/`` relative to the working directory, so one setting
+    (``NOTICIENCIAS__PATHS__DATA_DIR``) relocates all of them; the test
+    suite uses it to keep every write outside the repository (plan 247).
+    """
+    return Path(get_runtime_config().data_dir).joinpath(*parts)
+
+
 def get_config() -> Any:
     if _CONFIG_STATE is None:
         refresh_runtime_config()

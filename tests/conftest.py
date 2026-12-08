@@ -15,8 +15,26 @@ os.environ.setdefault(
     "NOTICIENCIAS_DEFAULT_ENV_PATH",
     os.path.join(os.path.dirname(__file__), "_no_such_dir", ".env"),
 )
+# Plan 247: every runtime file (SQLite DB, metrics, caches, exports) resolves
+# under paths.data_dir; pointing it at a per-session temp dir keeps the suite
+# out of the repo's data/ even on a fresh checkout. Set before any
+# news_collector import so the first config refresh already sees it;
+# subprocesses inherit it. Each xdist worker gets its own directory.
+import tempfile  # noqa: E402
 
+_TEST_DATA_ROOT = tempfile.mkdtemp(prefix="noticiencias-tests-")
+os.environ.setdefault(
+    "NOTICIENCIAS__PATHS__DATA_DIR", os.path.join(_TEST_DATA_ROOT, "data")
+)
+os.environ.setdefault(
+    "NOTICIENCIAS__DATABASE__PATH",
+    os.path.join(_TEST_DATA_ROOT, "data", "news_v3.db"),
+)
+
+import shutil
 import sqlite3
+import time
+from pathlib import Path
 
 import pytest
 
@@ -203,10 +221,99 @@ def mock_article_payload():
     }
 
 
+# --- Plan 247: tests never write inside the repository ---------------------
+# Every test must write under ``tmp_path``. A session-level guard records the
+# start time and, at the end, lists files created or modified anywhere in the
+# checkout (outside tool caches). Any hit fails the run, so a leak like the
+# former ``MagicMock/mock.paths.data_dir/`` tree (333 MB) cannot come back.
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_REPO_WRITE_IGNORED_DIRS = frozenset(
+    {
+        ".git",
+        ".venv",
+        ".test_venv",
+        "node_modules",
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".hypothesis",
+        "mutants",
+    }
+)
+_REPO_WRITE_IGNORED_PREFIXES = (".coverage",)
+# Deliberate tool outputs: coverage (`make typecheck`, `make coverage-full`)
+# and JUnit XML (`make perf`). The directory is git-ignored.
+_REPO_WRITE_IGNORED_PATHS = (Path("reports"),)
+_session_started_at: float | None = None
+
+
+def _is_ignored_repo_file(name: str, relative: Path) -> bool:
+    return name.startswith(_REPO_WRITE_IGNORED_PREFIXES) or any(
+        relative.is_relative_to(p) for p in _REPO_WRITE_IGNORED_PATHS
+    )
+
+
+def _modified_since(path: Path, started_at: float) -> bool:
+    try:
+        return path.stat().st_mtime >= started_at
+    except FileNotFoundError:  # removed by the test that created it
+        return False
+
+
+def _files_written_since(started_at: float) -> list[Path]:
+    written: list[Path] = []
+    for dirpath, dirnames, filenames in os.walk(_REPO_ROOT):
+        dirnames[:] = [d for d in dirnames if d not in _REPO_WRITE_IGNORED_DIRS]
+        for name in filenames:
+            path = Path(dirpath, name)
+            relative = path.relative_to(_REPO_ROOT)
+            if not _is_ignored_repo_file(name, relative) and _modified_since(
+                path, started_at
+            ):
+                written.append(relative)
+    return sorted(written)
+
+
+def _is_xdist_worker(session) -> bool:
+    return hasattr(session.config, "workerinput")
+
+
+def pytest_sessionstart(session):
+    global _session_started_at
+    if not _is_xdist_worker(session):
+        # Whole-second floor: some filesystems store coarse mtimes.
+        _session_started_at = float(int(time.time()))
+
+
+def _check_repo_writes(session) -> None:
+    if _session_started_at is None or _is_xdist_worker(session):
+        return
+    if os.environ.get("NOTICIENCIAS_ALLOW_REPO_WRITES") == "1":
+        return
+    written = _files_written_since(_session_started_at)
+    if not written:
+        return
+    shown = "\n".join(f"  {path}" for path in written[:30])
+    more = f"\n  ... and {len(written) - 30} more" if len(written) > 30 else ""
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    message = (
+        "Tests wrote files inside the repository (use tmp_path; plan 247):\n"
+        f"{shown}{more}"
+    )
+    if reporter is not None:
+        reporter.write_line(message, red=True)
+    else:
+        print(message)
+    session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
 def pytest_sessionfinish(session, exitstatus):
     """Clean up sqlite connections after all tests to prevent ResourceWarnings."""
     import gc
     import logging
+
+    _check_repo_writes(session)
 
     try:
         from news_collector.observability.enrichment_metrics_store import (
@@ -228,3 +335,10 @@ def pytest_sessionfinish(session, exitstatus):
                 obj.close()
             except sqlite3.Error:
                 pass
+
+    # Plan 247: the per-session data dir is disposable; a leftover temp dir
+    # is harmless, so a failed removal is reported but does not fail the run.
+    try:
+        shutil.rmtree(_TEST_DATA_ROOT)
+    except OSError as exc:
+        logging.warning("Could not remove test data dir %s: %s", _TEST_DATA_ROOT, exc)

@@ -17,6 +17,7 @@ def test_process_single_article_records_attempt_and_exact_artifact_hash(tmp_path
     mock_editor = MagicMock()
     mock_editor.process_article.return_value = "---\nslug: test-slug\n---\nContent"
     mock_config = MagicMock()
+    mock_config.paths = SimpleNamespace(data_dir=str(tmp_path / "data"))
     mock_config.github = SimpleNamespace(target_repo_url="http://github.com/target")
     mock_config.app.policy_integrity_mode = "disabled"
 

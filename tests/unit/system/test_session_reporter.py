@@ -8,6 +8,16 @@ import pytest
 from news_collector.system.reporter import SessionReporter
 
 
+@pytest.fixture(autouse=True)
+def _source_health_export_in_tmp(tmp_path):
+    # Plan 247: the report's health export must not land in the repo's data/.
+    with patch(
+        "news_collector.system.reporter.SOURCE_HEALTH_EXPORT_PATH",
+        tmp_path / "exports" / "source_health.json",
+    ):
+        yield
+
+
 @pytest.fixture
 def system():
     sys = MagicMock()

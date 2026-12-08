@@ -3,6 +3,7 @@ import shutil
 import unittest
 from unittest.mock import MagicMock, patch
 
+from news_collector.config.settings import runtime_data_path
 from news_collector.enrichment.host_pacer import HostPacer
 from news_collector.enrichment.router import EnrichmentStrategyRouter
 from news_collector.enrichment.strategy_lock_manager import StrategyLockManager
@@ -23,7 +24,7 @@ class TestContinuousInvariants(unittest.TestCase):
         EnrichmentMetricsStore._instance = None
         StrategyLockManager._instance = None
 
-        self.test_dir = "data/metrics/test_invariants"
+        self.test_dir = str(runtime_data_path("metrics", "test_invariants"))
         if os.path.exists(self.test_dir):
             shutil.rmtree(self.test_dir)
         self.lock_file = "news_collector/config/test_invariant_locks.yaml"
@@ -67,7 +68,9 @@ class TestContinuousInvariants(unittest.TestCase):
             # Init Store (which inits DB)
             store = EnrichmentMetricsStore()
 
-            expected_path = "data/metrics/production/enrichment_metrics.db"
+            expected_path = str(
+                runtime_data_path("metrics", "production", "enrichment_metrics.db")
+            )
             self.assertEqual(
                 store.db_path,
                 expected_path,

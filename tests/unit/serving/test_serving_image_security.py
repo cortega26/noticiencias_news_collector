@@ -18,7 +18,7 @@ def test_serving_image_pins_production_environment():
     ), "Dockerfile.serving must pin NOTICIENCIAS__APP__ENVIRONMENT=production"
 
 
-def test_admin_routes_fail_closed_in_the_image_environment():
+def test_admin_routes_fail_closed_in_the_image_environment(tmp_path):
     """Same env the image sets, no ADMIN_API_KEY: admin must answer 503, not 200.
 
     Runs in a fresh interpreter: the runtime config is cached per process, so an
@@ -32,6 +32,8 @@ def test_admin_routes_fail_closed_in_the_image_environment():
     )
     env = {k: v for k, v in os.environ.items() if k != "ADMIN_API_KEY"}
     env["NOTICIENCIAS__APP__ENVIRONMENT"] = "production"
+    # Plan 247: never open the repository database from a test.
+    env["NOTICIENCIAS__DATABASE__PATH"] = str(tmp_path / "news.db")
     result = subprocess.run(  # noqa: S603 - fixed argv, test-only
         [sys.executable, "-c", code],
         cwd=ROOT,

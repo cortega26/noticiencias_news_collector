@@ -1,5 +1,6 @@
 import asyncio
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin
 
@@ -128,13 +129,20 @@ class HeadlessCollector(BaseCollector):
             articles_found = len(articles_data)
 
             if articles_found == 0:
+                # Plan 247: the dump goes to the configured logs directory,
+                # one file per source, never to the process working directory.
                 content = await page.content()
-                with open("debug_headless.html", "w") as f:
-                    f.write(content)
+                dump_path = (
+                    Path(get_runtime_config().logs_dir)
+                    / "headless"
+                    / f"empty_{source_id}.html"
+                )
+                dump_path.parent.mkdir(parents=True, exist_ok=True)
+                dump_path.write_text(content, encoding="utf-8")
                 self._emit_log(
                     "warning",
                     "collector.headless.empty_result",
-                    details={"dump_saved": "debug_headless.html"},
+                    details={"dump_saved": str(dump_path)},
                 )
 
             for article in articles_data:

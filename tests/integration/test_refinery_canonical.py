@@ -19,6 +19,7 @@ class TestRefineryCanonical:
         db.get_publishing_state.return_value = None  # B-01: No publishing recovery
         editor = MagicMock()
         config = MagicMock()
+        config.paths = SimpleNamespace(data_dir=str(tmp_path))
         config.app.policy_integrity_mode = "disabled"
         config.llm_rate_limiting = {"max_concurrent_requests": 1}
         config.github = SimpleNamespace(target_repo_url="https://github.com/owner/repo")

@@ -79,7 +79,7 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 
 from news_collector.config import settings as config_settings
 from news_collector.config.runtime import is_explicit_development
-from news_collector.config.settings import get_runtime_config
+from news_collector.config.settings import get_runtime_config, runtime_data_path
 from news_collector.contracts.adapters import project_source
 from news_collector.contracts.admin import (
     AdminAnalyticsEnvelope,
@@ -156,7 +156,17 @@ logger = get_logger().create_module_logger("serving.api")
 
 # Collector export artifact consumed by the admin source-health endpoint.
 # Overridable in tests via monkeypatch.
-ADMIN_SOURCE_HEALTH_PATH = "data/exports/source_health.json"
+# None means "<paths.data_dir>/exports/source_health.json" (the path the
+# SessionReporter writes); tests may pin a path.
+ADMIN_SOURCE_HEALTH_PATH: Optional[str] = None
+
+
+def _admin_source_health_path() -> Path:
+    if ADMIN_SOURCE_HEALTH_PATH is not None:
+        return Path(ADMIN_SOURCE_HEALTH_PATH)
+    return runtime_data_path("exports", "source_health.json")
+
+
 SOURCE_HEALTH_STALE_AFTER = timedelta(hours=96)
 SOURCE_HEALTH_MAX_BODY_BYTES = 1024 * 1024
 
@@ -2004,7 +2014,7 @@ def create_app(  # noqa: C901
         _: None = Depends(verify_source_health_ingest_token),
     ) -> AdminSourceHealthIngestResult:
         try:
-            write_source_health_snapshot(Path(ADMIN_SOURCE_HEALTH_PATH), snapshot)
+            write_source_health_snapshot(_admin_source_health_path(), snapshot)
         except OSError as exc:
             logger.error("Failed to store source health snapshot: {}", exc)
             raise HTTPException(
@@ -2023,7 +2033,7 @@ def create_app(  # noqa: C901
         manager: DatabaseManager = Depends(get_db),
         _: None = Depends(verify_admin_token),
     ) -> AdminSourceHealthEnvelope:
-        health_path = Path(ADMIN_SOURCE_HEALTH_PATH)
+        health_path = _admin_source_health_path()
         if not health_path.exists():
             return AdminSourceHealthEnvelope(status="missing")
         try:

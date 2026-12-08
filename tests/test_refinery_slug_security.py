@@ -8,11 +8,12 @@ import pytest
 from news_collector.logic.workflows.refinery_engine import RefineryEngine
 
 
-def _make_engine():
+def _make_engine(data_dir):
     with patch(
         "news_collector.logic.workflows.refinery_engine.EditorialAuditor"
     ) as MockAuditorClass:
         mock_config = MagicMock()
+        mock_config.paths = SimpleNamespace(data_dir=str(data_dir))
         mock_config.app.policy_integrity_mode = "disabled"
         mock_config.app.editorial_mode = "standard"
         mock_config.github = SimpleNamespace(
@@ -23,8 +24,8 @@ def _make_engine():
         return engine
 
 
-def test_extract_slug_sanitization():
-    engine = _make_engine()
+def test_extract_slug_sanitization(tmp_path):
+    engine = _make_engine(tmp_path)
     test_cases = [
         ("slug: ../../../etc/passwd", "etc-passwd"),
         ("slug: ..\\\\..\\\\secret", "secret"),
@@ -38,13 +39,13 @@ def test_extract_slug_sanitization():
         assert engine._extract_slug(content, "fallback") == expected
 
 
-def test_extract_slug_empty_uses_fallback():
-    engine = _make_engine()
+def test_extract_slug_empty_uses_fallback(tmp_path):
+    engine = _make_engine(tmp_path)
     assert engine._extract_slug("slug: !@#$%^&*()", "fallback") == "article-fallback"
 
 
 def test_slug_collision_handled(tmp_path):
-    engine = _make_engine()
+    engine = _make_engine(tmp_path / "engine-data")
     engine.db.get_canonical_slug.return_value = None
     engine.db.get_publishing_state.return_value = None  # B-01: No publishing recovery
     engine.git = MagicMock()

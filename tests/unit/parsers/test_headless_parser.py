@@ -166,3 +166,41 @@ async def test_headless_saves_validated_model_not_raw_dict(headless_collector):
                     assert isinstance(saved_arg, CollectorArticleModel)
                     assert saved_arg.word_count >= 1
                     assert saved_arg.reading_time_minutes >= 1
+
+
+@pytest.mark.asyncio
+async def test_empty_result_dump_goes_to_the_logs_dir(headless_collector, tmp_path):
+    """Plan 247: the debug dump of an empty page lands in the configured logs
+    directory (one file per source), never in the process working directory."""
+    mock_browser = AsyncMock()
+    mock_context = AsyncMock()
+    mock_page = AsyncMock()
+    headless_collector.browser = mock_browser
+    mock_browser.new_context.return_value = mock_context
+    mock_context.new_page.return_value = mock_page
+    mock_page.content.return_value = "<html>nothing here</html>"
+    mock_page.query_selector_all.return_value = []
+    runtime = MagicMock(logs_dir=tmp_path / "logs")
+
+    with (
+        patch.object(headless_collector, "_ensure_browser", new_callable=AsyncMock),
+        patch.object(headless_collector, "_wait_for_challenge", new_callable=AsyncMock),
+        patch.object(headless_collector, "_emit_log") as emit_log,
+        patch(
+            "news_collector.collectors.headless_collector.get_runtime_config",
+            return_value=runtime,
+        ),
+    ):
+        result = await headless_collector.collect_from_source_async(
+            "src_empty", {"url": "https://example.com/news"}
+        )
+
+    dump = tmp_path / "logs" / "headless" / "empty_src_empty.html"
+    assert result["success"] is True
+    assert result["articles_found"] == 0
+    assert dump.read_text(encoding="utf-8") == "<html>nothing here</html>"
+    emit_log.assert_any_call(
+        "warning",
+        "collector.headless.empty_result",
+        details={"dump_saved": str(dump)},
+    )
