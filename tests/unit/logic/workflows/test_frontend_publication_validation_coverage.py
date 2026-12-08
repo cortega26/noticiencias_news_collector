@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from news_collector.logic.workflows import frontend_publication_validation as fpv
 from news_collector.logic.workflows.frontend_publication_validation import (
     _classify_failure,
     _cleanup_fixture,
@@ -168,7 +169,9 @@ def test_stage_fixture_failure_writes_summary(tmp_path: Path) -> None:
 
 
 def test_record_check_stdout_stderr_and_failure(tmp_path: Path) -> None:
-    def runner(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    def runner(
+        command: list[str], cwd: Path, timeout: float
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(command, 1, stdout="out", stderr="err")
 
     result = _record_check("lint", ["npm", "run", "lint"], tmp_path, runner)
@@ -183,7 +186,9 @@ def test_run_current_state_without_post_path(tmp_path: Path) -> None:
     posts_dir = tmp_path / "src" / "content" / "posts"
     posts_dir.mkdir(parents=True)
 
-    def runner(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    def runner(
+        command: list[str], cwd: Path, timeout: float
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(command, 0, stdout="ok", stderr="")
 
     summary = run_frontend_publication_validation(
@@ -322,3 +327,53 @@ def test_classify_failure_real_tag_errors_still_taxonomy() -> None:
     assert _classify_failure("lint", "[check:tags] 2 post(s) have tag errors:") == (
         "taxonomy_contract_violation"
     )
+
+
+def test_hung_check_fails_the_gate_with_a_timeout_cause(tmp_path):
+    """Plan 246: TimeoutExpired is a failed check, never an unbounded wait."""
+    seen: list[tuple[str, float]] = []
+
+    def runner(command: list[str], cwd: Path, timeout: float):
+        seen.append((command[-1], timeout))
+        if command[-1] == "build":
+            # Builds the exception object only; nothing is executed.
+            raise subprocess.TimeoutExpired(  # nosemgrep
+                cmd=command, timeout=timeout, stderr=b".."
+            )
+        # A result object for the fake runner; nothing is executed.
+        return subprocess.CompletedProcess(  # nosemgrep
+            command, 0, stdout="", stderr=""
+        )
+
+    summary = fpv.run_frontend_publication_validation(
+        tmp_path,
+        command_runner=runner,
+        stage_fixture=False,
+        install_dependencies=True,
+    )
+
+    assert summary.success is False
+    assert summary.overall_failure_class == "frontend_check_timeout"
+    build = summary.checks[-1]
+    assert build.name == "build"
+    assert build.failure_class == "frontend_check_timeout"
+    assert "timeout: npm run build exceeded 3600s" in build.stderr
+    timeouts = dict(seen)
+    assert timeouts["--legacy-peer-deps"] == 3600  # npm ci
+    assert timeouts["lint"] == fpv.DEFAULT_CHECK_TIMEOUT_SECONDS
+
+
+def test_default_runner_passes_the_timeout_to_subprocess(tmp_path, monkeypatch):
+    captured = {}
+
+    def fake_run(*args, **kwargs):
+        captured.update(kwargs)
+        # A result object for the fake subprocess.run; nothing is executed.
+        return subprocess.CompletedProcess(  # nosemgrep
+            args[0], 0, stdout="", stderr=""
+        )
+
+    monkeypatch.setattr(fpv.subprocess, "run", fake_run)
+    fpv._default_command_runner(["npm", "run", "lint"], tmp_path, 42)
+
+    assert captured["timeout"] == 42

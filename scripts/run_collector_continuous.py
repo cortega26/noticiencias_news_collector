@@ -8,6 +8,8 @@ to prevent memory leaks (especially from Playwright/Chromium).
 Configuration:
     COLLECTION_INTERVAL_SECONDS (int): Seconds to sleep between runs (default: 600)
     MAX_CONSECUTIVE_FAILURES (int): Max allowed consecutive failures before exit (default: 5)
+    COLLECTION_CYCLE_TIMEOUT_SECONDS (int): A cycle still running after this many
+        seconds is killed and counted as a failure (default: 5400)
 """
 
 import logging
@@ -41,12 +43,16 @@ def main() -> int:
     smoke_mode = _is_smoke_mode_enabled()
     default_max_failures = "1" if smoke_mode else "5"
     max_failures = int(os.getenv("MAX_CONSECUTIVE_FAILURES", default_max_failures))
+    # Plan 246: a hung cycle (stalled feed, stuck browser) must not stop the
+    # loop forever; it is killed and counts as a failure.
+    cycle_timeout = int(os.getenv("COLLECTION_CYCLE_TIMEOUT_SECONDS", "5400"))
     consecutive_failures = 0
 
     logger.info("🚀 Starting Continuous Collector")
     logger.info(f"   Mode: {'smoke' if smoke_mode else 'continuous'}")
     logger.info(f"   Interval: {interval} seconds")
     logger.info(f"   Max Failures: {max_failures}")
+    logger.info(f"   Cycle timeout: {cycle_timeout} seconds")
     logger.info(f"   Environment: {os.getenv('RUN_ENVIRONMENT', 'production')}")
 
     while True:
@@ -61,6 +67,7 @@ def main() -> int:
                 _build_cycle_command(smoke_mode),
                 capture_output=False,  # Let it print to stdout/stderr
                 check=False,
+                timeout=cycle_timeout,
             )
 
             duration = time.time() - start_time
@@ -78,6 +85,14 @@ def main() -> int:
                     f"   Consecutive failures: {consecutive_failures}/{max_failures}"
                 )
 
+        except subprocess.TimeoutExpired:
+            consecutive_failures += 1
+            logger.error(
+                f"❌ Cycle killed after exceeding its {cycle_timeout}s timeout"
+            )
+            logger.warning(
+                f"   Consecutive failures: {consecutive_failures}/{max_failures}"
+            )
         except Exception as e:
             consecutive_failures += 1
             logger.error(f"❌ infrastructure error: {e}")

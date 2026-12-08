@@ -437,7 +437,7 @@ def test_frontend_validation_writes_marker_after_successful_install(tmp_path) ->
     marker = tmp_path / "runtime" / "frontend_deps" / "marker.json"
     executed: list = []
 
-    def runner(command, cwd):
+    def runner(command, cwd, timeout):
         executed.append(list(command))
         if list(command)[:2] == ["npm", "ci"]:
             # A real `npm ci` materialises node_modules.
@@ -480,7 +480,7 @@ def test_frontend_validation_does_not_write_marker_when_install_fails(
     checkout = _make_frontend_checkout(tmp_path)
     marker = tmp_path / "runtime" / "frontend_deps" / "marker.json"
 
-    def runner(command, cwd):
+    def runner(command, cwd, timeout):
         returncode = 1 if list(command)[:2] == ["npm", "ci"] else 0
         return subprocess.CompletedProcess(
             args=list(command), returncode=returncode, stdout="", stderr="boom"
@@ -502,7 +502,7 @@ def test_frontend_validation_does_not_write_marker_when_install_fails(
 def test_frontend_validation_skips_install_when_told_to(tmp_path) -> None:
     checkout = _make_frontend_checkout(tmp_path)
 
-    def runner(command, cwd):
+    def runner(command, cwd, timeout):
         return subprocess.CompletedProcess(
             args=list(command), returncode=0, stdout="ok", stderr=""
         )

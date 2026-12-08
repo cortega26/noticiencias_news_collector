@@ -51,7 +51,9 @@ def test_frontend_publication_validation_success_restores_workspace(tmp_path: Pa
     original_manifest = manifest_path.read_text(encoding="utf-8")
     executed_commands: list[list[str]] = []
 
-    def runner(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    def runner(
+        command: list[str], cwd: Path, timeout: float
+    ) -> subprocess.CompletedProcess[str]:
         executed_commands.append(command)
         assert cwd == frontend_root
         fixture_path = posts_dir / FIXTURE_POST_FILENAME
@@ -92,7 +94,9 @@ def test_frontend_publication_validation_success_restores_workspace(tmp_path: Pa
 def test_frontend_publication_validation_classifies_build_failures(tmp_path: Path):
     frontend_root = _prepare_frontend_root(tmp_path)
 
-    def runner(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    def runner(
+        command: list[str], cwd: Path, timeout: float
+    ) -> subprocess.CompletedProcess[str]:
         if command == ["npm", "run", "build"]:
             return subprocess.CompletedProcess(
                 command,
@@ -145,7 +149,9 @@ def test_frontend_publication_validation_current_state_does_not_stage_fixture(
     post_path.write_text("---\ntitle: Real\n---\nBody", encoding="utf-8")
     executed_commands: list[list[str]] = []
 
-    def runner(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    def runner(
+        command: list[str], cwd: Path, timeout: float
+    ) -> subprocess.CompletedProcess[str]:
         executed_commands.append(command)
         assert cwd == frontend_root
         assert post_path.exists()

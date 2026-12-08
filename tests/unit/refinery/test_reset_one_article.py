@@ -58,7 +58,7 @@ class TestResetOneArticle:
         mock_repo.index.remove.assert_called_once()
         assert not article.file_path.exists()  # file was unlinked
         mock_repo.index.commit.assert_called_once()
-        mock_repo.remotes.origin.push.assert_called_once()
+        mock_repo.git.push.assert_called_once()
 
         # DB rows were deleted (after push succeeded)
         mock_db.delete_article.assert_called_once_with("2026-01-15-test")
@@ -98,7 +98,7 @@ class TestResetOneArticle:
         """
         article = _make_article(tmp_path)
         mock_repo = MagicMock()
-        mock_repo.remotes.origin.push.side_effect = RuntimeError("network error")
+        mock_repo.git.push.side_effect = RuntimeError("network error")
         mock_db = MagicMock()
 
         with patch("apps.refinery.published_content.git.Repo", return_value=mock_repo):
@@ -111,7 +111,7 @@ class TestResetOneArticle:
         # Commit happened (local)
         mock_repo.index.commit.assert_called_once()
         # Push failed
-        mock_repo.remotes.origin.push.assert_called_once()
+        mock_repo.git.push.assert_called_once()
         # DB rows were NOT deleted — the divergence-bug fix
         mock_db.delete_article.assert_not_called()
 
@@ -140,7 +140,7 @@ class TestResetOneArticle:
         # index.remove was called but commit/push/DB delete were not
         mock_repo.index.remove.assert_called_once()
         mock_repo.index.commit.assert_not_called()
-        mock_repo.remotes.origin.push.assert_not_called()
+        mock_repo.git.push.assert_not_called()
         mock_db.delete_article.assert_not_called()
 
     def test_no_refinery_id_skips_db_delete(self, tmp_path: Path):
@@ -155,7 +155,7 @@ class TestResetOneArticle:
         # Git operations happened
         mock_repo.index.remove.assert_called_once()
         mock_repo.index.commit.assert_called_once()
-        mock_repo.remotes.origin.push.assert_called_once()
+        mock_repo.git.push.assert_called_once()
         # DB rows were NOT deleted (no refinery_id)
         mock_db.delete_article.assert_not_called()
 
@@ -198,7 +198,7 @@ class TestResetOneArticle:
             reset_one_article(tmp_path, article, mock_db)
 
         # Push succeeded
-        mock_repo.remotes.origin.push.assert_called_once()
+        mock_repo.git.push.assert_called_once()
         # DB delete was attempted but failed gracefully
         mock_db.delete_article.assert_called()
         # File was still unlinked

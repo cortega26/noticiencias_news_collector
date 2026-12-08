@@ -32,7 +32,9 @@ FIXTURE_IMAGE_FILENAME = "_smoke-test.png"
 _FIXTURE_REMOTE_IMAGE_LINE = "image: https://example.com/placeholder.jpg"
 _FIXTURE_LOCAL_IMAGE_LINE = f"image: ~/assets/images/{FIXTURE_IMAGE_FILENAME}"
 
-CommandRunner = Callable[[Sequence[str], Path], subprocess.CompletedProcess[str]]
+# (command, cwd, timeout_seconds) -> completed process; raises
+# subprocess.TimeoutExpired when the command outlives the timeout.
+CommandRunner = Callable[[Sequence[str], Path, float], subprocess.CompletedProcess[str]]
 
 # --- Production-path fixture generation ------------------------------------
 #
@@ -287,8 +289,33 @@ def render_fixture_markdown(
         )
 
 
+# Plan 246: every gate command has a ceiling, so a hung ``npm`` fails the
+# validation instead of blocking the admin worker forever. Measured on the
+# production host (publication_attempts/*.frontend_validation.json, Sep-Dec
+# 2026): build usually takes 150-600 s and once took 3126 s and still
+# succeeded; lint/validate/test steps stay under 70 s. The ceilings catch
+# hangs, not slow-but-healthy runs.
+CHECK_TIMEOUT_SECONDS: dict[str, int] = {
+    "npm_ci": 3600,
+    "build": 3600,
+}
+DEFAULT_CHECK_TIMEOUT_SECONDS = 600
+
+
+def _check_timeout_seconds(check_name: str) -> int:
+    return CHECK_TIMEOUT_SECONDS.get(check_name, DEFAULT_CHECK_TIMEOUT_SECONDS)
+
+
+def _decode_timeout_stream(stream: str | bytes | None) -> str:
+    if stream is None:
+        return ""
+    if isinstance(stream, bytes):
+        return stream.decode("utf-8", errors="replace")
+    return stream
+
+
 def _default_command_runner(
-    command: Sequence[str], cwd: Path
+    command: Sequence[str], cwd: Path, timeout: float
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603
         list(command),
@@ -296,6 +323,7 @@ def _default_command_runner(
         text=True,
         capture_output=True,
         check=False,
+        timeout=timeout,
     )
 
 
@@ -629,7 +657,30 @@ def _record_check(
     runner: CommandRunner,
 ) -> FrontendCheckResult:
     started = time.perf_counter()
-    completed = runner(command, cwd)
+    timeout = _check_timeout_seconds(name)
+    try:
+        completed = runner(command, cwd, timeout)
+    except subprocess.TimeoutExpired as exc:
+        duration = time.perf_counter() - started
+        logger.error(
+            "Frontend check {} timed out after {}s: {}",
+            name,
+            timeout,
+            " ".join(command),
+        )
+        return FrontendCheckResult(
+            name=name,
+            command=" ".join(command),
+            success=False,
+            returncode=-1,
+            duration_seconds=duration,
+            stdout=_decode_timeout_stream(exc.stdout),
+            stderr=(
+                f"timeout: {' '.join(command)} exceeded {timeout}s\n"
+                + _decode_timeout_stream(exc.stderr)
+            ),
+            failure_class="frontend_check_timeout",
+        )
     duration = time.perf_counter() - started
     output = f"{completed.stdout}\n{completed.stderr}".strip()
     success = int(completed.returncode) == 0
