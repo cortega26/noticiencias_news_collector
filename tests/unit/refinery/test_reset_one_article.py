@@ -48,10 +48,12 @@ class TestResetOneArticle:
         article = _make_article(tmp_path)
         mock_repo = MagicMock()
         mock_db = MagicMock()
+        mock_db.delete_article.return_value = True
 
         with patch("apps.refinery.published_content.git.Repo", return_value=mock_repo):
-            reset_one_article(tmp_path, article, mock_db)
+            deleted = reset_one_article(tmp_path, article, mock_db)
 
+        assert deleted is True
         # Git operations happened in order
         mock_repo.index.remove.assert_called_once()
         assert not article.file_path.exists()  # file was unlinked
@@ -59,9 +61,35 @@ class TestResetOneArticle:
         mock_repo.remotes.origin.push.assert_called_once()
 
         # DB rows were deleted (after push succeeded)
-        assert mock_db.delete_article.call_count == 2
+        mock_db.delete_article.assert_called_once_with("2026-01-15-test")
+
+    def test_reset_reports_a_db_row_that_was_not_deleted(self, tmp_path: Path):
+        """Plan 245: an article with lifecycle history keeps its DB row
+        (delete_article returns False); the reset says so instead of
+        claiming a full cleanup."""
+        article = _make_article(tmp_path)
+        mock_db = MagicMock()
+        mock_db.delete_article.return_value = False
+
+        with patch(
+            "apps.refinery.published_content.git.Repo", return_value=MagicMock()
+        ):
+            deleted = reset_one_article(tmp_path, article, mock_db)
+
+        assert deleted is False
+
+    def test_reset_reports_a_db_cleanup_that_raised(self, tmp_path: Path):
+        article = _make_article(tmp_path)
+        mock_db = MagicMock()
+        mock_db.delete_article.side_effect = RuntimeError("db locked")
+
+        with patch(
+            "apps.refinery.published_content.git.Repo", return_value=MagicMock()
+        ):
+            deleted = reset_one_article(tmp_path, article, mock_db)
+
+        assert deleted is False
         mock_db.delete_article.assert_any_call("2026-01-15-test")
-        mock_db.delete_article.assert_any_call("2026-01-15-test.md")
 
     def test_db_rows_not_deleted_if_push_fails(self, tmp_path: Path):
         """

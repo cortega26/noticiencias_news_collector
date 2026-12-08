@@ -2926,17 +2926,16 @@ def create_app(  # noqa: C901
             raise HTTPException(status_code=404, detail="Published article not found")
 
         try:
-            reset_one_article(snapshot.repo_root, article, manager)
+            db_row_deleted = reset_one_article(snapshot.repo_root, article, manager)
         except Exception as exc:
             logger.error("Unpublish failed for {}: {}", refinery_id, exc)
             raise HTTPException(
                 status_code=500, detail=f"Unpublish failed: {exc}"
             ) from exc
-        return AdminMutationResult(
-            status="ok",
-            detail=f"Unpublished {refinery_id}",
-            updated=1,
-        )
+        detail = f"Unpublished {refinery_id}"
+        if not db_row_deleted:
+            detail += "; its database row was kept (it has publication history)"
+        return AdminMutationResult(status="ok", detail=detail, updated=1)
 
     @app.post(
         "/v1/admin/content/bulk-reset",

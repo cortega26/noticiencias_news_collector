@@ -38,6 +38,10 @@ def _config() -> SimpleNamespace:
     )
 
 
+# Captured at import, before any test monkeypatches the module (plan 245).
+_REAL_SELECT_EXPORT_ARTICLES = pipeline_mod._select_export_articles
+
+
 def _valid_article(i: int = 77) -> dict:
     return {
         "id": i,
@@ -246,22 +250,28 @@ class TestLoadExportArticles:
         db.is_article_editorially_rejected.return_value = kwargs.get("rejected", False)
         return db
 
-    def test_unreadable_export_returns_empty(self, tmp_path):
-        assert (
+    def test_unreadable_export_raises(self, tmp_path):
+        # Plan 245: unreadable is a failure, not "no candidates".
+        with pytest.raises(pipeline_mod.ExportUnreadableError, match="missing.json"):
             pipeline_mod._load_export_articles(
                 tmp_path / "missing.json", MagicMock(), None
             )
-            == []
-        )
+
+    def test_truncated_export_raises(self, tmp_path):
+        p = tmp_path / "export.json"
+        p.write_text('{"articles": [{"id": 1', encoding="utf-8")
+        with pytest.raises(pipeline_mod.ExportUnreadableError, match="export.json"):
+            pipeline_mod._load_export_articles(p, MagicMock(), None)
 
     def test_legacy_list_payload(self, tmp_path):
         p = self._write(tmp_path, [_valid_article(1)])
         articles = pipeline_mod._load_export_articles(p, self._db(), None)
         assert len(articles) == 1
 
-    def test_unexpected_format_returns_empty(self, tmp_path):
+    def test_unexpected_format_raises(self, tmp_path):
         p = self._write(tmp_path, {"articles": "nope"})
-        assert pipeline_mod._load_export_articles(p, MagicMock(), None) == []
+        with pytest.raises(pipeline_mod.ExportUnreadableError, match="unexpected"):
+            pipeline_mod._load_export_articles(p, MagicMock(), None)
 
     def test_invalid_schema_version_treated_legacy(self, tmp_path):
         p = self._write(
@@ -291,12 +301,16 @@ class TestLoadExportArticles:
         articles = pipeline_mod._load_export_articles(p, self._db(in_flight=True), None)
         assert articles == []
 
-    def test_non_numeric_id_passes(self, tmp_path):
+    def test_non_numeric_id_is_not_a_candidate(self, tmp_path):
+        # Plan 245: without a numeric id the in-flight and plan-205 gates
+        # cannot run, so the entry must not reach publication.
         art = _valid_article(1)
         art["id"] = "legacy-title-id"
         p = self._write(tmp_path, {"articles": [art]})
-        articles = pipeline_mod._load_export_articles(p, self._db(), None)
-        assert len(articles) == 1
+        db = self._db()
+        articles = pipeline_mod._load_export_articles(p, db, None)
+        assert articles == []
+        db.is_article_editorially_rejected.assert_not_called()
 
     def test_ambiguous_source_names_disabled(self, tmp_path, monkeypatch):
         sources = {
@@ -477,12 +491,14 @@ class TestRunCollectorScript:
         assert system.exports == []
         assert system.shutdown_called
 
-    def test_initialize_failure_returns(self, monkeypatch):
+    def test_initialize_failure_raises(self, monkeypatch):
+        # Plan 245: a silent return would let the caller publish a stale export.
         system = _FakeSystem(initialize=False)
         monkeypatch.setattr(
             pipeline_mod, "create_system", lambda config_override=None: system
         )
-        pipeline_mod.run_collector_script(Path("/tmp/source"))
+        with pytest.raises(RuntimeError, match="initialization failed"):
+            pipeline_mod.run_collector_script(Path("/tmp/source"))
         assert system.shutdown_called is False
 
     def test_runtime_error_loop_conflict(self, monkeypatch):
@@ -498,15 +514,19 @@ class TestRunCollectorScript:
         monkeypatch.setattr(
             "news_collector.logic.workflows.publication_pipeline.logger.error", _err
         )
-        pipeline_mod.run_collector_script(Path("/tmp/source"))
+        with pytest.raises(RuntimeError, match="event loop"):
+            pipeline_mod.run_collector_script(Path("/tmp/source"))
         assert any("Async loop conflict" in m for m in captured)
 
-    def test_generic_exception_logged(self, monkeypatch):
+    def test_generic_exception_propagates(self, monkeypatch):
+        # Plan 245: the caller must see the failure instead of publishing
+        # from whatever export is already on disk.
         def _create(config_override=None):
             raise ValueError("collector exploded")
 
         monkeypatch.setattr(pipeline_mod, "create_system", _create)
-        pipeline_mod.run_collector_script(Path("/tmp/source"))
+        with pytest.raises(ValueError, match="collector exploded"):
+            pipeline_mod.run_collector_script(Path("/tmp/source"))
 
 
 # ---------------------------------------------------------------------------
@@ -768,3 +788,111 @@ class TestDeleteArticle:
         result = ref_main.delete_article({"refinery_id": "x"})
         assert result["status"] == "error"
         assert "clone boom" in result["message"]
+
+
+# ---------------------------------------------------------------------------
+# Plan 245: the publication pipeline fails loudly
+# ---------------------------------------------------------------------------
+
+
+class TestPublicationFailsLoudly:
+    def _db(self):
+        db = MagicMock()
+        db.is_article_in_flight_or_done.return_value = False
+        db.is_article_editorially_rejected.return_value = False
+        return db
+
+    def _export(self, path, payload):
+        path.write_text(
+            payload if isinstance(payload, str) else json.dumps(payload),
+            encoding="utf-8",
+        )
+        return path
+
+    def test_collector_failure_aborts_the_run(self, tmp_path, monkeypatch):
+        deps = _patch_main_deps(monkeypatch, tmp_path)
+        monkeypatch.setattr(
+            pipeline_mod, "_safe_clone_source_repo", lambda _g, _u, d: d
+        )
+
+        def _boom(*_a, **_k):
+            raise RuntimeError("collector exploded")
+
+        selected = []
+        monkeypatch.setattr(pipeline_mod, "run_collector_script", _boom)
+        monkeypatch.setattr(
+            pipeline_mod,
+            "_select_export_articles",
+            lambda *a, **k: selected.append(a) or ([], None),
+        )
+
+        result = ref_main.main(process_new_content=True)
+
+        assert result["status"] == "error"
+        assert "collector exploded" in result["message"]
+        assert selected == []  # no stale export is read
+        deps["engine"].process_articles.assert_not_called()
+
+    def test_unreadable_export_is_an_error_not_a_noop(self, tmp_path, monkeypatch):
+        _patch_main_deps(monkeypatch, tmp_path)
+        monkeypatch.setattr(
+            pipeline_mod, "_select_export_articles", _REAL_SELECT_EXPORT_ARTICLES
+        )
+        export = self._export(tmp_path / "export.json", '{"articles": [')
+
+        result = ref_main.main(export_path=str(export), process_new_content=True)
+
+        assert result["status"] == "error"
+        assert "export.json" in result["message"]
+
+    def test_corrupt_cloud_export_falls_back_to_a_valid_local_one(self, tmp_path):
+        cloned = self._export(tmp_path / "cloned.json", "{broken")
+        sibling = self._export(
+            tmp_path / "sibling.json", {"articles": [_valid_article(1)]}
+        )
+
+        articles, path = _REAL_SELECT_EXPORT_ARTICLES(cloned, sibling, self._db(), None)
+
+        assert path == sibling
+        assert len(articles) == 1
+
+    def test_unreadable_preferred_export_raises(self, tmp_path):
+        preferred = self._export(tmp_path / "preferred.json", "{broken")
+        sibling = self._export(
+            tmp_path / "sibling.json", {"articles": [_valid_article(1)]}
+        )
+
+        with pytest.raises(pipeline_mod.ExportUnreadableError, match="preferred"):
+            _REAL_SELECT_EXPORT_ARTICLES(
+                tmp_path / "absent.json",
+                sibling,
+                self._db(),
+                None,
+                preferred_path=preferred,
+            )
+
+    def test_every_export_unreadable_raises(self, tmp_path):
+        cloned = self._export(tmp_path / "cloned.json", "{broken")
+        sibling = self._export(tmp_path / "sibling.json", "[1, 2")
+
+        with pytest.raises(pipeline_mod.ExportUnreadableError, match="cloned"):
+            _REAL_SELECT_EXPORT_ARTICLES(cloned, sibling, self._db(), None)
+
+    def test_readable_exports_without_candidates_stay_a_noop(self, tmp_path):
+        cloned = self._export(tmp_path / "cloned.json", {"articles": []})
+
+        articles, path = _REAL_SELECT_EXPORT_ARTICLES(
+            cloned, tmp_path / "absent.json", self._db(), None
+        )
+
+        assert articles == []
+        assert path == cloned
+
+    def test_unreadable_cloud_export_is_never_the_selected_path(self, tmp_path):
+        cloned = self._export(tmp_path / "cloned.json", "{broken")
+        sibling = self._export(tmp_path / "sibling.json", {"articles": []})
+
+        articles, path = _REAL_SELECT_EXPORT_ARTICLES(cloned, sibling, self._db(), None)
+
+        assert articles == []
+        assert path == sibling

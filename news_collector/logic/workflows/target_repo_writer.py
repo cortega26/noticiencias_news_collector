@@ -35,6 +35,10 @@ from news_collector.utils.logger import get_logger
 logger = get_logger().create_module_logger("TargetRepoWriter")
 
 
+class ManifestUnreadableError(RuntimeError):
+    """The frontend refinery manifest exists but cannot be parsed (plan 245)."""
+
+
 @dataclass(frozen=True)
 class PendingImageAsset:
     """Image bytes resolved outside the target checkout, ready to materialize."""
@@ -172,12 +176,18 @@ class TargetRepoWriter:
         if manifest_path.exists():
             try:
                 data = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    raise ValueError(f"expected an object, got {type(data).__name__}")
                 self._manifest_cache = data
                 self._manifest_loaded = True
                 logger.info("Loaded refinery manifest with {} entries", len(data))
-            except Exception as e:
-                logger.error("Failed to load manifest: {}", e)
-                self._manifest_cache = {}
+            except (OSError, ValueError) as e:
+                # Plan 245: an unreadable manifest must stop the write.
+                # Continuing with an empty cache made the next update_manifest
+                # persist a one-entry manifest over the real one.
+                raise ManifestUnreadableError(
+                    f"Refinery manifest at {manifest_path} is unreadable: {e}"
+                ) from e
         else:
             self._manifest_cache = {}
         self._manifest_loaded = True
@@ -204,8 +214,9 @@ class TargetRepoWriter:
                 encoding="utf-8",
             )
             os.replace(str(tmp_path), str(manifest_path))
-        except Exception as e:
+        except OSError as e:
             logger.error("Failed to persist manifest: {}", e)
+            raise
 
     def find_existing_file(self, posts_dir: Path, article_id: str) -> Path | None:
         """

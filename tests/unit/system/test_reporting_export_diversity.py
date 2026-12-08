@@ -7,7 +7,9 @@ so a dominant source or topic cannot fill the publishable shortlist.
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -104,3 +106,39 @@ def test_export_rerank_is_deterministic(
     first = reporting.export_latest_articles(_system(articles, monkeypatch), limit=6)
     second = reporting.export_latest_articles(_system(articles, monkeypatch), limit=6)
     assert [a["id"] for a in first["articles"]] == [a["id"] for a in second["articles"]]
+
+
+# --- Plan 245: the export file is replaced atomically ----------------------
+
+
+def test_export_file_is_written_atomically(tmp_path, monkeypatch):
+    system = _system([_article(1, "a", 0.9)], monkeypatch)
+    system.logger = MagicMock()
+    export_path = tmp_path / "exports" / "latest.json"
+
+    payload = reporting.export_latest_articles(system, file_path=str(export_path))
+
+    assert json.loads(export_path.read_text(encoding="utf-8")) == payload
+    assert not (export_path.parent / ".latest.json.tmp").exists()
+    system.logger.create_module_logger.assert_called_with("system")
+
+
+def test_interrupted_replace_keeps_previous_export_and_drops_temp(
+    tmp_path, monkeypatch
+):
+    system = _system([_article(1, "a", 0.9)], monkeypatch)
+    system.logger = MagicMock()
+    export_path = tmp_path / "latest.json"
+    export_path.write_text("previous export", encoding="utf-8")
+
+    def _replace_fails(*_args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(reporting.os, "replace", _replace_fails)
+
+    with pytest.raises(OSError, match="disk full"):
+        reporting.export_latest_articles(system, file_path=str(export_path))
+
+    assert export_path.read_text(encoding="utf-8") == "previous export"
+    assert not (tmp_path / ".latest.json.tmp").exists()
+    system.logger.log_error_with_context.assert_called_once()

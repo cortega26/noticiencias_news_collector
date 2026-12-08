@@ -4,6 +4,7 @@ Desacoplado de NewsCollectorSystem para reducir acoplamiento y tamaño de objeto
 """
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -126,17 +127,22 @@ def export_latest_articles(
         export_payload["exported_at"] = datetime.now(timezone.utc).isoformat()
 
         if file_path:
-            path_obj = (
-                Path(json.dumps(file_path).strip('"'))
-                if not isinstance(file_path, Path)
-                else file_path
-            )
-            # Ensure we handle the path correctly whether string or Path
             path_obj = Path(file_path)
             path_obj.parent.mkdir(parents=True, exist_ok=True)
 
-            with open(path_obj, "w", encoding="utf-8") as f:
-                json.dump(export_payload, f, indent=2, ensure_ascii=False)
+            # Plan 245: write a sibling temp file and swap it in, so a crash
+            # never leaves a truncated export for the publication pipeline.
+            tmp_obj = path_obj.with_name(f".{path_obj.name}.tmp")
+            try:
+                with open(tmp_obj, "w", encoding="utf-8") as f:
+                    json.dump(export_payload, f, indent=2, ensure_ascii=False)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_obj, path_obj)
+            except BaseException:
+                # The previous export stays intact; drop the partial temp file.
+                tmp_obj.unlink(missing_ok=True)
+                raise
 
             if system.logger:
                 system.logger.create_module_logger("system").info(

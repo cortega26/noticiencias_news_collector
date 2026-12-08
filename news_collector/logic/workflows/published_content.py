@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -194,10 +195,14 @@ def _load_refinery_manifest(manifest_path: Path) -> dict[str, str]:
 
 
 def _write_refinery_manifest(manifest_path: Path, entries: dict[str, str]) -> None:
-    manifest_path.write_text(
+    # Plan 245: temp file + os.replace, like TargetRepoWriter.update_manifest,
+    # so an interrupted write never leaves a truncated manifest behind.
+    tmp_path = manifest_path.with_name(f".{manifest_path.name}.tmp")
+    tmp_path.write_text(
         json.dumps(dict(sorted(entries.items())), indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
+    os.replace(tmp_path, manifest_path)
 
 
 def prune_refinery_manifest_for_post(
@@ -657,7 +662,7 @@ def reset_one_article(
     repo_root: Path,
     article: PublishedArticleRecord,
     db_manager: Any,
-) -> None:
+) -> bool:
     """
     Reset a single published article: remove from git index, unlink file,
     commit, push, then delete DB rows.
@@ -673,8 +678,14 @@ def reset_one_article(
         article: The article to reset.
         db_manager: A database manager with ``delete_article(id)``.
 
+    Returns:
+        ``True`` when the database row was deleted too, ``False`` when the
+        remote is updated but the row stays (plan 245): an article with
+        recorded lifecycle history (publication attempts, editorial
+        decisions) cannot be deleted, by design of plan 060.
+
     Raises:
-        Exception: If any step fails. The caller (``run_bulk``) captures
+        Exception: If any git step fails. The caller (``run_bulk``) captures
             the exception and continues to the next item.
     """
     repo = git.Repo(repo_root)
@@ -695,19 +706,26 @@ def reset_one_article(
     # 3. Only now delete DB rows — the git push succeeded, so the
     #    remote is in sync. If this raises, the remote is already
     #    updated and the DB rows can be cleaned up separately.
-    if article.refinery_id:
-        try:
-            db_manager.delete_article(str(article.refinery_id))
-            db_manager.delete_article(f"{article.refinery_id}.md")
-        except Exception:
-            # The remote is already updated; log but don't raise —
-            # the article is effectively reset even if DB cleanup
-            # needs a separate pass.
-            logger.warning(
-                "Remote updated but DB cleanup failed for %s",
-                article.refinery_id,
-                exc_info=True,
-            )
+    if not article.refinery_id:
+        return True
+    try:
+        deleted = bool(db_manager.delete_article(str(article.refinery_id)))
+    except Exception:
+        # The remote is already updated, so this is not raised; it is
+        # reported through the return value and an error-level log.
+        logger.error(
+            "Remote updated but DB cleanup raised for %s",
+            article.refinery_id,
+            exc_info=True,
+        )
+        return False
+    if not deleted:
+        logger.error(
+            "Remote updated but DB row for %s was not deleted "
+            "(lifecycle history or unknown id); it stays in the database.",
+            article.refinery_id,
+        )
+    return deleted
 
 
 def resolve_published_refinery_ids(
