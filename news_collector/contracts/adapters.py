@@ -46,10 +46,20 @@ from news_collector.storage.models import Article
 # - "publishing_started_at" / "publishing_branch":
 #   ArticleRepository.mark_article_publishing (called on every publish attempt
 #   that passes the S1 guard, so any retried publish carries them).
+# - "primary_source_screen": enrichment.primary_source_screen._store_screen
+#   (plan 241, after each collection export). Triage and the daily job read it
+#   from the DB; nothing after the S1 guard needs it. Missing here, it failed
+#   every screened article as contract_validation_failed (2026-12-08).
 # If a new lifecycle key is ever persisted, add it here with a comment naming
 # the writer — otherwise re-publish breaks again the same way.
 LIFECYCLE_METADATA_KEYS = frozenset(
-    {"audit", "publication", "publishing_started_at", "publishing_branch"}
+    {
+        "audit",
+        "publication",
+        "publishing_started_at",
+        "publishing_branch",
+        "primary_source_screen",  # gitleaks:allow (metadata key name)
+    }
 )
 
 

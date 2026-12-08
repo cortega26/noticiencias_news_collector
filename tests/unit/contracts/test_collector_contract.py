@@ -281,6 +281,16 @@ def _db_sourced_collector_payload(**metadata_extra):
             "publishing_started_at": "2026-09-03T00:01:00+00:00",
             "publishing_branch": "content/update-example",
         },
+        {
+            # Plan 241 shortlist screen, as written by _build_screen.
+            "primary_source_screen": {
+                "status": "resolved",
+                "first_party": False,
+                "link_count": 2,
+                "checked_at": "2026-12-08T10:34:00+00:00",
+                "blocks": False,
+            }
+        },
     ],
 )
 def test_lifecycle_metadata_stripped_before_validation(lifecycle_metadata):
@@ -323,3 +333,19 @@ def test_unknown_metadata_key_still_rejected_after_strip():
     with pytest.raises(ValidationError) as exc:
         CollectorArticleModel.model_validate(strip_lifecycle_metadata(payload))
     assert "bogus_key" in str(exc.value)
+
+
+def test_screened_article_passes_publication_guard():
+    """2026-12-08: every screened article failed the S1 guard (runs 248-250)."""
+    from news_collector.enrichment.primary_source_screen import SCREEN_KEY
+    from news_collector.logic.workflows.publication_pipeline import (
+        validate_collector_payload,
+    )
+
+    screen = {"status": "none_found", "first_party": True, "link_count": 0}
+    payload = _db_sourced_collector_payload(**{SCREEN_KEY: screen})
+
+    validated = validate_collector_payload(payload)
+
+    assert SCREEN_KEY not in validated["article_metadata"]
+    assert payload["article_metadata"][SCREEN_KEY] == screen  # DB copy untouched
