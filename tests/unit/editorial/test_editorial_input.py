@@ -110,7 +110,37 @@ class TestFromRawDict:
                 "metadata": {"original_url": "https://original"},
             }
         )
-        assert result.source_url == "https://original"
+        assert result.source_url == "https://original/"
+
+    def test_source_url_keeps_the_feed_host_of_a_collector_dump(self):
+        # Production shape: a validated CollectorArticleModel dump. Its `url`
+        # is the dedup key without www.; bare caltech.edu has a broken TLS
+        # chain, so the published link must be the feed's own www. host.
+        from datetime import datetime, timezone
+
+        from news_collector.contracts.collector import CollectorArticleModel
+
+        link = "https://www.caltech.edu/about/news/a-rosetta-stone-for-mars"
+        dump = CollectorArticleModel(
+            url=link,
+            original_url=link + "?utm_source=rss",
+            title="A Rosetta Stone for Mars: oldest Martian meteorite",
+            summary="Resumen",
+            content="A" * 501,
+            source_id="caltech_news",
+            source_name="Caltech News",
+            category="science",
+            published_date=datetime(2026, 11, 25, tzinfo=timezone.utc),
+            language="en",
+        ).model_dump()
+        assert (
+            str(dump["url"])
+            == "https://caltech.edu/about/news/a-rosetta-stone-for-mars"
+        )
+
+        result = EditorialInput.from_raw(dump, explicit_article_id="8534")
+
+        assert result.source_url == link
 
     def test_source_url_falls_back_to_entry_id(self):
         result = EditorialInput.from_raw(
