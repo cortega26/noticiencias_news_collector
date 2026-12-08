@@ -136,3 +136,35 @@ def test_shortlist_ids_reads_the_export(tmp_path):
         encoding="utf-8",
     )
     assert shortlist_ids(export) == [7, 8]
+
+
+def test_screen_fetches_the_feed_link_not_the_dedup_key(tmp_path):
+    # The stored url drops www. (dedup key); bare caltech.edu has a broken
+    # TLS chain, so the screen must read the feed's own link.
+    manager = DatabaseManager({"type": "sqlite", "path": tmp_path / "www.db"})
+    original = "https://www.caltech.edu/about/news/rosetta?utm_source=rss"
+    with manager.get_session() as session:
+        session.add(
+            Article(
+                id=9,
+                title="a9",
+                url="https://caltech.edu/about/news/rosetta",
+                source_id="caltech_news",
+                source_name="Caltech",
+                collected_date=NOW,
+                article_metadata={"original_url": original},
+            )
+        )
+    fetched: list[str] = []
+
+    def resolver(url):
+        fetched.append(url)
+        return {"status": "resolved", "links": [{"url": "u"}]}
+
+    try:
+        screen_shortlist(
+            manager, [9], resolver=resolver, is_first_party=lambda _: False
+        )
+    finally:
+        manager.close()
+    assert fetched == ["https://www.caltech.edu/about/news/rosetta"]
