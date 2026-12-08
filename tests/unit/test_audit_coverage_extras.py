@@ -29,7 +29,7 @@ def _resp(status=200, ctype="image/jpeg", length="90000"):
 
 @pytest.fixture
 def extractor():
-    return ImageExtractor(session=MagicMock())
+    return ImageExtractor(session=MagicMock(), url_guard=lambda url: None)
 
 
 @pytest.mark.parametrize(

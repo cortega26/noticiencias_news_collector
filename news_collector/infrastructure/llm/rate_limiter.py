@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import random
 import re
 import threading
 import time
@@ -288,6 +289,17 @@ class LLMRateLimiter:
 # ---------------------------------------------------------------------------
 # Retry-after parsing
 # ---------------------------------------------------------------------------
+
+
+def exponential_backoff(
+    attempt: int, *, cap: float, jitter: float, base: float = 2.0
+) -> float:
+    """Seconds to wait before retry ``attempt``: ``base * 2**attempt`` capped, plus jitter.
+
+    Shared by every provider (plan 249); each keeps its own cap and jitter.
+    """
+    delay = min(cap, base * (2.0**attempt))
+    return delay + random.uniform(0, jitter)  # noqa: S311  (jitter, not crypto)
 
 
 def parse_retry_after(header_value: Optional[str]) -> Optional[float]:

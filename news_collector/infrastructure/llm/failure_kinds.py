@@ -26,13 +26,8 @@ from typing import Optional
 import httpx
 import requests
 
+from news_collector.infrastructure.llm.errors import RateLimitError
 from news_collector.infrastructure.llm.nvidia_provider import ProviderDegradedError
-from news_collector.infrastructure.llm.nvidia_provider import (
-    RateLimitError as _NimRateLimitError,
-)
-from news_collector.infrastructure.llm.provider import (
-    RateLimitError as _OllamaRateLimitError,
-)
 
 
 class FailureKind(str, enum.Enum):
@@ -77,7 +72,7 @@ def classify_exception(exc: BaseException) -> FailureKind:
         return exc.kind
     if isinstance(exc, ProviderDegradedError):
         return FailureKind.DEGRADED_SKIP
-    if isinstance(exc, (_NimRateLimitError, _OllamaRateLimitError)):
+    if isinstance(exc, RateLimitError):
         return FailureKind.RATE_LIMITED
     if isinstance(exc, (requests.Timeout, httpx.TimeoutException, TimeoutError)):
         return FailureKind.TIMEOUT

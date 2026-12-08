@@ -1,9 +1,9 @@
-import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import feedparser
 
+from news_collector.editorial.primary_sources import doi_of
 from news_collector.utils.datetime_utils import parse_to_utc_with_tzinfo
 from news_collector.utils.text_cleaner import clean_html
 from news_collector.utils.url_canonicalizer import canonicalize_url
@@ -249,7 +249,6 @@ class RssParser:
         return metadata
 
     def _extract_doi(self, entry) -> Optional[str]:
-        doi_pattern = r"10\.\d{4,}/[-._;()/:\w\[\]]+[^.\s]"
         search_fields = []
         if hasattr(entry, "id"):
             search_fields.append(entry.id)
@@ -262,7 +261,9 @@ class RssParser:
 
         for field in search_fields:
             if field and isinstance(field, str):
-                match = re.search(doi_pattern, field, re.IGNORECASE)
-                if match:
-                    return match.group()
+                # Plan 249: the shared extractor drops ``?rss=1``, the preprint
+                # version suffix and trailing punctuation.
+                doi = doi_of(field)
+                if doi:
+                    return doi
         return None

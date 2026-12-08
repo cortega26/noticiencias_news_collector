@@ -1,6 +1,6 @@
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, List, Optional, Set
 from urllib.parse import urljoin, urlparse
 
 import requests
@@ -8,8 +8,23 @@ from bs4 import BeautifulSoup
 
 from news_collector.editorial.hero_alt import is_boilerplate_alt
 from news_collector.utils.logger import get_logger
+from news_collector.utils.security import validate_url_safety
 
 logger = get_logger().create_module_logger(__name__)
+
+MAX_IMAGE_REDIRECTS = 5
+MIN_IMAGE_BYTES = 5000
+_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+
+
+def _below_min_size(content_length: Optional[str]) -> bool:
+    """True when a declared size is under 5 KB or unparsable (fail closed)."""
+    if not content_length:
+        return False
+    try:
+        return int(content_length) < MIN_IMAGE_BYTES
+    except ValueError:
+        return True
 
 
 @dataclass
@@ -90,8 +105,16 @@ class ImageExtractor:
         r"placeholder",
     ]
 
-    def __init__(self, session: Optional[requests.Session] = None):
+    def __init__(
+        self,
+        session: Optional[requests.Session] = None,
+        url_guard: Callable[[str], None] = validate_url_safety,
+    ):
         self.session = session or requests.Session()
+        # Plan 249: image URLs come from feeds and article HTML, so every URL
+        # and every redirect hop is checked against private/loopback targets
+        # before a request is made. Injectable so tests need no real DNS.
+        self._url_guard = url_guard
 
     def extract_candidates(self, html: str, base_url: str) -> List[ImageCandidate]:
         """
@@ -240,42 +263,64 @@ class ImageExtractor:
                     )
                     seen.add(url)
 
+    def _probe(self, url: str) -> requests.Response:
+        """HEAD the image (GET on 405), following redirects by hand.
+
+        ``allow_redirects=True`` would let a public URL bounce to a private
+        address, so each hop is validated by the URL guard before it is
+        requested. Raises ``ValueError`` for an unsafe hop or too many hops.
+        """
+        current = url
+        for _ in range(MAX_IMAGE_REDIRECTS + 1):
+            self._url_guard(current)
+            resp = self.session.head(current, timeout=5, allow_redirects=False)
+            if resp.status_code == 405:  # Method Not Allowed
+                resp = self.session.get(
+                    current, stream=True, timeout=5, allow_redirects=False
+                )
+                resp.close()
+            location = resp.headers.get("Location")
+            if resp.status_code not in _REDIRECT_STATUSES or not location:
+                return resp
+            current = urljoin(current, location)
+        raise ValueError(f"Too many redirects (>{MAX_IMAGE_REDIRECTS})")
+
     def validate_image(self, candidate: ImageCandidate) -> bool:
         """
         Validates an image candidate by checking headers (and potentially size).
         """
         try:
-            # First try HEAD
-            resp = self.session.head(candidate.url, timeout=5, allow_redirects=True)
-            if resp.status_code == 405:  # Method Not Allowed
-                resp = self.session.get(candidate.url, stream=True, timeout=5)
-                resp.close()
-
-            if resp.status_code != 200:
-                logger.debug(
-                    f"Image validation failed for {candidate.url}: Status {resp.status_code}"
-                )
-                return False
-
-            content_type = resp.headers.get("Content-Type", "").lower()
-            if not content_type.startswith("image/"):
-                logger.debug(
-                    f"Image validation failed for {candidate.url}: Invalid Content-Type {content_type}"
-                )
-                return False
-
-            content_length = resp.headers.get("Content-Length")
-            if content_length and int(content_length) < 5000:  # 5KB min
-                logger.debug(
-                    f"Image validation failed for {candidate.url}: Too small ({content_length} bytes)"
-                )
-                return False
-
-            return True
-
+            resp = self._probe(candidate.url)
+        except ValueError as e:
+            # SSRF guard or redirect limit: a feed pointing at an internal
+            # address is worth seeing, not a debug-level detail.
+            logger.warning(f"Image URL rejected for {candidate.url}: {e}")
+            return False
         except Exception as e:
             logger.debug(f"Image validation error for {candidate.url}: {e}")
             return False
+
+        if resp.status_code != 200:
+            logger.debug(
+                f"Image validation failed for {candidate.url}: Status {resp.status_code}"
+            )
+            return False
+
+        content_type = resp.headers.get("Content-Type", "").lower()
+        if not content_type.startswith("image/"):
+            logger.debug(
+                f"Image validation failed for {candidate.url}: Invalid Content-Type {content_type}"
+            )
+            return False
+
+        content_length = resp.headers.get("Content-Length")
+        if _below_min_size(content_length):
+            logger.debug(
+                f"Image validation failed for {candidate.url}: Too small ({content_length} bytes)"
+            )
+            return False
+
+        return True
 
     def _normalize_url(self, url: str, base_url: str) -> Optional[str]:
         try:

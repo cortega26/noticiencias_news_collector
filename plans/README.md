@@ -741,7 +741,7 @@ Deuda técnica, código y pruebas sin uso, refactors a medio terminar y sad path
 | 246 | [Timeouts acotados en subprocesos, git y fetch del panel](246/spec.md) | P1 | S–M | — | TODO |
 | 247 | [Las pruebas no escriben fuera de `tmp_path`](247/spec.md) | P1 | S–M | — | TODO |
 | 248 | [Escritura atómica única y configuración que no se degrada en silencio](248/spec.md) | P2 | M | 245 | TODO |
-| 249 | [Errores LLM tipados, SSRF de imágenes y un solo extractor de DOI](249/spec.md) | P2 | M | 232, 233 | TODO |
+| 249 | [Errores LLM tipados, SSRF de imágenes y un solo extractor de DOI](249/spec.md) | P2 | M | 232, 233 | IN_PROGRESS — implementado en rama `fix/249-llm-errors-image-ssrf-doi`; se cierra al fusionar. |
 | 250 | [Eliminar código muerto verificado](250/spec.md) | P3 | S–M | 249 | TODO |
 | 251 | [Ratchet de `except` ciego, errores de admin e higiene de la raíz](251/spec.md) | P3 | M | 245, 246, 248 | TODO |
 

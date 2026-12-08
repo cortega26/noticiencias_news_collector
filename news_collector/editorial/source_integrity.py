@@ -27,17 +27,17 @@ from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import urlsplit
 
-from news_collector.editorial.primary_sources import normalize_doi
+from news_collector.editorial.primary_sources import DOI_RE, doi_of, normalize_doi
 
 # A DOI is a stable identifier: it either appears in the evidence or it does
-# not. Trailing punctuation is not part of the identifier.
-_DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"'<>)\]?#]+", re.IGNORECASE)
+# not. The pattern is primary_sources.DOI_RE (plan 249: one DOI extractor);
+# these wrappers only add the evidence-specific boundaries.
 _EVIDENCE_DOI_RE = re.compile(
-    rf"(?<![0-9A-Za-z._/-])(?:{_DOI_RE.pattern})", _DOI_RE.flags
+    rf"(?<![0-9A-Za-z._/-])(?:{DOI_RE.pattern})", DOI_RE.flags
 )
 _DOI_RESOLVER_RE = re.compile(
-    rf"(?<![0-9A-Za-z.-])(?:https?://)?(?:dx\.)?doi\.org/({_DOI_RE.pattern})",
-    _DOI_RE.flags,
+    rf"(?<![0-9A-Za-z.-])(?:https?://)?(?:dx\.)?doi\.org/({DOI_RE.pattern})",
+    DOI_RE.flags,
 )
 _TRAILING_PUNCT = ".,;:)]}'\""
 
@@ -52,11 +52,6 @@ def _norm_url(url: str) -> str:
     host = parts.netloc.lower().removeprefix("www.")
     path = parts.path.rstrip("/")
     return f"{host}{path}".lower()
-
-
-def _doi_of(url: str) -> str | None:
-    match = _DOI_RE.search(url)
-    return normalize_doi(match.group(0)) if match else None
 
 
 def _is_homepage(url: str) -> bool:
@@ -104,7 +99,7 @@ def _is_grounded(
         return False
     if _norm_url(url) in evidence_urls:
         return True
-    doi = _doi_of(url)
+    doi = doi_of(url)
     return doi is not None and doi in evidence_dois
 
 
@@ -144,7 +139,7 @@ def ground_sources(
             normalize_doi(match.group(1))
             for match in _DOI_RESOLVER_RE.finditer(evidence_text)
         }
-        | {doi for url in evidence_url_texts if (doi := _doi_of(url)) is not None}
+        | {doi for url in evidence_url_texts if (doi := doi_of(url)) is not None}
     )
     published = _as_date(article_date)
 

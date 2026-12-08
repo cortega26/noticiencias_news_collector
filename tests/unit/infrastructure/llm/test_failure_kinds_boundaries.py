@@ -98,3 +98,36 @@ def test_explicit_retry_after_attribute_wins_over_the_header():
             headers = {"Retry-After": "99"}
 
     assert retry_after_seconds(Limited()) == 7.0
+
+
+# --- Plan 249: one RateLimitError for every provider -----------------------
+
+
+@pytest.mark.parametrize(
+    "module_path",
+    [
+        "news_collector.infrastructure.llm.provider",
+        "news_collector.infrastructure.llm.nvidia_provider",
+        "news_collector.infrastructure.llm.gemini_provider",
+    ],
+)
+def test_every_provider_rate_limit_is_classified_as_rate_limited(module_path):
+    """Gemini's 429 used to fall through to UNKNOWN (its own class was missing
+    from the classifier) and count against provider health."""
+    import importlib
+
+    from news_collector.infrastructure.llm.errors import RateLimitError
+
+    provider_error = importlib.import_module(module_path).RateLimitError
+    assert provider_error is RateLimitError
+    exc = provider_error("429 from upstream", retry_after=12.0)
+    assert classify_exception(exc) is FailureKind.RATE_LIMITED
+    assert retry_after_seconds(exc) == 12.0
+
+
+def test_exponential_backoff_is_capped_and_jittered():
+    from news_collector.infrastructure.llm.rate_limiter import exponential_backoff
+
+    assert exponential_backoff(0, cap=30.0, jitter=0.0) == 2.0
+    assert exponential_backoff(20, cap=15.0, jitter=0.0) == 15.0
+    assert 15.0 <= exponential_backoff(20, cap=15.0, jitter=1.5) <= 16.5

@@ -3,6 +3,7 @@ from typing import Any, Dict, Optional
 
 import requests
 
+from news_collector.editorial.primary_sources import doi_of
 from news_collector.utils.logger import get_logger
 from news_collector.utils.warn_once import warn_once
 
@@ -14,9 +15,6 @@ class ScholarlyMetadataEnricher:
     Fetches open bibliographic metadata (Crossref, PubMed) for academic articles
     to generate a 'publishable' summary when full-text is paywalled.
     """
-
-    # DOI Regex (simplified, covers most standard prefixes 10.xxxx/yyyy)
-    DOI_PATTERN = re.compile(r"(10\.\d{4,9}/[-._;()/:a-zA-Z0-9]+)")
 
     CROSSREF_API_URL = "https://api.crossref.org/works/"
 
@@ -38,14 +36,7 @@ class ScholarlyMetadataEnricher:
         Returns:
             str | None: The extracted DOI or None if not found.
         """
-        match = self.DOI_PATTERN.search(url)
-        if match:
-            # Clean trailing punctuation often caught by loose regex
-            doi = match.group(1)
-            if doi.endswith("."):
-                doi = doi[:-1]
-            return doi
-        return None
+        return doi_of(url)
 
     def fetch_metadata(self, doi: str) -> Optional[Dict[str, Any]]:
         """

@@ -50,3 +50,24 @@ def test_rss_parser_mapping(rss_content):
     assert item2["original_url"] == "https://science.org/quantum"
     assert "Big breakthrough" in item2["summary"]
     assert item2["source_metadata"]["entry_id"] == "unique-id-123"
+
+
+def test_extract_doi_normalizes_preprint_version_and_query():
+    """Plan 249: RSS DOIs go through the shared extractor, not a local regex."""
+    from types import SimpleNamespace
+
+    entry = SimpleNamespace(
+        id="tag:biorxiv.org,2026",
+        summary="no identifier here",
+        links=[
+            {"href": "https://doi.org/10.1101/2026.01.01.123456v2?rss=1"},
+        ],
+    )
+    assert RssParser()._extract_doi(entry) == "10.1101/2026.01.01.123456"
+
+
+def test_extract_doi_returns_none_without_identifier():
+    from types import SimpleNamespace
+
+    entry = SimpleNamespace(summary="plain text", links=[{"href": "https://x.org/a"}])
+    assert RssParser()._extract_doi(entry) is None
