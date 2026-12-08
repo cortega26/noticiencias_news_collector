@@ -25,6 +25,7 @@ from sqlalchemy import select
 from news_collector.editorial.primary_sources import screen_blocks
 from news_collector.storage.models import Article
 from news_collector.utils.logger import get_logger
+from news_collector.utils.url_canonicalizer import article_public_url
 
 logger = get_logger().create_module_logger(__name__)
 
@@ -80,6 +81,13 @@ def _resolve(resolver: Resolver, url: str) -> Mapping[str, Any]:
     except Exception as exc:  # noqa: BLE001 - one bad page must not stop the batch
         logger.error("Primary-source screen crashed for {}: {!r}", url, exc)
         return {"status": "fetch_failed", "links": [], "detail": repr(exc)[:300]}
+
+
+def _page_url(row: Any) -> str:
+    """The feed's own link: the canonical ``url`` may name a bare host that
+    does not serve (``caltech.edu`` has a broken TLS chain)."""
+    metadata = row.article_metadata if isinstance(row.article_metadata, dict) else {}
+    return article_public_url({"url": row.url, "article_metadata": metadata}) or ""
 
 
 def _build_screen(
@@ -147,7 +155,9 @@ def screen_shortlist(
         return report
 
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        outcomes = list(pool.map(lambda row: _resolve(resolver, row.url), pending))
+        outcomes = list(
+            pool.map(lambda row: _resolve(resolver, _page_url(row)), pending)
+        )
 
     checked_at = now().isoformat()
     with manager.get_session() as session:
