@@ -73,6 +73,21 @@ def test_number_formats_and_number_words_are_grounded():
     assert check_grounding(md, src).findings == []
 
 
+def test_english_scale_words_ground_their_spanish_translation():
+    """Run 253 (2026-12-08): "4.1 billion years" is "4.100 millones de años"."""
+    src = SOURCE + " It is at least 4.1 billion years old, from 4 billion years ago."
+    md = _post(
+        body="Tiene al menos 4.100 millones de años; hace 4000 millones de años."
+    )
+    assert "number" not in kinds(check_grounding(md, src), ERROR)
+
+
+def test_scaled_source_figures_do_not_ground_other_numbers():
+    src = SOURCE + " About 2.5 million people and 1,500 thousand tons."
+    md = _post(body="Unos 3.500 millones de personas.")
+    assert "number" in kinds(check_grounding(md, src), ERROR)
+
+
 def test_space_grouped_thousands_match_source_digits():
     src = SOURCE + " The model has 30000 parameters."
     md = _post(body="Tiene 30 000 parámetros.")

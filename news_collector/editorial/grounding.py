@@ -23,6 +23,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 import yaml
@@ -40,6 +41,13 @@ WARN = "warn"
 _FRONTMATTER_RE = re.compile(r"\A\s*---\s*\n(.*?)\n---\s*\n?(.*)\Z", re.DOTALL)
 _NUMBER_RE = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*")
 _WORD_BOUNDARY = r"(?<!\w){}(?!\w)"
+# "4.1 billion" in an English source is "4.100 millones" in Spanish: the
+# translation changes the digits, not the figure (run 253, 2026-12-08).
+_SCALED_RE = re.compile(
+    r"(?<![\w.,])(\d{1,3}(?:,\d{3})+|\d+(?:[.,]\d+)?)\s*"
+    r"(thousand|million|billion|bn|trillion)(?!\w)"
+)
+_SCALE_EXP = {"thousand": 3, "million": 6, "billion": 9, "bn": 9, "trillion": 12}
 
 # Frontmatter fields whose text is the article's own claims (glossary, sources
 # and dates are reference material and are not checked).
@@ -345,11 +353,33 @@ def _numbers_in(text: str) -> List[Tuple[str, set[str], int]]:
     return out
 
 
+def _scaled_forms(folded: str) -> set[str]:
+    """Integer readings of scaled source figures, whole and counted in miles/millones.
+
+    "4.1 billion" -> 4100000000, 4100000 (miles) and 4100 (millones), so the
+    Spanish "4.100 millones" or "4.100.000.000" is grounded. Only exact integers:
+    a reading with leftover decimals is not a figure a translation would write.
+    """
+    out: set[str] = set()
+    for raw, word in _SCALED_RE.findall(folded):
+        if re.fullmatch(r"\d{1,3}(?:,\d{3})+", raw):
+            mantissa = Decimal(raw.replace(",", ""))
+        else:
+            mantissa = Decimal(raw.replace(",", "."))
+        value = mantissa.scaleb(_SCALE_EXP[word])
+        for unit in (0, 3, 6):  # unidades, miles, millones
+            reading = value.scaleb(-unit)
+            if reading == reading.to_integral_value() and reading > mantissa:
+                out.add(str(int(reading)))
+    return out
+
+
 def _source_number_set(source: str) -> set[str]:
     folded = _fold(source)
     forms: set[str] = set()
     for _, f, _pos in _numbers_in(folded):
         forms |= f
+    forms |= _scaled_forms(folded)
     for word, digits in _NUMBER_WORDS.items():
         if re.search(_WORD_BOUNDARY.format(re.escape(word)), folded):
             forms.add(digits)
