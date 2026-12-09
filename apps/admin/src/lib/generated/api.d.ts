@@ -827,6 +827,10 @@ export interface components {
             collected_at?: string | null;
             /** Content */
             content?: string | null;
+            /** Covered By */
+            covered_by?: string | null;
+            /** Covered Doi */
+            covered_doi?: string | null;
             /** Error Message */
             error_message?: string | null;
             /** Export Score */
@@ -841,6 +845,10 @@ export interface components {
             latest_score_explanation?: {
                 [key: string]: unknown;
             } | null;
+            /** Possible Duplicate Of */
+            possible_duplicate_of?: string | null;
+            /** Possible Duplicate Score */
+            possible_duplicate_score?: number | null;
             /** Processing Status */
             processing_status?: string | null;
             /** Publication */
@@ -900,6 +908,10 @@ export interface components {
             category?: string | null;
             /** Collected At */
             collected_at?: string | null;
+            /** Covered By */
+            covered_by?: string | null;
+            /** Covered Doi */
+            covered_doi?: string | null;
             /** Error Message */
             error_message?: string | null;
             /** Export Score */
@@ -908,6 +920,10 @@ export interface components {
             final_score?: number | null;
             /** Id */
             id: number;
+            /** Possible Duplicate Of */
+            possible_duplicate_of?: string | null;
+            /** Possible Duplicate Score */
+            possible_duplicate_score?: number | null;
             /** Primary Source Status */
             primary_source_status?: string | null;
             /** Processing Status */

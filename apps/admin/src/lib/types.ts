@@ -38,6 +38,12 @@ export interface AdminArticleListItem {
   similar_group_size?: number | null;
   /** Plan 241: resolved | self_primary | first_party | none_found | fetch_failed | unchecked. */
   primary_source_status?: string | null;
+  /** Plan 252: slug of the published post (or "articulo <id>" with an open PR) with this DOI. */
+  covered_by?: string | null;
+  covered_doi?: string | null;
+  /** Plan 252: published post whose source title resembles this one; a person decides. */
+  possible_duplicate_of?: string | null;
+  possible_duplicate_score?: number | null;
 }
 
 export interface AdminArticleDetail extends AdminArticleListItem {
@@ -61,7 +67,12 @@ export interface AdminArticleListEnvelope {
   data: AdminArticleListItem[];
   pagination: AdminPagination;
   filters: { status: string; source: string[]; include_unsourced?: boolean };
-  meta: { generated_at: string; hidden_without_primary_source?: number };
+  meta: {
+    generated_at: string;
+    hidden_without_primary_source?: number;
+    /** Plan 252: shortlist items whose study is already published (never listed). */
+    hidden_already_covered?: number;
+  };
 }
 
 export interface AdminSourceHealthEnvelope {

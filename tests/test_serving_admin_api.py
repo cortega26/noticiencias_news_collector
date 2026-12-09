@@ -4506,3 +4506,94 @@ def test_publishable_view_hides_articles_without_a_primary_source(
     assert everything["meta"]["hidden_without_primary_source"] == 0
     assert listed[602]["publishable"] is False
     assert listed[602]["primary_source_status"] == "none_found"
+
+
+def test_admin_articles_flag_studies_already_published(
+    api_client: TestClient, db_manager: DatabaseManager, monkeypatch, tmp_path
+) -> None:
+    """Plan 252: a candidate whose DOI a published post already reports is
+    not publishable; one whose title resembles a published source is flagged
+    for a person but stays publishable."""
+    from news_collector.logic.workflows import published_coverage
+    from news_collector.serving import api as serving_api
+
+    doi = "10.1126/science.adz5646"
+    with db_manager.get_session() as session:
+        session.add_all(
+            [
+                Article(
+                    id=601,
+                    title="A Rosetta Stone for Mars: Oldest-known Martian Meteorite",
+                    url="https://example.com/601",
+                    source_id="caltech_news",
+                    source_name="Caltech",
+                    processing_status="completed",
+                    final_score=0.9,
+                    doi=f'{doi}"',
+                ),
+                Article(
+                    id=602,
+                    title="Oldest known Mars rock is a Rosetta stone for the Red Planet",
+                    url="https://example.com/602",
+                    source_id="sciam",
+                    source_name="SciAm",
+                    processing_status="completed",
+                    final_score=0.8,
+                ),
+                Article(
+                    id=603,
+                    title="Unrelated coral reef study",
+                    url="https://example.com/603",
+                    source_id="sciam",
+                    source_name="SciAm",
+                    processing_status="completed",
+                    final_score=0.7,
+                ),
+            ]
+        )
+        session.commit()
+    export = tmp_path / "latest_articles.json"
+    export.write_text(
+        json.dumps({"articles": [{"id": i, "score": 0.9} for i in (601, 602, 603)]}),
+        "utf-8",
+    )
+    posts = tmp_path / "posts"
+    posts.mkdir()
+    (posts / "2026-10-29-un-trozo-de-marte.md").write_text(
+        "---\nrefinery_id: '4773'\n"
+        "source_url: https://scientificamerican.com/article/"
+        "oldest-known-mars-rock-is-a-rosetta-stone-for-the-red-planets-watery-past/\n"
+        "sources:\n"
+        f"  - title: A Martian meteorite\n    doi: {doi}\n    role: primary\n"
+        "---\n\nCuerpo.\n",
+        "utf-8",
+    )
+    monkeypatch.setattr(serving_api, "_EXPORT_ARTIFACT_PATH", export, raising=False)
+    published_coverage.sync_published_posts(db_manager, posts)
+
+    with patch.dict(os.environ, {"ADMIN_API_KEY": "dev-admin-token"}):
+        listing = api_client.get(
+            "/v1/admin/articles?status=publishable", headers=_admin_headers()
+        ).json()
+        completed = {
+            r["id"]: r
+            for r in api_client.get(
+                "/v1/admin/articles?status=completed", headers=_admin_headers()
+            ).json()["data"]
+        }
+        detail = api_client.get(
+            "/v1/admin/articles/601", headers=_admin_headers()
+        ).json()
+    rows = {r["id"]: r for r in listing["data"]}
+
+    # The covered study never reaches the candidate list; the count says so.
+    assert 601 not in rows
+    assert listing["meta"]["hidden_already_covered"] == 1
+    assert completed[601]["publishable"] is False
+    assert completed[601]["covered_by"] == "2026-10-29-un-trozo-de-marte"
+    assert completed[601]["covered_doi"] == doi
+    assert detail["covered_by"] == "2026-10-29-un-trozo-de-marte"
+    assert rows[602]["publishable"] is True
+    assert rows[602]["possible_duplicate_of"] == "2026-10-29-un-trozo-de-marte"
+    assert rows[603]["publishable"] is True
+    assert rows[603]["possible_duplicate_of"] is None

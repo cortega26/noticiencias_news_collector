@@ -25,6 +25,7 @@ from sqlalchemy import select
 from news_collector.editorial.primary_sources import screen_blocks
 from news_collector.storage.models import Article
 from news_collector.utils.logger import get_logger
+from news_collector.utils.url_canonicalizer import article_public_url
 
 logger = get_logger().create_module_logger(__name__)
 
@@ -67,6 +68,10 @@ def _needs_screen(metadata: Any) -> bool:
     screen = metadata.get(SCREEN_KEY) if isinstance(metadata, dict) else None
     if not isinstance(screen, Mapping):
         return True
+    # Plan 252: screens from before DOIs were stored are read again once, so
+    # the already-published check sees the study the page links.
+    if screen.get("status") == "resolved" and "dois" not in screen:
+        return True
     return screen.get("status") in _RETRY_STATUSES
 
 
@@ -78,6 +83,13 @@ def _resolve(resolver: Resolver, url: str) -> Mapping[str, Any]:
         return {"status": "fetch_failed", "links": [], "detail": repr(exc)[:300]}
 
 
+def _page_url(row: Any) -> str:
+    """The feed's own link: the canonical ``url`` may name a bare host that
+    does not serve (``caltech.edu`` has a broken TLS chain)."""
+    metadata = row.article_metadata if isinstance(row.article_metadata, dict) else {}
+    return article_public_url({"url": row.url, "article_metadata": metadata}) or ""
+
+
 def _build_screen(
     row: Any, outcome: Mapping[str, Any], is_first_party: FirstPartyCheck, at: str
 ) -> dict[str, Any]:
@@ -85,6 +97,14 @@ def _build_screen(
         "status": str(outcome.get("status") or "fetch_failed"),
         "first_party": bool(is_first_party(str(row.source_id or ""))),
         "link_count": len(outcome.get("links") or []),
+        # Plan 252: the studies the page reports on, for the coverage check.
+        "dois": sorted(
+            {
+                str(link["doi"])
+                for link in outcome.get("links") or []
+                if isinstance(link, Mapping) and link.get("doi")
+            }
+        ),
         "checked_at": at,
     }
     # Stored, so triage can filter in SQL without re-deriving policy.
@@ -135,7 +155,9 @@ def screen_shortlist(
         return report
 
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        outcomes = list(pool.map(lambda row: _resolve(resolver, row.url), pending))
+        outcomes = list(
+            pool.map(lambda row: _resolve(resolver, _page_url(row)), pending)
+        )
 
     checked_at = now().isoformat()
     with manager.get_session() as session:

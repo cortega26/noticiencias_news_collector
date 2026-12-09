@@ -85,6 +85,14 @@ from news_collector.logic.workflows.publication_identity import (
     PublicationIdentity,
     PublicationIdentityResolver,
 )
+from news_collector.logic.workflows.published_coverage import (
+    candidate_dois,
+    find_doi_coverage,
+    load_registry,
+    register_in_flight,
+    stored_dois,
+    sync_published_posts,
+)
 from news_collector.logic.workflows.target_repo_publication import (
     PublicationDeps,
     PublicationRequest,
@@ -276,6 +284,8 @@ class RefineryEngine:
         checkpoint_repository: PublicationCheckpointRepository | None = None,
     ):
         self.db = db_manager
+        # Plan 252: target dirs whose posts were synced into the registry.
+        self._registry_synced: set[str] = set()
         self.config = config
         self.contract_validator = contract_validator
         self.checkpoint_run_id = checkpoint_run_id
@@ -621,6 +631,8 @@ class RefineryEngine:
         resolved_now = "primary_resolution" not in article
         article = self._attach_primary_sources(article, run)
         if resolved_now and self._hold_unsourced_before_editor(article, run):
+            return False
+        if self._hold_already_covered(article, target_dir, run):
             return False
 
         if (
@@ -1452,6 +1464,84 @@ class RefineryEngine:
         self._hold_missing_primary_source(article, reason, run)
         return True
 
+    def _hold_already_covered(
+        self, article: Dict[str, Any], target_dir: Path, run: "_PublicationRun"
+    ) -> bool:
+        """Plan 252: never tell again a study that is already published.
+
+        Runs before any LLM call, on resumed snapshots too: a study published
+        while this article waited is just as covered. Reads the registry,
+        synced once per batch from the target checkout (reset to ``main``).
+        The candidate's own post never blocks it.
+        """
+        self._sync_published_registry(target_dir)
+        dois = candidate_dois(article) | stored_dois(self.db, article.get("id"))
+        if not dois:
+            return False
+        coverage = find_doi_coverage(
+            dois, load_registry(self.db), own_id=article.get("id")
+        )
+        if coverage is None:
+            return False
+        message = (
+            f"Ya publicado: el estudio {coverage.doi} ya está en {coverage.covered_by}"
+        )
+        logger.warning(f"Blocked before publish (already_covered): {message}")
+        run.record_stage(
+            "already_covered",
+            False,
+            doi=coverage.doi,
+            covered_by=coverage.covered_by,
+            early=True,
+        )
+        self._last_blocked_error = {
+            "error": message,
+            "message": message,
+            "error_code": "already_covered",
+        }
+        self._record_editorial_rejection(
+            str(article.get("id") or ""), "already_covered", message
+        )
+        run.persist_attempt(False)
+        return True
+
+    def _sync_published_registry(self, target_dir: Path) -> None:
+        """Plan 252: sync the registry from the checkout once per target dir."""
+        key = str(Path(target_dir).resolve())
+        # setdefault: engines built without __init__ (test doubles) still work.
+        synced: set[str] = self.__dict__.setdefault("_registry_synced", set())
+        if key in synced:
+            return
+        posts_dir = Path(target_dir) / "src/content/posts"
+        try:
+            count = sync_published_posts(self.db, posts_dir)
+        except ValueError as exc:
+            # Wrong or empty checkout: keep the last good registry, loudly.
+            logger.error(f"{exc}; el gate usa el registro anterior")
+        else:
+            logger.info(
+                f"Plan 252: registro de publicados sincronizado ({count} posts)"
+            )
+        synced.add(key)
+
+    def _register_in_flight(
+        self, target_dir: Path, output_filename: str | None
+    ) -> None:
+        """Plan 252: the post an open PR proposes covers its study meanwhile.
+
+        The PR already exists, so a failure here does not undo it; it is
+        logged as an error because a second outlet's version could slip in.
+        """
+        if not output_filename:
+            return
+        post_path = Path(target_dir) / "src/content/posts" / output_filename
+        try:
+            register_in_flight(self.db, post_path)
+        except Exception as exc:  # noqa: BLE001 - logged loudly; the PR stands
+            logger.error(
+                f"Plan 252: no se registró el PR en curso {post_path}: {exc!r}"
+            )
+
     def _hold_missing_primary_source(
         self, article: Dict[str, Any], reason: str, run: "_PublicationRun"
     ) -> None:
@@ -1566,6 +1656,8 @@ class RefineryEngine:
         run.branch_name = outcome.branch_name
         run.pr_url = outcome.pr_url
         run.validation_summary_path = outcome.validation_summary_path
+        if outcome.pr_url:
+            self._register_in_flight(target_dir, run.output_filename)
         if not outcome.success:
             run.persist_attempt(False, failure_class=outcome.failure_class)
             return False

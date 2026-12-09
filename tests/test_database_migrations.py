@@ -266,7 +266,8 @@ ALL_REVISIONS = [
     "e7f1a2b3c4d5",  # add_reader_reports
     "d2e3f4a5b6c7",  # add_reader_reports_submitted_at
     "e5002f042c48",  # add_reader_report_decisions_duplicate_of
-    "f190a1b2c3d4",  # publication image wait (head)
+    "f190a1b2c3d4",  # publication image wait
+    "a252c0de0001",  # published posts registry (head)
 ]
 
 # 2447e261ecf4's downgrade() is intentionally incomplete (its own comment says

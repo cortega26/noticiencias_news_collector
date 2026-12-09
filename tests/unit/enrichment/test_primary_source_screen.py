@@ -136,3 +136,73 @@ def test_shortlist_ids_reads_the_export(tmp_path):
         encoding="utf-8",
     )
     assert shortlist_ids(export) == [7, 8]
+
+
+def test_screen_stores_the_dois_the_page_links(db):
+    # Plan 252: the already-published check reads the study from the screen.
+    doi = "10.1126/science.adz5646"
+    resolution = {
+        "status": "resolved",
+        "links": [
+            {"url": f"https://doi.org/{doi}", "kind": "doi", "doi": doi},
+            {"url": "https://lab.example.edu/news", "kind": "institutional"},
+        ],
+    }
+    screen_shortlist(
+        db, [1], resolver=lambda _: resolution, is_first_party=lambda _: False
+    )
+    assert _screens(db)[1][SCREEN_KEY]["dois"] == [doi]
+
+
+def test_resolved_screens_without_dois_are_read_again_once(db):
+    with db.get_session() as session:
+        article = session.get(Article, 1)
+        article.article_metadata = {
+            SCREEN_KEY: {"status": "resolved", "first_party": False, "blocks": False}
+        }
+        session.get(Article, 2).article_metadata = {
+            SCREEN_KEY: {"status": "none_found", "first_party": False, "blocks": True}
+        }
+    calls: list[str] = []
+
+    def resolver(url):
+        calls.append(url)
+        return {"status": "resolved", "links": []}
+
+    screen_shortlist(db, [1, 2], resolver=resolver, is_first_party=lambda _: False)
+    assert calls == ["https://example.org/1"]
+    assert _screens(db)[1][SCREEN_KEY]["dois"] == []
+    screen_shortlist(db, [1, 2], resolver=resolver, is_first_party=lambda _: False)
+    assert calls == ["https://example.org/1"]
+
+
+def test_screen_fetches_the_feed_link_not_the_dedup_key(tmp_path):
+    # The stored url drops www. (dedup key); bare caltech.edu has a broken
+    # TLS chain, so the screen must read the feed's own link.
+    manager = DatabaseManager({"type": "sqlite", "path": tmp_path / "www.db"})
+    original = "https://www.caltech.edu/about/news/rosetta?utm_source=rss"
+    with manager.get_session() as session:
+        session.add(
+            Article(
+                id=9,
+                title="a9",
+                url="https://caltech.edu/about/news/rosetta",
+                source_id="caltech_news",
+                source_name="Caltech",
+                collected_date=NOW,
+                article_metadata={"original_url": original},
+            )
+        )
+    fetched: list[str] = []
+
+    def resolver(url):
+        fetched.append(url)
+        return {"status": "resolved", "links": [{"url": "u"}]}
+
+    try:
+        screen_shortlist(
+            manager, [9], resolver=resolver, is_first_party=lambda _: False
+        )
+    finally:
+        manager.close()
+    assert fetched == ["https://www.caltech.edu/about/news/rosetta"]

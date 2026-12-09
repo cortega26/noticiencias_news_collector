@@ -744,5 +744,6 @@ Deuda técnica, código y pruebas sin uso, refactors a medio terminar y sad path
 | 249 | [Errores LLM tipados, SSRF de imágenes y un solo extractor de DOI](249/spec.md) | P2 | M | 232, 233 | IN_PROGRESS — implementado en rama `fix/249-llm-errors-image-ssrf-doi`; se cierra al fusionar. |
 | 250 | [Eliminar código muerto verificado](250/spec.md) | P3 | S–M | 249 | TODO |
 | 251 | [Ratchet de `except` ciego, errores de admin e higiene de la raíz](251/spec.md) | P3 | M | 245, 246, 248 | TODO |
+| 252 | [Un estudio ya publicado no vuelve a la lista de candidatos](252/spec.md) | P1 | M | — | IN_PROGRESS |
 
 Orden sugerido: 247 primero (barato, deja la suite confiable), después 245 y 246 en paralelo (archivos disjuntos), luego 248 → 249 → 250 → 251. Decisiones pendientes del dueño: gate de identidad del export a fallo cerrado, rastreo de `data/exports/latest_articles.json` y borrado de `MagicMock/`, `temp/` y `backups/` (ver el informe).

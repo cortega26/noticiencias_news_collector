@@ -141,6 +141,9 @@ bootstrap-refinery: $(BOOTSTRAP_REFINERY_STAMP) ## Provision refinery environmen
 bootstrap-security: $(BOOTSTRAP_SECURITY_STAMP) ## Provision isolated semgrep tool environment
 	@echo "Security tool environment ready at $(VENV_SECURITY)"
 
+published-registry-sync: bootstrap ## Plan 252: sync the published-posts registry from a frontend checkout (ARGS="--posts-dir <frontend>/src/content/posts")
+	@$(PYTHON_BIN) scripts/ops/sync_published_registry.py $(ARGS)
+
 migrate: bootstrap ## Run database migrations (up to head)
 	@NEWS_COLLECTOR_PATH="$(CURDIR)" $(PYTHON_BIN) scripts/migrate.py up
 
@@ -152,7 +155,7 @@ test-refinery: bootstrap-refinery ## Run AppTest-based characterization tests fo
 	@NEWS_COLLECTOR_PATH="$(CURDIR)" REFINERY_UI_UNSAFE_ALLOW=1 PYTHONPATH=$(CURDIR) $(PYTHON_REFINERY) -m pytest -c tools/ci/pytest_refinery.toml --rootdir=.
 
 
-.PHONY: serve admin admin-install admin-dev admin-build admin-test admin-lint webhooks-pull deploy-runtime
+.PHONY: serve admin admin-install admin-dev admin-build admin-test admin-lint webhooks-pull deploy-runtime published-registry-sync
 serve: ## Run the serving API (FastAPI, autoreload). Port: SERVING_PORT, or `make serve API_PORT=9000` (default 8000, honored strictly)
 	@NEWS_COLLECTOR_PATH="$(CURDIR)" SERVING_PORT="$(or $(SERVING_PORT),$(or $(API_PORT),8000))" $(PYTHON_BIN) -m news_collector.serving
 

@@ -52,6 +52,14 @@ class AdminArticleListItem(BaseModel):
     # grouping); absent (None) when ungrouped. Master = first-ranked member.
     similar_group_id: Optional[str] = None
     similar_group_size: Optional[int] = None
+    # Plan 252: a published post (or open PR) already reports this study's
+    # DOI. Such an item is never `publishable`.
+    covered_by: Optional[str] = None
+    covered_doi: Optional[str] = None
+    # Plan 252: the title resembles a published post's source. A person
+    # decides; the daily autopublisher skips it.
+    possible_duplicate_of: Optional[str] = None
+    possible_duplicate_score: Optional[float] = None
 
 
 class AdminArticlePagination(BaseModel):
@@ -93,6 +101,10 @@ class AdminArticleDetail(BaseModel):
     # rows — the detail view renders its own publish button from these.
     publishable: bool = False
     export_score: Optional[float] = None
+    covered_by: Optional[str] = None
+    covered_doi: Optional[str] = None
+    possible_duplicate_of: Optional[str] = None
+    possible_duplicate_score: Optional[float] = None
     content: Optional[str] = None
     cluster_id: Optional[str] = None
     article_metadata: Dict[str, Any] = Field(default_factory=dict)

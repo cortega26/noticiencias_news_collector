@@ -136,6 +136,15 @@ from news_collector.logic.workflows.collection_run_workflow import CollectionRun
 from news_collector.logic.workflows.publication_run_workflow import (
     PublicationRunWorkflow,
 )
+from news_collector.logic.workflows.published_coverage import (
+    Coverage,
+    PublishedPost,
+    candidate_dois,
+    covered_article_ids,
+    find_doi_coverage,
+    find_similar_post,
+    load_registry,
+)
 from news_collector.logic.workflows.source_catalog_workflow import (
     SourceCatalogMutationRejected,
     SourceCatalogWorkflow,
@@ -804,8 +813,30 @@ def _run_history_item(row: WorkflowRun) -> AdminRunHistoryItem:
     )
 
 
+def _load_registry(manager: Any) -> Optional[List[PublishedPost]]:
+    """Plan 252: None when the registry cannot be read (logged); the gate decides."""
+    try:
+        return load_registry(manager)
+    except Exception as exc:  # noqa: BLE001 - logged; the refinery gate still blocks
+        logger.error("Plan 252: registro de publicados no disponible: {!r}", exc)
+        return None
+
+
+def _coverage_signals(
+    row: RowType, posts: Optional[List[PublishedPost]]
+) -> tuple[Optional[Coverage], Optional[tuple[str, float]]]:
+    if not posts:
+        return None, None
+    article = {"doi": row.doi, "article_metadata": row.article_metadata or {}}
+    covered = find_doi_coverage(candidate_dois(article), posts, own_id=row.article_id)
+    similar = find_similar_post(row.title or "", posts, own_id=row.article_id)
+    return covered, similar
+
+
 def _build_admin_list_item(
-    row: RowType, export_scores: Optional[Dict[int, float]] = None
+    row: RowType,
+    export_scores: Optional[Dict[int, float]] = None,
+    coverage: Optional[List[PublishedPost]] = None,
 ) -> AdminArticleListItem:
     """Build an admin triage-row payload from an explicit-projection row.
 
@@ -826,12 +857,16 @@ def _build_admin_list_item(
     # article `completed` as soon as it is scored, so a scored-but-never-
     # published article is exactly what an editor wants to publish.
     screen = metadata.get(SCREEN_KEY) if isinstance(metadata, dict) else None
+    covered, similar = (
+        _coverage_signals(row, coverage) if export_score is not None else (None, None)
+    )
     publishable = (
         export_score is not None
         and (row.processing_status or "") not in ("publishing", "rejected")
         and row.published_url is None
         and row.published_at is None
         and not screen_blocks(screen)
+        and covered is None
     )
     return AdminArticleListItem(
         id=row.article_id,
@@ -853,6 +888,10 @@ def _build_admin_list_item(
         publishable=publishable,
         export_score=export_score,
         primary_source_status=screen_label(screen),
+        covered_by=covered.covered_by if covered else None,
+        covered_doi=covered.doi if covered else None,
+        possible_duplicate_of=similar[0] if similar else None,
+        possible_duplicate_score=similar[1] if similar else None,
     )
 
 
@@ -1835,6 +1874,7 @@ def create_app(  # noqa: C901
                     Article.error_message,
                     Article.published_url,
                     Article.published_at,
+                    Article.doi,
                     score_log_alias.score_explanation,
                 )
                 .outerjoin(
@@ -1864,6 +1904,20 @@ def create_app(  # noqa: C901
 
             if source:
                 query = query.filter(Article.source_id.in_(source))
+
+            # Plan 252: a study already published never reaches the candidate
+            # list; the count keeps the hiding visible (as plan 241 does).
+            coverage = _load_registry(manager)
+            hidden_already_covered = 0
+            if publishable_only and coverage:
+                covered_ids = list(
+                    covered_article_ids(manager, export_scores, coverage)
+                )
+                if covered_ids:
+                    hidden_already_covered = query.filter(
+                        Article.id.in_(covered_ids)
+                    ).count()
+                    query = query.filter(Article.id.notin_(covered_ids))
 
             # Plan 241: the publishable view hides shortlist items whose source
             # page links no primary source; the count keeps the hiding visible.
@@ -1901,7 +1955,9 @@ def create_app(  # noqa: C901
             if has_more:
                 records = records[:page_size]
 
-            items = [_build_admin_list_item(row, export_scores) for row in records]
+            items = [
+                _build_admin_list_item(row, export_scores, coverage) for row in records
+            ]
             next_cursor = _encode_cursor(records[-1]) if has_more else None
             _attach_similar_groups(items)
 
@@ -1921,6 +1977,7 @@ def create_app(  # noqa: C901
                 meta={
                     "generated_at": datetime.now(timezone.utc).isoformat(),
                     "hidden_without_primary_source": hidden_without_primary,
+                    "hidden_already_covered": hidden_already_covered,
                 },
             )
 
@@ -1956,6 +2013,7 @@ def create_app(  # noqa: C901
                     Article.error_message,
                     Article.published_url,
                     Article.published_at,
+                    Article.doi,
                     Article.content,
                     Article.cluster_id,
                     score_log_alias.final_score.label("latest_score"),
@@ -1975,7 +2033,9 @@ def create_app(  # noqa: C901
             if row is None:
                 raise HTTPException(status_code=404, detail="Article not found")
 
-            list_item = _build_admin_list_item(row, load_export_candidate_scores())
+            list_item = _build_admin_list_item(
+                row, load_export_candidate_scores(), _load_registry(manager)
+            )
             metadata = dict(row.article_metadata or {})
             detail = list_item.model_dump()
             detail.update(

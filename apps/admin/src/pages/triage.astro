@@ -303,6 +303,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   // from "Listos" by default; the notice keeps the count visible.
   let includeUnsourced = false;
   let hiddenUnsourced = 0;
+  let hiddenCovered = 0;
   let items: AdminArticleListItem[] = [];
   let selectedId: number | null = null;
   let detail: AdminArticleDetail | null = null;
@@ -360,11 +361,21 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     const text = document.getElementById('unsourced-text');
     const toggle = document.getElementById('unsourced-toggle');
     if (!notice || !text || !toggle) return;
-    const visible = status === 'publishable' && (includeUnsourced || hiddenUnsourced > 0);
+    const visible =
+      status === 'publishable' && (includeUnsourced || hiddenUnsourced > 0 || hiddenCovered > 0);
     notice.classList.toggle('hidden', !visible);
-    text.textContent = includeUnsourced
+    const unsourced = includeUnsourced
       ? 'Mostrando también los artículos sin fuente primaria (no se pueden publicar).'
-      : `${hiddenUnsourced} oculto${hiddenUnsourced === 1 ? '' : 's'} sin fuente primaria.`;
+      : hiddenUnsourced > 0
+        ? `${hiddenUnsourced} oculto${hiddenUnsourced === 1 ? '' : 's'} sin fuente primaria.`
+        : '';
+    // Plan 252: never listed here; visible under "Completados" with the reason.
+    const covered =
+      hiddenCovered > 0
+        ? `${hiddenCovered} oculto${hiddenCovered === 1 ? '' : 's'} porque el estudio ya está publicado.`
+        : '';
+    text.textContent = [unsourced, covered].filter(Boolean).join(' ');
+    toggle.classList.toggle('hidden', !includeUnsourced && hiddenUnsourced === 0);
     toggle.textContent = includeUnsourced ? 'Ocultarlos' : 'Mostrar';
   }
 
@@ -395,9 +406,12 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   function notPublishableReason(
     item: Pick<
       AdminArticleListItem,
-      'processing_status' | 'published_url' | 'primary_source_status'
+      'processing_status' | 'published_url' | 'primary_source_status' | 'covered_by' | 'covered_doi'
     >
   ): string {
+    if (item.covered_by) {
+      return `Ya cubierto — el estudio ${item.covered_doi ?? ''} ya está en ${item.covered_by}`;
+    }
     if (item.primary_source_status === 'none_found') {
       return 'Sin fuente primaria — la página de origen no enlaza un estudio, DOI ni institución';
     }
@@ -450,6 +464,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     cursor = null;
     items = [];
     hiddenUnsourced = 0;
+    hiddenCovered = 0;
     renderUnsourcedNotice();
     batchSelected.clear();
     resetDetail(null);
@@ -476,6 +491,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
       if (pageCursor === null) {
         // An older API has no `meta` count: treat it as nothing hidden.
         hiddenUnsourced = envelope.meta?.hidden_without_primary_source ?? 0;
+        hiddenCovered = envelope.meta?.hidden_already_covered ?? 0;
         renderUnsourcedNotice();
       }
       items = [...items, ...envelope.data];
@@ -547,6 +563,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
           <span class="score-chip" title="${item.publishable ? 'Sobre la línea de publicación' : 'Bajo la línea de publicación'}">${item.final_score != null ? item.final_score.toFixed(3) : '—'}</span>
         </div>
         ${primarySourceBadge(item.primary_source_status)}
+        ${item.possible_duplicate_of ? `<div class="mb-1.5"><span class="rounded bg-amber-900/50 px-1.5 py-0.5 font-mono text-[11px] text-amber-300" title="El título se parece a la fuente de ${esc(item.possible_duplicate_of)} (similitud ${item.possible_duplicate_score ?? '?'}). Revisa antes de publicar; la publicación diaria lo salta.">¿ya publicado?</span></div>` : ''}
         ${item.similar_group_id ? `<div class="mb-1.5"><span class="rounded bg-indigo-900/50 px-1.5 py-0.5 font-mono text-[11px] text-indigo-300" title="Grupo de casi-duplicados ${esc(item.similar_group_id)} — conserva el mejor, publica uno">≈ similares ×${item.similar_group_size ?? '?'}</span></div>` : ''}
         <div class="font-display text-[15px] leading-snug text-ink-100">${esc(item.title)}</div>
         <div class="mt-1.5 flex items-center gap-2 font-mono text-[11px] text-ink-400">
@@ -703,6 +720,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
         </div>
       </div>
       ${detail.publishable ? '' : `<p class="mb-4 font-mono text-xs text-ink-400">No publicable: ${esc(notPublishableReason(detail))}</p>`}
+      ${detail.possible_duplicate_of ? `<p class="mb-4 font-mono text-xs text-amber-300">¿Ya publicado? El título se parece a la fuente de ${esc(detail.possible_duplicate_of)} (similitud ${detail.possible_duplicate_score ?? '?'}). Revisa antes de publicar; la publicación diaria lo salta.</p>` : ''}
 
       <h2 class="display-title text-3xl leading-tight text-paper-100">${esc(detail.title)}</h2>
       <div class="mt-2 font-mono text-xs text-ink-400">
