@@ -93,25 +93,6 @@ def _allow_example_com_source_images():
         image_handler.REMOTE_IMAGE_ALLOWLIST = original
 
 
-@pytest.fixture(autouse=True)
-def _no_real_published_posts_in_triage(tmp_path_factory):
-    """Plan 252: triage reads ``temp/target`` relative to the working directory.
-
-    In a real checkout that clone holds the live posts; tests must not depend
-    on it. Restored by hand, for the reason in the note above.
-    """
-    from news_collector.logic.workflows import published_coverage
-
-    original = published_coverage.PUBLICATION_POSTS_DIR
-    published_coverage.PUBLICATION_POSTS_DIR = (
-        tmp_path_factory.getbasetemp() / "no-published-posts"
-    )
-    try:
-        yield
-    finally:
-        published_coverage.PUBLICATION_POSTS_DIR = original
-
-
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_teardown(item, nextitem):
     """Drain dispatched publication workers before fixture finalizers run.

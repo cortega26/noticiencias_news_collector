@@ -1243,6 +1243,42 @@ class ReaderReportDecision(Base):
         )
 
 
+class PublishedPostRecord(Base):
+    """Plan 252: the study identity of every post the site publishes.
+
+    The backend used to forget what it published: the study's DOI is resolved
+    at publication time and lived only in the frontend markdown, and the
+    article row's state does not reliably say "published" (legacy ids,
+    reprocessed rows). This registry is the backend's own record, synced from
+    the frontend ``main`` and written when a PR is created, so the candidate
+    list can exclude a study that is already told.
+    """
+
+    __tablename__ = "published_posts"
+
+    slug: Mapped[str] = mapped_column(String(300), primary_key=True)
+    refinery_id: Mapped[str | None] = mapped_column(String(50))
+    # Numeric refinery_id when it names an article row (legacy ids do not).
+    article_id: Mapped[int | None] = mapped_column(Integer)
+    # published: on the frontend main. in_flight: an open PR; it counts only
+    # while its article is publishing or deployed.
+    state: Mapped[str] = mapped_column(String(20), nullable=False)
+    dois: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    source_texts: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('published', 'in_flight')", name="ck_published_posts_state"
+        ),
+        Index("ix_published_posts_article_id", "article_id"),
+    )
+
+
 # Funciones de utilidad para trabajar con los modelos
 # ===================================================
 

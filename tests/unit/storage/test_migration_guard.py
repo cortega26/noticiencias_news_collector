@@ -23,7 +23,7 @@ from news_collector.storage.migration_guard import (
 )
 
 ROOT = Path(__file__).resolve().parents[3]
-HEAD_REVISION = "f190a1b2c3d4"  # plan 190: publication image wait
+HEAD_REVISION = "a252c0de0001"  # plan 252: published posts registry
 BEHIND_REVISION = "d2e3f4a5b6c7"
 
 

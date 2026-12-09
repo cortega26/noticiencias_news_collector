@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 from news_collector.logic.workflows.publication_pipeline import (
     validate_collector_payload,
 )
+from news_collector.logic.workflows.published_coverage import register_in_flight
 from news_collector.logic.workflows.refinery_engine import RefineryEngine
 from news_collector.storage.database import DatabaseManager
 from news_collector.storage.models import Article
@@ -41,7 +42,7 @@ def _post(posts_dir, slug, *, doi=DOI, refinery_id="4773", role="primary"):
     )
 
 
-def _engine(tmp_path, monkeypatch, *, in_flight_doi=None):
+def _engine(tmp_path, monkeypatch, *, open_pr=False):
     now = datetime.now(timezone.utc)
     db = DatabaseManager({"type": "sqlite", "path": tmp_path / "covered.db"})
     with db.get_session() as session:
@@ -58,7 +59,7 @@ def _engine(tmp_path, monkeypatch, *, in_flight_doi=None):
                 collected_date=now,
             )
         )
-        if in_flight_doi:
+        if open_pr:
             session.add(
                 Article(
                     id=4773,
@@ -68,9 +69,14 @@ def _engine(tmp_path, monkeypatch, *, in_flight_doi=None):
                     source_name="Test",
                     collected_date=now,
                     processing_status="publishing",
-                    doi=in_flight_doi,
                 )
             )
+    if open_pr:
+        # The PR of article 4773 is open: its post lives only on its branch.
+        branch = tmp_path / "branch"
+        branch.mkdir()
+        _post(branch, "2026-12-07-otro-trozo-de-marte")
+        register_in_flight(db, branch / "2026-12-07-otro-trozo-de-marte.md")
     repo = PublicationCheckpointRepository(db)
     run_id = repo.standalone(["8534"])
     agent, llm_calls = pipeline_agent(tmp_path, monkeypatch)
@@ -139,13 +145,13 @@ def test_study_in_a_published_post_is_rejected_before_any_llm_call(
 
 def test_study_with_an_open_pr_is_rejected(tmp_path, monkeypatch):
     engine, db, article, target, llm_calls = _engine(
-        tmp_path, monkeypatch, in_flight_doi=DOI
+        tmp_path, monkeypatch, open_pr=True
     )
     try:
         result = engine.process_articles([article], MagicMock(), target)
         [error] = result["errors"]
         assert error["error_code"] == "already_covered"
-        assert "articulo 4773" in error["message"]
+        assert "2026-12-07-otro-trozo-de-marte" in error["message"]
         assert llm_calls == []
     finally:
         engine.close()

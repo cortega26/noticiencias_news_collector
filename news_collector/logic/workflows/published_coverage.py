@@ -1,19 +1,26 @@
 """Plan 252: a study already published never returns as a candidate.
 
+Root cause: the backend did not record which study it published. The study's
+DOI is resolved at publication time and lived only in the frontend markdown;
+the article row keeps the RSS DOI (often missing) and its state does not
+reliably say "published". So the system that builds the candidate list could
+not know a study was already told.
+
+The registry (``published_posts``) is that record: synced from the frontend
+``main`` at every publication run and written when a PR is created. Every
+consumer reads it: the export, triage, the daily autopublisher and the
+refinery gate.
+
 Two signals, with different weight:
 
 - **DOI coverage (hard block).** A candidate whose DOI matches the DOI of a
-  ``role: primary`` source of a published post — or of an article with an open
-  PR — tells the same study again. Only primary sources count: a press
-  release that links a background paper must not block a new study.
+  ``role: primary`` source of a registered post tells the same study again.
+  Only primary sources count: a press release that links a background paper
+  must not block a new study.
 - **Title similarity (hold for a person).** Stories without a DOI are only
   caught by the candidate's title against the post's original source titles
   and ``source_url`` slug. A match marks a possible duplicate; it never
   rejects on its own.
-
-The candidate's DOIs belong to its source page and are stored by the
-primary-source screen; coverage changes with every publication, so it is
-computed when read (triage) and at the refinery gate, never cached.
 """
 
 from __future__ import annotations
@@ -21,14 +28,18 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping
+
+from sqlalchemy import or_
 
 from news_collector.editorial.primary_sources import doi_of
 from news_collector.enrichment.primary_source_screen import SCREEN_KEY
 from news_collector.logic.workflows.published_content_utils import (
     parse_frontmatter_file,
 )
+from news_collector.storage.models import Article, PublishedPostRecord
 from news_collector.utils.logger import get_logger
 from news_collector.utils.similarity import feature_similarity, text_features
 
@@ -37,9 +48,6 @@ logger = get_logger().create_module_logger(__name__)
 #: Plan 252 backtest: the only real duplicate scored 0.49, the highest
 #: unrelated candidate 0.36. One positive sample: provisional.
 SIMILARITY_THRESHOLD = 0.45
-#: The publication pipeline's frontend clone (reset to ``origin/main`` on
-#: every publish run). Triage reads it; the refinery gate re-checks fresh.
-PUBLICATION_POSTS_DIR = Path("temp/target/src/content/posts")
 
 
 @dataclass(frozen=True)
@@ -55,7 +63,10 @@ class PublishedPost:
 @dataclass(frozen=True)
 class Coverage:
     doi: str
-    covered_by: str  # post slug, or "articulo <id>" for an open PR
+    covered_by: str  # post slug
+
+
+# --- Reading posts -----------------------------------------------------------
 
 
 def _doi(value: Any) -> str | None:
@@ -87,39 +98,117 @@ def _post_texts(frontmatter: Mapping[str, Any]) -> list[str]:
     return [text for text in texts if text.strip()]
 
 
-def read_post(path: Path) -> PublishedPost:
+def post_record(path: Path) -> dict[str, Any]:
+    """Registry fields for one post file."""
     frontmatter = parse_frontmatter_file(path)
-    refinery_id = frontmatter.get("refinery_id")
-    return PublishedPost(
-        slug=path.stem,
-        refinery_id=str(refinery_id).strip() if refinery_id is not None else None,
-        dois=frozenset(post_primary_dois(frontmatter)),
-        features=tuple(text_features(text) for text in _post_texts(frontmatter)),
+    raw_id = frontmatter.get("refinery_id")
+    refinery_id = str(raw_id).strip() if raw_id is not None else None
+    return {
+        "slug": path.stem,
+        "refinery_id": refinery_id or None,
+        "article_id": (
+            int(refinery_id) if refinery_id and refinery_id.isdigit() else None
+        ),
+        "dois": sorted(post_primary_dois(frontmatter)),
+        "source_texts": _post_texts(frontmatter),
+    }
+
+
+def read_post_records(posts_dir: Path) -> list[dict[str, Any]]:
+    """Every post in ``posts_dir``; an unreadable file is logged and skipped.
+
+    One broken file must not hide every other post from the check.
+    """
+    records = []
+    for path in sorted(posts_dir.glob("*.md")):
+        try:
+            records.append(post_record(path))
+        except Exception as exc:  # noqa: BLE001 - logged, one file never hides the rest
+            logger.error("Plan 252: no se pudo leer {}: {!r}", path, exc)
+    return records
+
+
+# --- Registry ----------------------------------------------------------------
+
+
+def _upsert(session: Any, record: Mapping[str, Any], state: str) -> None:
+    row = session.get(PublishedPostRecord, record["slug"])
+    if row is None:
+        row = PublishedPostRecord(slug=record["slug"])
+        session.add(row)
+    row.refinery_id = record["refinery_id"]
+    row.article_id = record["article_id"]
+    row.state = state
+    row.dois = list(record["dois"])
+    row.source_texts = list(record["source_texts"])
+    row.updated_at = datetime.now(timezone.utc)
+
+
+def _live_article_filter() -> Any:
+    """An open PR (``publishing``) or a deploy (``published_at``)."""
+    return or_(
+        Article.processing_status == "publishing", Article.published_at.isnot(None)
     )
 
 
-_CACHE: dict[Path, tuple[tuple[int, int], list[PublishedPost]]] = {}
+def sync_published_posts(db_manager: Any, posts_dir: Path) -> int:
+    """Make the registry match the frontend ``main`` checkout at ``posts_dir``.
 
-
-def load_published_posts(posts_dir: Path) -> list[PublishedPost]:
-    """Every post in ``posts_dir``; re-read only when a file changes.
-
-    A post that cannot be parsed is logged and skipped: one broken file must
-    not hide every other post from the check.
+    Every post on main is ``published``; a ``published`` row no longer on main
+    (the post was removed) is dropped. An ``in_flight`` row whose article is no
+    longer live (its PR was closed or rejected) is dropped too. Returns the
+    number of posts on main. A checkout without posts is a wrong path, not an
+    empty site: it raises instead of wiping the registry.
     """
-    paths = sorted(posts_dir.glob("*.md"))
-    key = (len(paths), max((p.stat().st_mtime_ns for p in paths), default=0))
-    cached = _CACHE.get(posts_dir)
-    if cached is not None and cached[0] == key:
-        return cached[1]
-    posts: list[PublishedPost] = []
-    for path in paths:
-        try:
-            posts.append(read_post(path))
-        except Exception as exc:  # noqa: BLE001 - logged, one file never hides the rest
-            logger.error("Plan 252: no se pudo leer {}: {!r}", path, exc)
-    _CACHE[posts_dir] = (key, posts)
-    return posts
+    records = read_post_records(posts_dir)
+    if not records:
+        raise ValueError(f"Plan 252: sin posts en {posts_dir}; registro intacto")
+    on_main = {record["slug"] for record in records}
+    with db_manager.get_session() as session:
+        for record in records:
+            _upsert(session, record, "published")
+        live_ids = {
+            row.id for row in session.query(Article.id).filter(_live_article_filter())
+        }
+        for row in session.query(PublishedPostRecord).all():
+            if row.slug in on_main:
+                continue
+            if row.state == "published" or row.article_id not in live_ids:
+                session.delete(row)
+    return len(records)
+
+
+def register_in_flight(db_manager: Any, post_path: Path) -> None:
+    """Record the post an open PR proposes, so a second outlet's version of the
+    same study cannot reach a PR while this one is open."""
+    record = post_record(post_path)
+    with db_manager.get_session() as session:
+        existing = session.get(PublishedPostRecord, record["slug"])
+        if existing is not None and existing.state == "published":
+            return
+        _upsert(session, record, "in_flight")
+
+
+def load_registry(db_manager: Any) -> list[PublishedPost]:
+    """Posts that count: on main, or proposed by a PR whose article is live."""
+    with db_manager.get_session() as session:
+        live_ids = {
+            row.id for row in session.query(Article.id).filter(_live_article_filter())
+        }
+        rows = session.query(PublishedPostRecord).all()
+        return [
+            PublishedPost(
+                slug=row.slug,
+                refinery_id=row.refinery_id,
+                dois=frozenset(row.dois or []),
+                features=tuple(text_features(t) for t in row.source_texts or []),
+            )
+            for row in rows
+            if row.state == "published" or row.article_id in live_ids
+        ]
+
+
+# --- Candidates ----------------------------------------------------------------
 
 
 def _metadata(article: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -147,17 +236,38 @@ def candidate_dois(article: Mapping[str, Any]) -> set[str]:
     return {doi for doi in (_doi(v) for v in values) if doi}
 
 
+def stored_dois(db_manager: Any, article_id: Any) -> set[str]:
+    """DOIs the database holds for one article, screen included.
+
+    The contract guard strips ``primary_source_screen`` (a lifecycle key)
+    before the refinery sees the payload, so the gate reads it from the row.
+    """
+    try:
+        numeric_id = int(article_id)
+    except (TypeError, ValueError):
+        return set()
+    with db_manager.get_session() as session:
+        row = (
+            session.query(Article.doi, Article.article_metadata)
+            .filter(Article.id == numeric_id)
+            .first()
+        )
+    if row is None:
+        return set()
+    return candidate_dois(
+        {"doi": row.doi, "article_metadata": row.article_metadata or {}}
+    )
+
+
 def find_doi_coverage(
     dois: Iterable[str],
     posts: Iterable[PublishedPost],
     *,
-    in_flight: Mapping[str, int] | None = None,
     own_id: str | int | None = None,
 ) -> Coverage | None:
-    """The first post (or open-PR article) that already reports one of ``dois``.
+    """The first registered post that already reports one of ``dois``.
 
-    ``own_id`` skips the candidate's own post and its own open PR, so an
-    article resuming its publication never blocks itself.
+    ``own_id`` skips the candidate's own post (resumed or reprocessed).
     """
     wanted = set(dois)
     if not wanted:
@@ -169,10 +279,6 @@ def find_doi_coverage(
         hit = sorted(wanted & post.dois)
         if hit:
             return Coverage(doi=hit[0], covered_by=post.slug)
-    for doi in sorted(wanted):
-        article_id = (in_flight or {}).get(doi)
-        if article_id is not None and str(article_id) != own:
-            return Coverage(doi=doi, covered_by=f"articulo {article_id}")
     return None
 
 
@@ -199,48 +305,23 @@ def find_similar_post(
     return best
 
 
-def in_flight_dois(db_manager: Any) -> dict[str, int]:
-    """``{doi: article_id}`` for articles with an open PR (``publishing``).
-
-    Their posts are not on ``main`` yet, so a second outlet's version of the
-    same study could otherwise reach a PR while the first one is open.
-    """
-    from news_collector.storage.models import Article
-
+def covered_article_ids(
+    db_manager: Any, article_ids: Iterable[int], posts: list[PublishedPost]
+) -> dict[int, Coverage]:
+    """``{article_id: coverage}`` for the given candidates whose study is told."""
+    ids = sorted({int(i) for i in article_ids})
+    if not ids or not posts:
+        return {}
     with db_manager.get_session() as session:
         rows = (
             session.query(Article.id, Article.doi, Article.article_metadata)
-            .filter(Article.processing_status == "publishing")
+            .filter(Article.id.in_(ids))
             .all()
         )
-    out: dict[str, int] = {}
+    out: dict[int, Coverage] = {}
     for row in rows:
         payload = {"doi": row.doi, "article_metadata": row.article_metadata or {}}
-        for doi in candidate_dois(payload):
-            out.setdefault(doi, int(row.id))
+        hit = find_doi_coverage(candidate_dois(payload), posts, own_id=row.id)
+        if hit is not None:
+            out[int(row.id)] = hit
     return out
-
-
-def stored_dois(db_manager: Any, article_id: Any) -> set[str]:
-    """DOIs the database holds for one article, screen included.
-
-    The contract guard strips ``primary_source_screen`` (a lifecycle key)
-    before the refinery sees the payload, so the gate reads it from the row.
-    """
-    from news_collector.storage.models import Article
-
-    try:
-        numeric_id = int(article_id)
-    except (TypeError, ValueError):
-        return set()
-    with db_manager.get_session() as session:
-        row = (
-            session.query(Article.doi, Article.article_metadata)
-            .filter(Article.id == numeric_id)
-            .first()
-        )
-    if row is None:
-        return set()
-    return candidate_dois(
-        {"doi": row.doi, "article_metadata": row.article_metadata or {}}
-    )

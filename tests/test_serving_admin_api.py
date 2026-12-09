@@ -4569,7 +4569,7 @@ def test_admin_articles_flag_studies_already_published(
         "utf-8",
     )
     monkeypatch.setattr(serving_api, "_EXPORT_ARTIFACT_PATH", export, raising=False)
-    monkeypatch.setattr(published_coverage, "PUBLICATION_POSTS_DIR", posts)
+    published_coverage.sync_published_posts(db_manager, posts)
 
     with patch.dict(os.environ, {"ADMIN_API_KEY": "dev-admin-token"}):
         listing = api_client.get(

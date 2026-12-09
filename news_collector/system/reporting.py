@@ -10,6 +10,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from news_collector.config.settings import get_runtime_config
+from news_collector.utils.logger import get_logger
+
+logger = get_logger().create_module_logger(__name__)
 
 # Oversample factor for the export shortlist (plan 068): the diversity
 # caps below can only filter, so more candidates are fetched than exported
@@ -76,6 +79,36 @@ def _rank_dict_for_export(article: Any) -> Dict[str, Any]:
     return payload
 
 
+def _without_published_studies(system: Any, articles: List[Any]) -> List[Any]:
+    """Plan 252: a study the site already published is not a candidate.
+
+    Uses the DOIs known before screening (RSS, earlier screens); the triage
+    view and the refinery gate re-check after the screen adds more. If the
+    registry cannot be read the export goes on, logged as an error: the
+    gate still blocks before any publication.
+    """
+    from news_collector.logic.workflows.published_coverage import (
+        covered_article_ids,
+        load_registry,
+    )
+
+    try:
+        covered = covered_article_ids(
+            system.db_manager,
+            [a.id for a in articles],
+            load_registry(system.db_manager),
+        )
+    except Exception as exc:  # noqa: BLE001 - logged; the refinery gate still blocks
+        logger.error(f"Plan 252: export sin filtro de estudios publicados: {exc!r}")
+        return articles
+    for article_id, coverage in covered.items():
+        logger.info(
+            f"Plan 252: {article_id} fuera de la lista; {coverage.doi} ya está en "
+            f"{coverage.covered_by}"
+        )
+    return [a for a in articles if a.id not in covered]
+
+
 def export_latest_articles(
     system, file_path: Optional[str] = None, limit: int = 50
 ) -> Dict[str, Any]:
@@ -97,6 +130,7 @@ def export_latest_articles(
         # Diversity caps (plan 068): same operator-tunable knobs as
         # `get_top_articles`, so the publish shortlist cannot be filled by
         # a single dominant source/topic. Deterministic via configured seed.
+        articles = _without_published_studies(system, articles)
         rank_inputs = [_rank_dict_for_export(article) for article in articles]
         reranked = rerank_articles(
             rank_inputs,
