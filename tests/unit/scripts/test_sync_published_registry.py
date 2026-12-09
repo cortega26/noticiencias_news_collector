@@ -21,6 +21,7 @@ spec.loader.exec_module(script)
 def db(tmp_path, monkeypatch):
     manager = DatabaseManager({"type": "sqlite", "path": tmp_path / "sync.db"})
     monkeypatch.setattr(script, "get_database_manager", lambda: manager)
+    monkeypatch.setattr(script, "off_main_reason", lambda _dir: None)
     yield manager
     manager.close()
 
@@ -44,3 +45,26 @@ def test_wrong_path_fails_without_touching_the_registry(db, tmp_path, capsys):
     (tmp_path / "empty").mkdir()
     assert script.main(["--posts-dir", str(tmp_path / "empty")]) == 1
     assert "sin posts" in capsys.readouterr().err
+
+
+def test_a_checkout_off_main_is_refused(db, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(script, "off_main_reason", lambda _dir: "HEAD x")
+    (tmp_path / "posts").mkdir()
+    assert script.main(["--posts-dir", str(tmp_path / "posts")]) == 1
+    assert "HEAD x" in capsys.readouterr().err
+    assert load_registry(db) == []
+
+
+def test_off_main_reason_reads_git(tmp_path):
+    import subprocess
+
+    repo = tmp_path / "site"
+    repo.mkdir()
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*git, "init", "-q", "-b", "main"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "a"], check=True)
+    assert "origin/main" in script.off_main_reason(repo)
+    subprocess.run([*git, "update-ref", "refs/remotes/origin/main", "HEAD"], check=True)
+    assert script.off_main_reason(repo) is None
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "b"], check=True)
+    assert "no es origin/main" in script.off_main_reason(repo)

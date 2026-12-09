@@ -50,7 +50,8 @@ estudio ya estaba cubierto.
      Un checkout sin posts es una ruta equivocada: lanza error y deja el
      registro intacto. Corre en la refinería sobre el clon recién reseteado a
      `origin/main` (una vez por ejecución) y a mano con
-     `make published-registry-sync` (backfill en el despliegue).
+     `make published-registry-sync` (backfill en el despliegue; rechaza un
+     checkout cuyo HEAD no es `origin/main`).
    - `register_in_flight`: al abrir el PR, el post propuesto entra como
      `in_flight`. Nunca baja una fila `published`.
 3. **Quién lo lee.** `load_registry` devuelve los `published` más los
