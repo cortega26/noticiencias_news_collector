@@ -400,7 +400,7 @@ make test-timeshift   # whole suite with the clock +120 days (TIME_SHIFT_DAYS); 
 ### 5.1) Process rules for behavior changes
 
 1. **Real-run evidence.** A behavior change (scoring, collection, LLM chain, publication) is not "resolved" until a real run (worktree + DB copy, or `make llm-canary`) shows the effect; put the numbers in the PR description.
-2. **Read reviews before merging.** List and read Codex/Codacy/human comments on the PR *before* running the merge; never merge in the same command that lists them. Address or explicitly answer each P1/P2.
+2. **Read reviews before merging.** List and read Codex/human comments on the PR *before* running the merge; never merge in the same command that lists them. Address or explicitly answer each P1/P2.
 3. **Spec before behavior.** Update the task's own `spec.md`/`todo.md` (the plan
    folder or file under `plans/`, or the root pair for ad-hoc work) in the same PR
    as the behavior (reviewers check it).

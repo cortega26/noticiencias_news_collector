@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-07T21:50:28.396980+00:00",
+  "generated_at": "2026-12-09T14:18:23.199125+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -11,11 +11,6 @@
     ".claude/": [
       "settings.json"
     ],
-    ".codacy/": [
-      "cli.sh",
-      "codacy.yaml"
-    ],
-    ".codacy.yaml": null,
     ".coverage-baseline": null,
     ".dockerignore": null,
     ".editorconfig": null,
