@@ -42,51 +42,55 @@ def _post(posts_dir, slug, *, doi=DOI, refinery_id="4773", role="primary"):
     )
 
 
-def _engine(tmp_path, monkeypatch, *, open_pr=False):
-    now = datetime.now(timezone.utc)
+def _seed(tmp_path, now, *, open_pr):
     db = DatabaseManager({"type": "sqlite", "path": tmp_path / "covered.db"})
-    with db.get_session() as session:
-        session.add(
+    rows = [
+        Article(
+            id=8534,
+            title="A Rosetta Stone for Mars",
+            url="https://example.org/mars",
+            content=BODY,
+            summary=BODY[:300],
+            source_id="test",
+            source_name="Test",
+            published_date=now,
+            collected_date=now,
+        )
+    ]
+    if open_pr:
+        rows.append(
             Article(
-                id=8534,
-                title="A Rosetta Stone for Mars",
-                url="https://example.org/mars",
-                content=BODY,
-                summary=BODY[:300],
+                id=4773,
+                title="Oldest known Mars rock",
+                url="https://example.org/other",
                 source_id="test",
                 source_name="Test",
-                published_date=now,
                 collected_date=now,
+                processing_status="publishing",
             )
         )
-        if open_pr:
-            session.add(
-                Article(
-                    id=4773,
-                    title="Oldest known Mars rock",
-                    url="https://example.org/other",
-                    source_id="test",
-                    source_name="Test",
-                    collected_date=now,
-                    processing_status="publishing",
-                )
-            )
+    with db.get_session() as session:
+        session.add_all(rows)
     if open_pr:
         # The PR of article 4773 is open: its post lives only on its branch.
         branch = tmp_path / "branch"
         branch.mkdir()
         _post(branch, "2026-12-07-otro-trozo-de-marte")
         register_in_flight(db, branch / "2026-12-07-otro-trozo-de-marte.md")
+    return db
+
+
+CONFIG = SimpleNamespace(
+    app=SimpleNamespace(editorial_mode="standard", policy_integrity_mode="disabled"),
+    github=SimpleNamespace(target_repo_url="https://example.org/site"),
+)
+
+
+def _engine(tmp_path, monkeypatch, *, open_pr=False):
+    now = datetime.now(timezone.utc)
+    db = _seed(tmp_path, now, open_pr=open_pr)
     repo = PublicationCheckpointRepository(db)
-    run_id = repo.standalone(["8534"])
     agent, llm_calls = pipeline_agent(tmp_path, monkeypatch)
-    config = SimpleNamespace(
-        app=SimpleNamespace(
-            editorial_mode="standard", policy_integrity_mode="disabled"
-        ),
-        paths={"data_dir": str(tmp_path)},
-        github=SimpleNamespace(target_repo_url="https://example.org/site"),
-    )
     monkeypatch.setattr(
         "news_collector.logic.workflows.refinery_engine.EditorialAuditor",
         lambda cfg: SimpleNamespace(
@@ -97,9 +101,9 @@ def _engine(tmp_path, monkeypatch, *, open_pr=False):
         db,
         MagicMock(),
         agent,
-        config,
+        SimpleNamespace(**vars(CONFIG), paths={"data_dir": str(tmp_path)}),
         contract_validator=validate_collector_payload,
-        checkpoint_run_id=run_id,
+        checkpoint_run_id=repo.standalone(["8534"]),
         checkpoint_repository=repo,
     )
     engine.primary_source_resolver = lambda url: dict(STUDY)

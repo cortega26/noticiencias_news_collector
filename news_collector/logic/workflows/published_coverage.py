@@ -86,14 +86,26 @@ def post_primary_dois(frontmatter: Mapping[str, Any]) -> set[str]:
     return out
 
 
+def _mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _mappings(values: Any) -> list[Mapping[str, Any]]:
+    return [value for value in values or [] if isinstance(value, Mapping)]
+
+
+def _url_slug(url: Any) -> str:
+    """Last path segment of ``url`` as words (``a-b_c`` -> ``a b c``)."""
+    path = str(url or "").split("?")[0].rstrip("/")
+    return re.sub(r"[-_]+", " ", path.rsplit("/", 1)[-1])
+
+
 def _post_texts(frontmatter: Mapping[str, Any]) -> list[str]:
     """The post's original-language identity: source_url slug + source titles."""
-    url = str(frontmatter.get("source_url") or "").split("?")[0].rstrip("/")
-    texts = [re.sub(r"[-_]+", " ", url.rsplit("/", 1)[-1])] if url else []
+    texts = [_url_slug(frontmatter.get("source_url"))]
     texts.extend(
         str(source.get("title") or "")
-        for source in frontmatter.get("sources") or []
-        if isinstance(source, Mapping)
+        for source in _mappings(frontmatter.get("sources"))
     )
     return [text for text in texts if text.strip()]
 
@@ -163,19 +175,23 @@ def sync_published_posts(db_manager: Any, posts_dir: Path) -> int:
     records = read_post_records(posts_dir)
     if not records:
         raise ValueError(f"Plan 252: sin posts en {posts_dir}; registro intacto")
-    on_main = {record["slug"] for record in records}
     with db_manager.get_session() as session:
         for record in records:
             _upsert(session, record, "published")
-        live_ids = {
-            row.id for row in session.query(Article.id).filter(_live_article_filter())
-        }
-        for row in session.query(PublishedPostRecord).all():
-            if row.slug in on_main:
-                continue
-            if row.state == "published" or row.article_id not in live_ids:
-                session.delete(row)
+        _drop_rows_off_main(session, {record["slug"] for record in records})
     return len(records)
+
+
+def _drop_rows_off_main(session: Any, on_main: set[str]) -> None:
+    """Drop removed posts and the PR rows whose article is no longer live."""
+    live_ids = {
+        row.id for row in session.query(Article.id).filter(_live_article_filter())
+    }
+    for row in session.query(PublishedPostRecord).all():
+        if row.slug not in on_main and (
+            row.state == "published" or row.article_id not in live_ids
+        ):
+            session.delete(row)
 
 
 def register_in_flight(db_manager: Any, post_path: Path) -> None:
@@ -223,16 +239,13 @@ def candidate_dois(article: Mapping[str, Any]) -> set[str]:
     and, at publication time, the resolved ``primary_sources``.
     """
     metadata = _metadata(article)
-    source_metadata = metadata.get("source_metadata") or {}
-    screen = metadata.get(SCREEN_KEY) or {}
-    values: list[Any] = [article.get("doi")]
-    if isinstance(source_metadata, Mapping):
-        values.append(source_metadata.get("doi"))
-    if isinstance(screen, Mapping):
-        values.extend(screen.get("dois") or [])
-    for link in article.get("primary_sources") or []:
-        if isinstance(link, Mapping):
-            values.extend([link.get("doi"), link.get("url")])
+    values: list[Any] = [
+        article.get("doi"),
+        _mapping(metadata.get("source_metadata")).get("doi"),
+        *(_mapping(metadata.get(SCREEN_KEY)).get("dois") or []),
+    ]
+    for link in _mappings(article.get("primary_sources")):
+        values.extend([link.get("doi"), link.get("url")])
     return {doi for doi in (_doi(v) for v in values) if doi}
 
 
@@ -292,17 +305,23 @@ def find_similar_post(
     """``(slug, score)`` of the most similar post at or above ``threshold``."""
     features = text_features(title)
     own = str(own_id) if own_id is not None else None
-    best: tuple[str, float] | None = None
-    for post in posts:
-        if own is not None and post.refinery_id == own:
-            continue
-        score = max(
-            (feature_similarity(features, vector) for vector in post.features),
-            default=0.0,
-        )
-        if score >= threshold and (best is None or score > best[1]):
-            best = (post.slug, round(score, 3))
-    return best
+    scored = [
+        (post.slug, _post_score(features, post))
+        for post in posts
+        if own is None or post.refinery_id != own
+    ]
+    best = max(scored, key=lambda item: item[1], default=None)
+    if best is None or best[1] < threshold:
+        return None
+    return best[0], round(best[1], 3)
+
+
+def _post_score(features: Counter[str], post: PublishedPost) -> float:
+    """Best match between ``features`` and any of the post's texts."""
+    return max(
+        (feature_similarity(features, vector) for vector in post.features),
+        default=0.0,
+    )
 
 
 def covered_article_ids(
