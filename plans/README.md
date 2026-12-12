@@ -6,9 +6,10 @@ Third pass (2026-08-07): backend correctness/regression sweep (see Open/Rejected
 Fourth pass (2026-08-22): coordinated backend/frontend reliability and
 architecture hardening (plan 060).
 
-**Last verified:** `1ff6926` (2026-10-18) — ninth-pass full deep audit
-recorded (30 vetted findings bundled into plans 131–150); earlier
-reconciliation notes below are historical. Details of the pass follow
+**Last verified:** `6ee0d4b` (2026-12-12) — collector PR #486 merged; post-merge
+CI, Code Quality, and publication smoke passed. Plans 253 and 254 were closed
+and archived with their evidence. The ninth-pass full deep audit below is
+historical. Details of the pass follow
 `03f4ea8` (2026-09-26) — plan 060 row extended with Phases
 5a-5e (webhook receipts, attempt events + reconciler, dashboard evidence API +
 frontend wiring, callback sender hardening; Phase 5 now fully closed) and
@@ -22,6 +23,8 @@ see `scripts/validate_plans_ledger.py`.
 > have been moved to `plans/archive/`.
 > Archivados el 2026-12-07: 243 y 244 (la fila del ledger, con su evidencia,
 > está al final de `archive/<n>/todo.md`).
+> Archivados el 2026-12-12: 253 y 254 (la fila del ledger y la evidencia están
+> al final de `archive/<n>/todo.md`).
 > **Read first — out-of-band action:** Plan 001 covers code hygiene for committed
 > secrets — the operator must still **rotate both credentials** and decide on
 > git-history purge. Deleting the values does not undo the exposure.
@@ -747,10 +750,3 @@ Deuda técnica, código y pruebas sin uso, refactors a medio terminar y sad path
 | 252 | [Un estudio ya publicado no vuelve a la lista de candidatos](252/spec.md) | P1 | M | — | IN_PROGRESS |
 
 Orden sugerido: 247 primero (barato, deja la suite confiable), después 245 y 246 en paralelo (archivos disjuntos), luego 248 → 249 → 250 → 251. Decisiones pendientes del dueño: gate de identidad del export a fallo cerrado, rastreo de `data/exports/latest_articles.json` y borrado de `MagicMock/`, `temp/` y `backups/` (ver el informe).
-
-### Publicación de artículos en PRs independientes
-
-| Plan | Trabajo | Prioridad | Esfuerzo | Dependencias | Estado |
-| --- | --- | --- | --- | --- | --- |
-| 253 | [PR de publicación sin manifiestos compartidos](253/spec.md) | P1 | S–M | — | IN_PROGRESS |
-| 254 | [Bloquear dependencias vulnerables en el gate de calidad](254/spec.md) | P0 | M | — | IN_PROGRESS |
