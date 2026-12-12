@@ -131,13 +131,24 @@ def read_post_records(posts_dir: Path) -> list[dict[str, Any]]:
 
     One broken file must not hide every other post from the check.
     """
+    return _scan_posts(posts_dir)[0]
+
+
+def _scan_posts(posts_dir: Path) -> tuple[list[dict[str, Any]], set[str]]:
+    # Enumerate before parsing. A directory read failure must abort the sync,
+    # while a single malformed post must keep its last known coverage.
+    try:
+        paths = sorted(path for path in posts_dir.iterdir() if path.suffix == ".md")
+    except (FileNotFoundError, NotADirectoryError):
+        # Refinery treats a missing checkout like an empty one (ValueError).
+        return [], set()
     records = []
-    for path in sorted(posts_dir.glob("*.md")):
+    for path in paths:
         try:
             records.append(post_record(path))
         except Exception as exc:  # noqa: BLE001 - logged, one file never hides the rest
             logger.error("Plan 252: no se pudo leer {}: {!r}", path, exc)
-    return records
+    return records, {path.stem for path in paths}
 
 
 # --- Registry ----------------------------------------------------------------
@@ -169,16 +180,16 @@ def sync_published_posts(db_manager: Any, posts_dir: Path) -> int:
     Every post on main is ``published``; a ``published`` row no longer on main
     (the post was removed) is dropped. An ``in_flight`` row whose article is no
     longer live (its PR was closed or rejected) is dropped too. Returns the
-    number of posts on main. A checkout without posts is a wrong path, not an
-    empty site: it raises instead of wiping the registry.
+    number of successfully read posts. A checkout without readable posts
+    raises instead of wiping the registry.
     """
-    records = read_post_records(posts_dir)
+    records, present = _scan_posts(posts_dir)
     if not records:
         raise ValueError(f"Plan 252: sin posts en {posts_dir}; registro intacto")
     with db_manager.get_session() as session:
         for record in records:
             _upsert(session, record, "published")
-        _drop_rows_off_main(session, {record["slug"] for record in records})
+        _drop_rows_off_main(session, present)
     return len(records)
 
 

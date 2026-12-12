@@ -223,3 +223,65 @@ def test_covered_article_ids_and_stored_dois_read_the_row(db, tmp_path):
     assert covered[8534].covered_by == "2026-10-29-un-trozo-de-marte"
     assert stored_dois(db, 8535) == {DOI}
     assert stored_dois(db, "not-a-number") == set()
+
+
+def test_partial_sync_keeps_last_known_coverage_until_repaired_or_removed(db, tmp_path):
+    main = tmp_path / "main"
+    broken = _write(main, "first", _primary(DOI, "4773"))
+    _write(main, "second", _primary("10.1000/old", "5000"))
+    assert sync_published_posts(db, main) == 2
+    original = {post.slug: post for post in load_registry(db)}["first"]
+
+    _write(main, "first", "sources: [unclosed\n")
+    _write(main, "never-read", "sources: [unclosed\n")
+    _write(main, "second", _primary("10.1000/new", "5000"))
+    assert sync_published_posts(db, main) == 1
+    registry = {post.slug: post for post in load_registry(db)}
+    assert set(registry) == {"first", "second"}
+    assert registry["first"] == original
+    assert find_doi_coverage({DOI}, registry.values()).covered_by == "first"
+    assert registry["second"].dois == {"10.1000/new"}
+
+    _write(main, "second", "sources: [unclosed\n")
+    with pytest.raises(ValueError):
+        sync_published_posts(db, main)
+    assert {post.slug: post for post in load_registry(db)} == registry
+
+    _write(main, "first", _primary("10.1000/repaired", "4773"))
+    _write(main, "second", _primary("10.1000/new", "5000"))
+    for _ in range(2):
+        assert sync_published_posts(db, main) == 2
+        posts = load_registry(db)
+        assert find_doi_coverage({DOI}, posts) is None
+        assert find_doi_coverage({"10.1000/repaired"}, posts).covered_by == "first"
+
+    broken.unlink()
+    assert sync_published_posts(db, main) == 1
+    assert [post.slug for post in load_registry(db)] == ["second"]
+
+
+def test_incomplete_directory_listing_aborts_before_pruning(db, tmp_path, monkeypatch):
+    main = tmp_path / "main"
+    first = _write(main, "first", _primary(DOI, "4773"))
+    _write(main, "second", _primary("10.1000/second", "5000"))
+    sync_published_posts(db, main)
+
+    def interrupted_listing(path):
+        yield first
+        raise OSError("incomplete listing")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(main), "iterdir", interrupted_listing)
+        with pytest.raises(OSError, match="incomplete listing"):
+            sync_published_posts(db, main)
+    assert {post.slug for post in load_registry(db)} == {"first", "second"}
+
+
+def test_missing_checkout_retains_registry_and_reports_no_posts(db, tmp_path):
+    _write(tmp_path, "first", _primary(DOI, "4773"))
+    sync_published_posts(db, tmp_path)
+    missing = tmp_path / "not-checked-out"
+    with pytest.raises(ValueError, match="sin posts"):
+        sync_published_posts(db, missing)
+    assert read_post_records(missing) == []
+    assert [post.slug for post in load_registry(db)] == ["first"]

@@ -201,6 +201,10 @@ class _ClusterBatchContext:
 # ---------------------------------------------------------------------------
 
 
+class ReprocessConflict(Exception):
+    """Publication owns the article or its state changed during the reset."""
+
+
 class ArticleRepository:
     """
     Focused repository for article CRUD, deduplication, clustering, and scoring.
@@ -1639,13 +1643,29 @@ class ArticleRepository:
             article = session.query(Article).filter(Article.id == article_id).first()
             if article is None:
                 return False
-            article.processing_status = PENDING_STATUS
-            article.error_message = None
+            if article.processing_status == "publishing":
+                raise ReprocessConflict("Article publication is in progress")
             metadata = dict(article.article_metadata or {})
             metadata.pop("audit", None)
             metadata.pop("publication", None)
-            article.article_metadata = metadata
-            session.add(article)
+            # Another session can start publication after the initial read.
+            updated = (
+                session.query(Article)
+                .filter(
+                    Article.id == article_id,
+                    Article.processing_status == article.processing_status,
+                )
+                .update(
+                    {
+                        Article.processing_status: PENDING_STATUS,
+                        Article.error_message: None,
+                        Article.article_metadata: metadata,
+                    },
+                    synchronize_session=False,
+                )
+            )
+            if not updated:
+                raise ReprocessConflict("Article state changed during reprocessing")
             logger.info("Article {} reset for reprocessing.", article_id)
             return True
 

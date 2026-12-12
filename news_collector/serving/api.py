@@ -155,6 +155,7 @@ from news_collector.serving.admin_reader_reports import (
 )
 from news_collector.serving.bounded_body import bounded_body_route
 from news_collector.serving.dashboard_health import build_dashboard_health
+from news_collector.storage.article_repository import ReprocessConflict
 from news_collector.storage.database import DatabaseManager, get_database_manager
 from news_collector.storage.models import Article, ScoreLog, WorkflowRun
 from news_collector.storage.source_health_snapshot import write_source_health_snapshot
@@ -2664,7 +2665,10 @@ def create_app(  # noqa: C901
         manager: DatabaseManager = Depends(get_db),
         _: None = Depends(verify_admin_token),
     ) -> AdminMutationResult:
-        ok = manager.reset_article_for_reprocess(article_id)
+        try:
+            ok = manager.reset_article_for_reprocess(article_id)
+        except ReprocessConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         if not ok:
             raise HTTPException(status_code=404, detail="Article not found")
         return AdminMutationResult(

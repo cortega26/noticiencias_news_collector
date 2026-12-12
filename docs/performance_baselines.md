@@ -1,6 +1,6 @@
 # Performance verification
 
-Status: Active. Repository checked 2026-09-04.
+Status: Active. Benchmark protocol updated 2026-12-12.
 
 The current retained performance test is `tests/perf/test_serving_api_perf.py`.
 It asserts structural budgets (query count, payload size and response
@@ -11,6 +11,24 @@ before using a result to justify an API/query change. Run the test directly so a
 ```bash
 .venv/bin/python -m pytest tests/perf/test_serving_api_perf.py --no-cov
 ```
+
+By default the benchmark prints results without writing a report. Use an explicit
+output path outside the tracked historical baseline to retain a local sample.
+
+```bash
+dir=$(mktemp -d)
+.venv/bin/python -m scripts.benchmark_serving_api --articles 10000 --samples 30 --output "$dir/run.json"
+```
+
+Each case has one unmeasured warm-up. Median and nearest-rank p95 cover the
+HTTP exchange only. Response validation happens after timing. Compare bytes,
+SELECT counts and, for unfiltered, source and one_topic, SQLite plan fingerprints.
+The date filter covers the newest quarter of seeded rows. deep_cursor measures
+page four using three server-issued cursors. Use at least 80 articles, one
+sample and zero or more score logs per article. The database path records
+a temporary location removed before report output. Older results used a
+different cursor, date window and percentile calculation. Rerun both sides
+under this protocol before drawing conclusions.
 
 `make perf` selects the `perf` marker and writes JUnit output. Exit code 5
 (no tests collected) is converted into a `SKIPPED` artifact, while real pytest
