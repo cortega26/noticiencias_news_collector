@@ -200,8 +200,8 @@ def test_run_current_state_without_post_path(tmp_path: Path) -> None:
     assert summary.success is True
     assert summary.artifacts["validation_mode"] == "current_state"
     assert [check.name for check in summary.checks] == [
+        "sync_hero_placeholders",
         "publish_image_derivatives",
-        "format_repo",
         "lint",
         "validate_content",
         "build",

@@ -326,7 +326,17 @@ def test_delete_article_supports_legacy_string_refinery_id(tmp_path: Path, monke
         ):
             return f"{branch_prefix}-legacy-id"
 
-        def commit_and_push(self, _repo, _message: str, _branch_name: str):
+        def commit_and_push(
+            self,
+            _repo,
+            _message: str,
+            _branch_name: str,
+            *,
+            staging_paths: list[str],
+            restore_paths: tuple[str, ...] = (),
+        ):
+            assert staging_paths
+            assert restore_paths == ()
             return None
 
         def create_pull_request(
@@ -424,7 +434,18 @@ def test_delete_article_prunes_matching_hero_placeholder_allowlist_entry(
         ):
             return f"{branch_prefix}-123"
 
-        def commit_and_push(self, _repo, _message: str, _branch_name: str):
+        def commit_and_push(
+            self,
+            _repo,
+            _message: str,
+            _branch_name: str,
+            *,
+            staging_paths: list[str],
+            restore_paths: tuple[str, ...] = (),
+        ):
+            assert "src/content/posts/refinery_manifest.json" in staging_paths
+            assert "data/hero-image-placeholder-allowlist.json" in staging_paths
+            assert restore_paths == ()
             return None
 
         def create_pull_request(
@@ -511,7 +532,17 @@ def test_delete_article_supports_filename_target_without_refinery_id(
         ):
             return f"{branch_prefix}-welcome"
 
-        def commit_and_push(self, _repo, _message: str, _branch_name: str):
+        def commit_and_push(
+            self,
+            _repo,
+            _message: str,
+            _branch_name: str,
+            *,
+            staging_paths: list[str],
+            restore_paths: tuple[str, ...] = (),
+        ):
+            assert "data/deleted-route-smoke-checks.json" in staging_paths
+            assert restore_paths == ()
             return None
 
         def create_pull_request(

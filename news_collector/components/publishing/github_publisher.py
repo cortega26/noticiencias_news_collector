@@ -32,6 +32,7 @@ import os
 import shutil
 import tempfile
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import quote
 
@@ -363,80 +364,126 @@ class GitHubPublisher:
         logger.info(f"Checked out branch: {branch_name}")
         return branch_name
 
-    def commit_and_push(self, repo: git.Repo, message: str, branch_name: str):
-        """Commits all changes and pushes to the remote."""
+    @staticmethod
+    def _stage_and_commit(
+        repo: git.Repo, message: str, staging_paths: Sequence[str]
+    ) -> bool:
+        if not staging_paths:
+            raise ValueError("Explicit commit path allowlist is empty.")
+        # Start from HEAD so a stale index from a previous attempt cannot add
+        # files outside this publication's allowlist.
+        repo.git.reset("HEAD")
+        repo.git.add("-A", "--", *staging_paths)
+        if not repo.index.diff("HEAD"):
+            logger.warning("No selected changes to commit.")
+            return False
+
+        repo.index.commit(message)
+        logger.info(f"Committed changes: {message}")
+        return True
+
+    def _rebase_after_non_fast_forward(
+        self, repo: git.Repo, branch_name: str, remote_ref: str, env: dict[str, str]
+    ) -> None:
+        try:
+            repo.git.fetch(
+                "origin",
+                "--prune",
+                env=env,
+                kill_after_timeout=GIT_REMOTE_TIMEOUT_SECONDS,
+            )
+            # Remote history is never rewritten: only rebase local commits onto
+            # origin/<branch> before the one allowed retry.
+            repo.git.rebase(remote_ref, env=env or None)
+        except git.GitCommandError as rebase_error:
+            conflict_files = self._get_conflict_files(repo)
+            conflict_list = ", ".join(conflict_files) if conflict_files else "(unknown)"
+            raise RuntimeError(
+                f"Push failed for branch {branch_name}: remote branch advanced "
+                f"and automatic rebase conflicted. Conflicting files: {conflict_list}. "
+                "No force push was attempted."
+            ) from rebase_error
+
+    def _push_with_rebase_retry(
+        self,
+        repo: git.Repo,
+        branch_name: str,
+        remote_ref: str,
+        env: dict[str, str],
+    ) -> None:
+        retry_attempts = 0
+        while True:
+            try:
+                repo.git.push(
+                    "origin",
+                    branch_name,
+                    env=env,
+                    kill_after_timeout=GIT_REMOTE_TIMEOUT_SECONDS,
+                )
+                message = (
+                    f"Pushed branch {branch_name} to origin."
+                    if retry_attempts == 0
+                    else f"Pushed branch {branch_name} to origin after rebase retry."
+                )
+                logger.info(message)
+                return
+            except git.GitCommandError as push_error:
+                if not self._is_non_fast_forward(push_error):
+                    raise RuntimeError(
+                        f"Push failed for branch {branch_name}. "
+                        "No force push was attempted."
+                    ) from push_error
+                if retry_attempts >= MAX_NON_FAST_FORWARD_RETRIES:
+                    raise RuntimeError(
+                        f"Push failed for branch {branch_name}: remote advanced again "
+                        "during retry. No force push was attempted."
+                    ) from push_error
+
+                retry_attempts += 1
+                logger.warning(
+                    f"Push rejected for {branch_name} (non-fast-forward). "
+                    "Retrying once with fetch + rebase; no force push will be used."
+                )
+                self._rebase_after_non_fast_forward(repo, branch_name, remote_ref, env)
+
+    @staticmethod
+    def _restore_generated_paths(repo: git.Repo, restore_paths: Sequence[str]) -> None:
+        if not restore_paths:
+            return
+        tracked_paths = set(repo.git.ls_files().splitlines())
+        paths_to_restore = [path for path in restore_paths if path in tracked_paths]
+        if paths_to_restore:
+            repo.git.restore("--worktree", "--", *paths_to_restore)
+        if repo.is_dirty(untracked_files=True):
+            status = repo.git.status("--porcelain", "--untracked-files=normal").strip()
+            raise RuntimeError(
+                "Publication checkout is dirty after restoring generated "
+                f"sidecars: {status}"
+            )
+
+    def commit_and_push(
+        self,
+        repo: git.Repo,
+        message: str,
+        branch_name: str,
+        *,
+        staging_paths: Sequence[str],
+        restore_paths: Sequence[str] = (),
+    ) -> None:
+        """Commit only explicitly selected paths, restore sidecars, and push."""
         env = self._auth_env()
         remote_ref = f"origin/{branch_name}"
-        retry_attempts = 0
-
         with self._cleanup_on_failure(
             repo=repo,
             branch_name=branch_name,
             env=env,
             operation="Commit/push",
         ):
-            if not repo.is_dirty(untracked_files=True):
-                logger.warning("No changes to commit.")
-                return
-
-            repo.git.add(A=True)
-            repo.index.commit(message)
-            logger.info(f"Committed changes: {message}")
-
-            while True:
-                try:
-                    repo.git.push(
-                        "origin",
-                        branch_name,
-                        env=env,
-                        kill_after_timeout=GIT_REMOTE_TIMEOUT_SECONDS,
-                    )
-                    if retry_attempts == 0:
-                        logger.info(f"Pushed branch {branch_name} to origin.")
-                    else:
-                        logger.info(
-                            f"Pushed branch {branch_name} to origin after rebase retry."
-                        )
-                    return
-                except git.GitCommandError as push_error:
-                    if not self._is_non_fast_forward(push_error):
-                        raise RuntimeError(
-                            f"Push failed for branch {branch_name}. "
-                            "No force push was attempted."
-                        ) from push_error
-
-                    if retry_attempts >= MAX_NON_FAST_FORWARD_RETRIES:
-                        raise RuntimeError(
-                            f"Push failed for branch {branch_name}: remote advanced again "
-                            "during retry. No force push was attempted."
-                        ) from push_error
-
-                    retry_attempts += 1
-                    logger.warning(
-                        f"Push rejected for {branch_name} (non-fast-forward). "
-                        "Retrying once with fetch + rebase; no force push will be used."
-                    )
-
-                    try:
-                        repo.git.fetch(
-                            "origin",
-                            "--prune",
-                            env=env,
-                            kill_after_timeout=GIT_REMOTE_TIMEOUT_SECONDS,
-                        )
-                        # Remote history is never rewritten: we only rebase local commits
-                        # onto origin/<branch> and retry push exactly once.
-                        repo.git.rebase(remote_ref, env=env or None)
-                    except git.GitCommandError as rebase_error:
-                        conflict_files = self._get_conflict_files(repo)
-                        conflict_list = (
-                            ", ".join(conflict_files) if conflict_files else "(unknown)"
-                        )
-                        raise RuntimeError(
-                            f"Push failed for branch {branch_name}: remote branch advanced "
-                            f"and automatic rebase conflicted. Conflicting files: {conflict_list}. "
-                            "No force push was attempted."
-                        ) from rebase_error
+            try:
+                if self._stage_and_commit(repo, message, staging_paths):
+                    self._push_with_rebase_retry(repo, branch_name, remote_ref, env)
+            finally:
+                self._restore_generated_paths(repo, restore_paths)
 
     def get_pull_request_state(self, pr_url: str) -> dict[str, object] | None:
         """Read a pull request's merge state from its html URL (plan 198).

@@ -200,8 +200,30 @@ def delete_article(target: str | dict[str, str]) -> dict:  # noqa: C901
             )
 
         # 5. Commit & Push
+        tracked_paths = set(target_repo_obj.git.ls_files().splitlines())
+        staging_paths = [
+            (Path("src/content/posts") / filename).as_posix(),
+        ]
+        staging_paths.extend(
+            path
+            for path in (
+                "src/content/posts/refinery_manifest.json",
+                "data/hero-image-placeholder-allowlist.json",
+            )
+            if path in tracked_paths or (TARGET_DIR / path).exists()
+        )
+        if route_path:
+            route_checks_path = "data/deleted-route-smoke-checks.json"
+            if (
+                route_checks_path in tracked_paths
+                or (TARGET_DIR / route_checks_path).exists()
+            ):
+                staging_paths.append(route_checks_path)
         git_handler.commit_and_push(
-            target_repo_obj, f"Unpublish article: {filename}", branch_name
+            target_repo_obj,
+            f"Unpublish article: {filename}",
+            branch_name,
+            staging_paths=staging_paths,
         )
 
         # 6. Create PR

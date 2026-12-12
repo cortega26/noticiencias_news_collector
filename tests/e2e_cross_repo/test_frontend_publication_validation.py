@@ -73,9 +73,9 @@ def test_frontend_publication_validation_success_restores_workspace(tmp_path: Pa
     assert summary.overall_failure_class is None
     assert [check.name for check in summary.checks] == [
         "npm_ci",
+        "sync_hero_placeholders",
         "publish_image_derivatives",
         "format_post",
-        "format_repo",
         "lint",
         "validate_content",
         "build",
@@ -115,9 +115,9 @@ def test_frontend_publication_validation_classifies_build_failures(tmp_path: Pat
     assert summary.overall_failure_class == "frontend_build_failure"
     assert [check.name for check in summary.checks] == [
         "npm_ci",
+        "sync_hero_placeholders",
         "publish_image_derivatives",
         "format_post",
-        "format_repo",
         "lint",
         "validate_content",
         "build",
@@ -168,9 +168,9 @@ def test_frontend_publication_validation_current_state_does_not_stage_fixture(
 
     assert summary.success is True
     assert [check.name for check in summary.checks] == [
+        "sync_hero_placeholders",
         "publish_image_derivatives",
         "format_post",
-        "format_repo",
         "lint",
         "validate_content",
         "build",

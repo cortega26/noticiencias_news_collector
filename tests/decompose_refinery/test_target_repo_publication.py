@@ -224,6 +224,7 @@ class TestHappyPath:
             "commit_pushed",
             "pr_created",
         ]
+
         fingerprint_stage = stages.get("publication_content_fingerprint")[0]
         expected_sha256 = hashlib.sha256(
             request.refined_content.encode("utf-8")
@@ -242,6 +243,37 @@ class TestHappyPath:
         deps.writer.write_article.assert_called_once()
         deps.git.commit_and_push.assert_called_once()
         deps.pr_orchestrator.create_pr.assert_called_once()
+
+    def test_commit_scopes_article_and_new_image_not_shared_sidecars(
+        self, tmp_path: Path
+    ):
+        request = _request(
+            tmp_path,
+            pending_image_asset=PendingImageAsset(
+                filename="hero.png", content=b"editorial-image"
+            ),
+        )
+        deps = _deps()
+        stages = StageLog()
+
+        outcome = _publish(request, deps, stages)
+
+        assert outcome.success is True
+        deps.git.commit_and_push.assert_called_once_with(
+            request.target_repo_obj,
+            "Update article: 2024-01-25-test.md",
+            "content/update-2024-01-25-test",
+            staging_paths=[
+                "src/content/posts/2024-01-25-test.md",
+                "src/assets/images/hero.png",
+            ],
+            restore_paths=(
+                "src/content/posts/refinery_manifest.json",
+                "data/image-derivatives-manifest.json",
+                "data/hero-image-placeholder-allowlist.json",
+                "data/metrics/pipeline-metrics.json",
+            ),
+        )
 
     def test_full_validation_success_records_summary_path(self, tmp_path: Path):
         request = _request(tmp_path)

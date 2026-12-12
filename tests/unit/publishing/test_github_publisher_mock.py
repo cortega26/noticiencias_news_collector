@@ -149,11 +149,85 @@ def test_create_branch_remote_rebase_failure_executes_cleanup_steps(
 def test_commit_and_push_dirty(publisher, mock_repo):
     mock_repo.is_dirty.return_value = True
 
-    publisher.commit_and_push(mock_repo, "Commit Msg", "feat/branch")
+    publisher.commit_and_push(
+        mock_repo, "Commit Msg", "feat/branch", staging_paths=["file.md"]
+    )
 
-    mock_repo.git.add.assert_called_once_with(A=True)
+    mock_repo.git.reset.assert_called_once_with("HEAD")
+    mock_repo.git.add.assert_called_once_with("-A", "--", "file.md")
     mock_repo.index.commit.assert_called_once_with("Commit Msg")
     mock_repo.git.push.assert_called_once()
+
+
+def test_commit_and_push_stages_only_allowlisted_files_and_restores_sidecars(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    remote = git.Repo.init(tmp_path / "remote.git", bare=True)
+    checkout = tmp_path / "checkout"
+    repo = git.Repo.init(checkout)
+    config = repo.config_writer()
+    config.set_value("user", "name", "Test Publisher")
+    config.set_value("user", "email", "publisher@example.test")
+    config.release()
+
+    original_files = {
+        "src/content/posts/article.md": "old article\n",
+        "src/assets/images/article.png": "old image\n",
+        "src/content/posts/refinery_manifest.json": "{}\n",
+        "data/image-derivatives-manifest.json": "{}\n",
+        "data/hero-image-placeholder-allowlist.json": "{}\n",
+        "data/metrics/pipeline-metrics.json": "{}\n",
+    }
+    for rel_path, contents in original_files.items():
+        path = checkout / rel_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents, encoding="utf-8")
+    repo.git.add(A=True)
+    repo.index.commit("base")
+
+    branch = repo.create_head("content/update-article")
+    repo.git.checkout(branch.name)
+    repo.create_remote("origin", str(tmp_path / "remote.git"))
+    repo.git.push("origin", f"HEAD:refs/heads/{branch.name}")
+    base_sha = repo.head.commit.hexsha
+
+    article_path = checkout / "src/content/posts/article.md"
+    article_path.write_text("new article\n", encoding="utf-8")
+    image_path = checkout / "src/assets/images/article.png"
+    image_path.write_text("new image\n", encoding="utf-8")
+    sidecar_paths = (
+        "src/content/posts/refinery_manifest.json",
+        "data/image-derivatives-manifest.json",
+        "data/hero-image-placeholder-allowlist.json",
+        "data/metrics/pipeline-metrics.json",
+    )
+    for rel_path in sidecar_paths:
+        (checkout / rel_path).write_text("generated\n", encoding="utf-8")
+
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    GitHubPublisher().commit_and_push(
+        repo,
+        "Publish article",
+        branch.name,
+        staging_paths=[
+            "src/content/posts/article.md",
+            "src/assets/images/article.png",
+        ],
+        restore_paths=sidecar_paths,
+    )
+
+    remote_commit = remote.commit(f"refs/heads/{branch.name}")
+    changed_files = set(
+        remote.git.diff("--name-only", base_sha, remote_commit.hexsha).splitlines()
+    )
+    assert changed_files == {
+        "src/content/posts/article.md",
+        "src/assets/images/article.png",
+    }
+    assert repo.is_dirty(untracked_files=True) is False
+    assert {
+        path: (checkout / path).read_text(encoding="utf-8") for path in sidecar_paths
+    } == {path: original_files[path] for path in sidecar_paths}
 
 
 def test_commit_and_push_retry_non_fast_forward_success(publisher, mock_repo):
@@ -165,7 +239,9 @@ def test_commit_and_push_retry_non_fast_forward_success(publisher, mock_repo):
         None,
     ]
 
-    publisher.commit_and_push(mock_repo, "Commit Msg", "feat/branch")
+    publisher.commit_and_push(
+        mock_repo, "Commit Msg", "feat/branch", staging_paths=["file.md"]
+    )
 
     assert mock_repo.git.push.call_count == 2
     mock_repo.git.fetch.assert_called_once_with(
@@ -186,7 +262,12 @@ def test_commit_and_push_retry_non_fast_forward_conflict(publisher, mock_repo):
 
     with patch.object(publisher, "_ensure_clean_exit_state") as cleanup_mock:
         with pytest.raises(RuntimeError) as err:
-            publisher.commit_and_push(mock_repo, "Commit Msg", "content/update-article")
+            publisher.commit_and_push(
+                mock_repo,
+                "Commit Msg",
+                "content/update-article",
+                staging_paths=["file.md"],
+            )
 
     message = str(err.value)
     assert "content/update-article" in message
@@ -198,10 +279,13 @@ def test_commit_and_push_retry_non_fast_forward_conflict(publisher, mock_repo):
 
 def test_commit_and_push_clean(publisher, mock_repo):
     mock_repo.is_dirty.return_value = False
+    mock_repo.index.diff.return_value = []
 
-    publisher.commit_and_push(mock_repo, "Commit Msg", "feat/branch")
+    publisher.commit_and_push(
+        mock_repo, "Commit Msg", "feat/branch", staging_paths=["file.md"]
+    )
 
-    mock_repo.git.add.assert_not_called()
+    mock_repo.git.add.assert_called_once_with("-A", "--", "file.md")
     mock_repo.git.push.assert_not_called()
 
 
@@ -213,7 +297,9 @@ def test_commit_and_push_non_non_fast_forward_error_cleans_state(publisher, mock
 
     with patch.object(publisher, "_ensure_clean_exit_state") as cleanup_mock:
         with pytest.raises(RuntimeError) as err:
-            publisher.commit_and_push(mock_repo, "Commit Msg", "feat/branch")
+            publisher.commit_and_push(
+                mock_repo, "Commit Msg", "feat/branch", staging_paths=["file.md"]
+            )
 
     assert "No force push was attempted." in str(err.value)
     cleanup_mock.assert_called_once_with(mock_repo, "feat/branch", ANY)
@@ -225,7 +311,9 @@ def test_commit_and_push_add_failure_cleans_state(publisher, mock_repo):
 
     with patch.object(publisher, "_ensure_clean_exit_state") as cleanup_mock:
         with pytest.raises(RuntimeError) as err:
-            publisher.commit_and_push(mock_repo, "Commit Msg", "feat/branch")
+            publisher.commit_and_push(
+                mock_repo, "Commit Msg", "feat/branch", staging_paths=["file.md"]
+            )
 
     assert "add failed" in str(err.value)
     cleanup_mock.assert_called_once_with(mock_repo, "feat/branch", ANY)
@@ -240,7 +328,9 @@ def test_commit_and_push_retry_fetch_error_cleans_state(publisher, mock_repo):
 
     with patch.object(publisher, "_ensure_clean_exit_state") as cleanup_mock:
         with pytest.raises(RuntimeError) as err:
-            publisher.commit_and_push(mock_repo, "Commit Msg", "feat/branch")
+            publisher.commit_and_push(
+                mock_repo, "Commit Msg", "feat/branch", staging_paths=["file.md"]
+            )
 
     assert "No force push was attempted." in str(err.value)
     cleanup_mock.assert_called_once_with(mock_repo, "feat/branch", ANY)
@@ -255,7 +345,9 @@ def test_commit_and_push_retries_at_most_once(publisher, mock_repo):
 
     with patch.object(publisher, "_ensure_clean_exit_state") as cleanup_mock:
         with pytest.raises(RuntimeError) as err:
-            publisher.commit_and_push(mock_repo, "Commit Msg", "feat/branch")
+            publisher.commit_and_push(
+                mock_repo, "Commit Msg", "feat/branch", staging_paths=["file.md"]
+            )
 
     assert "remote advanced again during retry" in str(err.value)
     assert mock_repo.git.push.call_count == 2

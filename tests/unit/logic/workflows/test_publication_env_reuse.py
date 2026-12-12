@@ -457,8 +457,8 @@ def test_frontend_validation_writes_marker_after_successful_install(tmp_path) ->
     assert summary.success is True
     assert [check.name for check in summary.checks] == [
         "npm_ci",
+        "sync_hero_placeholders",
         "publish_image_derivatives",
-        "format_repo",
         "lint",
         "validate_content",
         "build",

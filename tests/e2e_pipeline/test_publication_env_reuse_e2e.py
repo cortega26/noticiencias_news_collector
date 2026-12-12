@@ -57,6 +57,7 @@ _PACKAGE_JSON = {
         "build": "node scripts/check.js build",
         "test:dist": "node scripts/check.js test_dist",
         "test:audit": "node scripts/check.js test_audit",
+        "sync:hero-placeholders": "echo 'mock: hero placeholders ok'",
         "publish:image-derivatives": "echo 'mock: image derivatives ok'",
     },
 }
@@ -257,9 +258,9 @@ def test_two_publishes_reuse_the_checkout_and_keep_identity(
     assert "npm_ci" in first["check_names"]
     assert first["check_names"] == [
         "npm_ci",
+        "sync_hero_placeholders",
         "publish_image_derivatives",
         "format_post",
-        "format_repo",
         "lint",
         "validate_content",
         "build",

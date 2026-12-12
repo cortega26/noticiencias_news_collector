@@ -767,9 +767,15 @@ def run_frontend_publication_validation(
         # in the front-end repo's package-lock.json. The smoke test validates the
         # generated post against real front-end gates, not the lockfile's purity.
         commands.append(("npm_ci", ["npm", "ci", "--legacy-peer-deps"]))
-    # Generate image derivative manifest entries before lint (which checks them).
-    # This ensures new articles with hero images pass check:image-derivatives.
-    # Works gracefully without R2 credentials — only produces local manifest entries.
+    # Regenerate shared sidecars in this checkout; article PRs do not commit them.
+    commands.append(
+        (
+            "sync_hero_placeholders",
+            ["npm", "run", "sync:hero-placeholders"],
+        )
+    )
+    # This ensures new article images pass check:image-derivatives. The
+    # command works without R2 credentials and only writes the local manifest.
     commands.append(
         (
             "publish_image_derivatives",
@@ -786,14 +792,6 @@ def run_frontend_publication_validation(
                 ["npx", "prettier", "--write", post_path_str],
             )
         )
-    # Format the entire checkout so that lint's format:check sub-step
-    # doesn't fail on pre-existing formatting noise in the front-end repo.
-    commands.append(
-        (
-            "format_repo",
-            ["npx", "prettier", "--write", str(root)],
-        )
-    )
     commands.extend(
         [
             ("lint", ["npm", "run", "lint"]),

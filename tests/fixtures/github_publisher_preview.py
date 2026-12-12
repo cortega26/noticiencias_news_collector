@@ -142,14 +142,28 @@ class GitHubPublisher:
         logger.info(f"Checked out branch: {branch_name}")
         return branch_name
 
-    def commit_and_push(self, repo: git.Repo, message: str, branch_name: str):
-        """Commits all changes and pushes to the remote."""
-        if not repo.is_dirty(untracked_files=True):
-            logger.warning("No changes to commit.")
+    def commit_and_push(
+        self,
+        repo: git.Repo,
+        message: str,
+        branch_name: str,
+        *,
+        staging_paths: list[str],
+        restore_paths: tuple[str, ...] = (),
+    ) -> None:
+        """Commit only the caller's explicitly selected files."""
+        if not staging_paths:
+            raise ValueError("Explicit commit path allowlist is empty.")
+        repo.git.reset("HEAD")
+        repo.git.add("-A", "--", *staging_paths)
+        if not repo.index.diff("HEAD"):
+            logger.warning("No selected changes to commit.")
             return
-
-        repo.git.add(A=True)
         repo.index.commit(message)
+        tracked_paths = set(repo.git.ls_files().splitlines())
+        paths_to_restore = [path for path in restore_paths if path in tracked_paths]
+        if paths_to_restore:
+            repo.git.restore("--worktree", "--", *paths_to_restore)
         logger.info(f"Committed changes: {message}")
 
         env = self._auth_env()

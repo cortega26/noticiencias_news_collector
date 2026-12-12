@@ -86,7 +86,13 @@ The render authority is:
 
 - output directory: `src/content/posts/` in the target frontend repo
 - file naming: `<canonical-slug>.md`
-- sidecar manifest: `refinery_manifest.json`
+- sidecar manifest: `refinery_manifest.json` (lookup accelerator; it may omit
+  recent or unmerged articles)
+- Article publication PRs commit only the Markdown file and any newly
+  materialized hero image. The Refinery lookup manifest is optional; its
+  reader falls back to the article frontmatter when an ID is absent. The
+  frontend validation jobs regenerate image and placeholder sidecars in their
+  own workspaces, so concurrent article PRs do not update shared JSON files.
 - category resolution reads top-level export `category` first, then falls back to `metadata.category`
 - refinery-generated posts must publish exactly one primary category from the current editorial taxonomy
 - `Editorial` is reserved for first-party Noticiencias-authored pieces; translated third-party articles must resolve to a non-`Editorial` category
