@@ -16,6 +16,8 @@ def test_serving_image_pins_production_environment():
     assert re.search(
         r"^ENV\s+NOTICIENCIAS__APP__ENVIRONMENT=production\s*$", dockerfile, re.M
     ), "Dockerfile.serving must pin NOTICIENCIAS__APP__ENVIRONMENT=production"
+    assert "--no-deps --require-hashes -r requirements.lock" in dockerfile
+    assert "patch_scrapling_metadata.py" in dockerfile
 
 
 def test_admin_routes_fail_closed_in_the_image_environment(tmp_path):

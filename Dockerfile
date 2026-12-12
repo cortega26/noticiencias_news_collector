@@ -10,8 +10,12 @@ RUN apt-get update && apt-get install -y \
 
 # Install Python dependencies using hash-pinned lockfiles (see ADR-0002)
 COPY requirements.lock requirements-security.lock ./
-RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
- && pip install --no-cache-dir --require-hashes -r requirements-security.lock
+COPY scripts/patch_scrapling_metadata.py /tmp/patch_scrapling_metadata.py
+RUN pip install --no-cache-dir --no-deps --require-hashes -r requirements.lock \
+ && pip install --no-cache-dir --no-deps --require-hashes -r requirements-security.lock \
+ && pip uninstall -y orjson \
+ && python /tmp/patch_scrapling_metadata.py \
+ && rm /tmp/patch_scrapling_metadata.py
 
 # Install Playwright browsers (global location)
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
@@ -42,7 +46,11 @@ CMD ["python", "scripts/run_collector.py"]
 FROM base AS refinery
 USER root
 COPY requirements-refinery.lock ./
-RUN pip install --no-cache-dir --no-deps --require-hashes -r requirements-refinery.lock
+COPY scripts/patch_scrapling_metadata.py /tmp/patch_scrapling_metadata.py
+RUN pip install --no-cache-dir --no-deps --require-hashes -r requirements-refinery.lock \
+ && pip uninstall -y orjson \
+ && python /tmp/patch_scrapling_metadata.py \
+ && rm /tmp/patch_scrapling_metadata.py
 USER appuser
 
 # Preserve the historical default build target (the collector image above).

@@ -62,7 +62,8 @@ Neither is an entrypoint.
 | `scripts/validate_context.py` | `make context-validate` | Keeps `context/` module docs in sync with `MODULE_INDEX.md` |
 | `scripts/validate_plans_ledger.py` | `make plans-ledger-check` | Fail-closed validation of the `plans/README.md` ledger |
 | `scripts/verify_workspace.sh` | Workspace-wide gate in `docs/ci.md` | Runs both repo gates plus schema parity and artifact checks |
-| `scripts/sync_lockfiles.py` | `dependency-lock-check.yml`, `manual-lock-sync.yml` | Regenerates/checks hash-pinned lockfiles with pip-tools |
+| `scripts/sync_lockfiles.py` | `dependency-lock-check.yml`, `manual-lock-sync.yml` | Regenerates/checks hash-pinned lockfiles with pip-tools; omits upstream `orjson` because the patched `meteorjson` import bridge supplies Scrapling's API |
+| `scripts/patch_scrapling_metadata.py` | `make bootstrap*`, collector and serving Dockerfiles | Keeps Scrapling package metadata aligned with the locked Meteorjson replacement so `pip check` passes without upstream `orjson` |
 | `scripts/update_changelog.py` | `release.yml` | Updates the changelog during tagged releases |
 | `scripts/bump_version.py` | `make bump-version` | Bumps the semantic version in `news_collector/config/VERSION` |
 | `scripts/ops/reconcile_publication_attempts.py` | Publication contract runbook | Reconciles stale `PR_CREATED` publication attempts |

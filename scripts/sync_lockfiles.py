@@ -192,6 +192,44 @@ def upgrades_for_lock(lockfile: str, upgrade_packages: Sequence[str]) -> list[st
     return [name for name in upgrade_packages if _norm(name) in present]
 
 
+def filter_lock_content(lock_text: str) -> str:
+    """Strip unsafe bootstrap packages and the upstream Scrapling JSON dependency.
+
+    Scrapling's metadata still names `orjson`, but the project pins
+    `meteorjson[orjson]` and installs complete hash-pinned locks with `--no-deps`.
+    The meteorjson import finder supplies the API while keeping the vulnerable
+    upstream distribution out of every environment.
+    """
+    filtered_lines = []
+    skipping = False
+    for line in lock_text.splitlines():
+        if not line.strip():
+            if skipping:
+                skipping = False
+                continue
+            filtered_lines.append(line)
+            continue
+
+        if line and not line[0].isspace():
+            package = line.split("==", maxsplit=1)[0]
+            if package in {
+                "pip",
+                "# pip",
+                "wheel",
+                "# wheel",
+                "orjson",
+                "# orjson",
+            } or ("The following packages are considered to be unsafe" in line):
+                skipping = True
+            else:
+                skipping = False
+
+        if not skipping:
+            filtered_lines.append(line)
+
+    return "\n".join(filtered_lines).rstrip() + "\n"
+
+
 def sync_lockfiles(upgrade_packages: Sequence[str] = ()) -> None:  # noqa: C901
     """Regenerate the lockfiles using pip-tools (optionally upgrading some packages)."""
     for lockfile, args in LOCK_TARGETS:
@@ -201,38 +239,10 @@ def sync_lockfiles(upgrade_packages: Sequence[str] = ()) -> None:  # noqa: C901
         )
         run_command(command, description=f"Regenerating {lockfile}")
 
-        # Post-process: Strip 'pip' package lines to prevent CI instability due to version mismatches
+        # Post-process packages excluded from runtime locks.
         path = ROOT_DIR / lockfile
         if path.exists():
-            lines = path.read_text().splitlines()
-            filtered_lines = []
-            skipping = False
-            for line in lines:
-                # Keep empty lines, but reset skipping state
-                if not line.strip():
-                    if skipping:
-                        skipping = False
-                        continue
-                    filtered_lines.append(line)
-                    continue
-
-                # Check for start of a new package block (non-indented) or a warning block
-                if line and not line[0].isspace():
-                    if (
-                        line.startswith("pip==")
-                        or line.startswith("# pip==")
-                        or line.startswith("wheel==")
-                        or line.startswith("# wheel==")
-                        or "The following packages are considered to be unsafe" in line
-                    ):
-                        skipping = True
-                    else:
-                        skipping = False
-
-                if not skipping:
-                    filtered_lines.append(line)
-
-            path.write_text("\n".join(filtered_lines).rstrip() + "\n")
+            path.write_text(filter_lock_content(path.read_text(encoding="utf-8")))
 
             # Post-write verification
             final_content = path.read_text()

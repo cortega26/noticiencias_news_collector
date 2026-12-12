@@ -753,3 +753,4 @@ Orden sugerido: 247 primero (barato, deja la suite confiable), después 245 y 24
 | Plan | Trabajo | Prioridad | Esfuerzo | Dependencias | Estado |
 | --- | --- | --- | --- | --- | --- |
 | 253 | [PR de publicación sin manifiestos compartidos](253/spec.md) | P1 | S–M | — | IN_PROGRESS |
+| 254 | [Bloquear dependencias vulnerables en el gate de calidad](254/spec.md) | P0 | M | — | IN_PROGRESS |

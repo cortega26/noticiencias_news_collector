@@ -85,6 +85,8 @@ $(BOOTSTRAP_STAMP): requirements.lock requirements-security.lock
 	@$(PYTHON_BIN) -m pip install --upgrade pip
 	@$(PYTHON_BIN) -m pip install --no-deps --require-hashes -r requirements.lock
 	@$(PYTHON_BIN) -m pip install --no-deps --require-hashes -r requirements-security.lock
+	@$(PYTHON_BIN) -m pip uninstall -y orjson
+	@$(PYTHON_BIN) scripts/patch_scrapling_metadata.py
 	@# Gate tools are pinned to the pre-commit revisions; the single source of
 	@# truth is .pre-commit-config.yaml and `make toolchain-check` fails on drift.
 	@# virtualenv (via pre-commit) older than 21.15 caps filelock<4 and silently
@@ -112,6 +114,8 @@ $(BOOTSTRAP_REFINERY_STAMP): requirements-refinery.lock
 	@$(PYTHON_REFINERY) -m ensurepip --upgrade 2>/dev/null || true
 	@$(PYTHON_REFINERY) -m pip install --upgrade pip
 	@$(PYTHON_REFINERY) -m pip install --no-deps --require-hashes -r requirements-refinery.lock
+	@$(PYTHON_REFINERY) -m pip uninstall -y orjson
+	@$(PYTHON_REFINERY) scripts/patch_scrapling_metadata.py
 	@# Install app in editable mode, assuming refinery deps cover runtime needs
 	@$(PYTHON_REFINERY) -m pip install -e . --no-deps
 	@# Test-only tooling (unpinned, not part of the hash-pinned runtime lock —
@@ -126,6 +130,8 @@ $(BOOTSTRAP_SECURITY_STAMP): requirements-semgrep.lock
 	@$(PYTHON_SECURITY) -m ensurepip --upgrade 2>/dev/null || true
 	@$(PYTHON_SECURITY) -m pip install --upgrade pip
 	@$(PYTHON_SECURITY) -m pip install --no-deps --require-hashes -r requirements-semgrep.lock
+	@$(PYTHON_SECURITY) -m pip uninstall -y orjson
+	@$(PYTHON_SECURITY) scripts/patch_scrapling_metadata.py
 	@touch $(BOOTSTRAP_SECURITY_STAMP)
 
 bootstrap: $(BOOTSTRAP_STAMP) ## Provision local environment with dependencies
@@ -263,7 +269,7 @@ quality: bootstrap $(BOOTSTRAP_SECURITY_STAMP) ## Run all quality checks (lint, 
 	@# Audit exceptions live only in scripts/security_gate.py (PIP_AUDIT_ALLOWLIST,
 	@# reason + expires_on enforced) — never as Makefile --ignore-vuln flags.
 	@mkdir -p $(SECURITY_DIR)
-	@$(PIP_AUDIT) -r requirements.lock -f json -o $(PIP_AUDIT_REPORT) --progress-spinner off || true
+	@$(PIP_AUDIT) -r requirements.lock --disable-pip --require-hashes -f json -o $(PIP_AUDIT_REPORT) --progress-spinner off || true
 	@$(PYTHON) scripts/security_gate.py pip-audit $(PIP_AUDIT_REPORT) --severity HIGH --status $(SECURITY_STATUS)
 	@echo "[quality] Running Semgrep..."
 	@$(MAKE) semgrep-audit
@@ -295,7 +301,7 @@ quality-ci: bootstrap context-validate $(BOOTSTRAP_SECURITY_STAMP) ## Run strict
 	@$(PYTHON) scripts/security_gate.py bandit $(BANDIT_REPORT) --severity HIGH --status $(SECURITY_STATUS)
 	@echo "[quality-ci] Running pip-audit..."
 	@# Same exception source as every other pip-audit leg: PIP_AUDIT_ALLOWLIST in scripts/security_gate.py.
-	@$(PIP_AUDIT) -r requirements.lock -f json -o $(PIP_AUDIT_REPORT) --progress-spinner off || true
+	@$(PIP_AUDIT) -r requirements.lock --disable-pip --require-hashes -f json -o $(PIP_AUDIT_REPORT) --progress-spinner off || true
 	@$(PYTHON) scripts/security_gate.py pip-audit $(PIP_AUDIT_REPORT) --severity HIGH --status $(SECURITY_STATUS)
 	@echo "[quality-ci] Running Semgrep..."
 	@$(MAKE) semgrep-audit
@@ -435,7 +441,7 @@ security: bootstrap $(BOOTSTRAP_SECURITY_STAMP) ## Run security and dependency s
 	@mkdir -p $(SECURITY_DIR)
 	@echo "[security] Running pip-audit"
 	@# Same exception source as every other pip-audit leg: PIP_AUDIT_ALLOWLIST in scripts/security_gate.py.
-	@$(PIP_AUDIT) -r requirements.lock --format json --output $(PIP_AUDIT_REPORT) || true
+	@$(PIP_AUDIT) -r requirements.lock --disable-pip --require-hashes --format json --output $(PIP_AUDIT_REPORT) || true
 	@$(PYTHON_BIN) scripts/security_gate.py pip-audit $(PIP_AUDIT_REPORT) --severity HIGH --status $(SECURITY_STATUS)
 	@echo "[security] Running bandit"
 	@$(BANDIT) -q -r news_collector scripts -c pyproject.toml -f json -o $(BANDIT_REPORT) --severity-level high --confidence-level high || true
@@ -458,9 +464,9 @@ security-dev: bootstrap ## Run security audit on dev and refinery environments
 	@# Makefile --ignore-vuln flags. Dev-lock verdicts persist to status-dev.json
 	@# so they cannot clobber the application-lock verdicts in status.json.
 	@mkdir -p $(SECURITY_DIR)
-	@$(PIP_AUDIT) -r requirements-security.lock --format json --output $(SECURITY_DIR)/pip-audit-security.json || true
+	@$(PIP_AUDIT) -r requirements-security.lock --disable-pip --require-hashes --format json --output $(SECURITY_DIR)/pip-audit-security.json || true
 	@$(PYTHON_BIN) scripts/security_gate.py pip-audit $(SECURITY_DIR)/pip-audit-security.json --severity HIGH --status $(SECURITY_DIR)/status-dev.json
-	@$(PIP_AUDIT) -r requirements-refinery.lock --format json --output $(SECURITY_DIR)/pip-audit-refinery.json || true
+	@$(PIP_AUDIT) -r requirements-refinery.lock --disable-pip --require-hashes --format json --output $(SECURITY_DIR)/pip-audit-refinery.json || true
 	@$(PYTHON_BIN) scripts/security_gate.py pip-audit $(SECURITY_DIR)/pip-audit-refinery.json --severity HIGH --status $(SECURITY_DIR)/status-dev.json
 	@echo "[security-dev] All dev/refinery audits passed (no known vulnerabilities)."
 
