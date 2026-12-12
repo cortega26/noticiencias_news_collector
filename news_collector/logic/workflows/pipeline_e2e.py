@@ -308,11 +308,26 @@ class LocalPRGitHandler:
         return branch_name
 
     def commit_and_push(
-        self, repo_obj: git.Repo, message: str, branch_name: str
+        self,
+        repo_obj: git.Repo,
+        message: str,
+        branch_name: str,
+        *,
+        staging_paths: list[str],
+        restore_paths: tuple[str, ...] = (),
     ) -> None:
-        repo_obj.git.add(A=True)
-        if repo_obj.is_dirty(untracked_files=True):
+        del branch_name
+        if not staging_paths:
+            raise ValueError("Explicit commit path allowlist is empty.")
+        repo_obj.git.reset("HEAD")
+        repo_obj.git.add("-A", "--", *staging_paths)
+        if repo_obj.index.diff("HEAD"):
             repo_obj.index.commit(message)
+        if restore_paths:
+            tracked_paths = set(repo_obj.git.ls_files().splitlines())
+            paths_to_restore = [path for path in restore_paths if path in tracked_paths]
+            if paths_to_restore:
+                repo_obj.git.restore("--worktree", "--", *paths_to_restore)
 
     def ensure_pull_request_draft(self, repo_url: str, branch_name: str) -> None:
         # This adapter has no remote PRs or remote pushes. The real GitHub
@@ -553,6 +568,7 @@ def _write_frontend_fixture_repo(target_dir: Path, scenario: Mapping[str, Any]) 
             "build": "node scripts/check.js build",
             "test:dist": "node scripts/check.js test_dist",
             "test:audit": "node scripts/check.js test_audit",
+            "sync:hero-placeholders": "echo 'mock: hero placeholders ok'",
             "publish:image-derivatives": "echo 'mock: image derivatives ok'",
         },
     }

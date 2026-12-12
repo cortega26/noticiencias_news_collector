@@ -19,6 +19,7 @@ ENV NOTICIENCIAS__APP__ENVIRONMENT=production
 WORKDIR /app
 
 COPY pyproject.toml README.md LICENSE requirements.lock ./
+COPY scripts/patch_scrapling_metadata.py /tmp/patch_scrapling_metadata.py
 COPY config.toml ./
 COPY news_collector ./news_collector
 COPY noticiencias ./noticiencias
@@ -26,7 +27,10 @@ COPY noticiencias ./noticiencias
 # Hash-pinned runtime install per ADR-0002 (same pattern as the collector
 # image). The full lock, no subset prune: the serving import surface reaches
 # collector workflows that ride the whole runtime tree.
-RUN pip install --no-cache-dir --require-hashes -r requirements.lock
+RUN pip install --no-cache-dir --no-deps --require-hashes -r requirements.lock \
+ && pip uninstall -y orjson \
+ && python /tmp/patch_scrapling_metadata.py \
+ && rm /tmp/patch_scrapling_metadata.py
 
 EXPOSE 8000
 

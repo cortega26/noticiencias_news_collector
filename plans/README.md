@@ -747,3 +747,10 @@ Deuda técnica, código y pruebas sin uso, refactors a medio terminar y sad path
 | 252 | [Un estudio ya publicado no vuelve a la lista de candidatos](252/spec.md) | P1 | M | — | IN_PROGRESS |
 
 Orden sugerido: 247 primero (barato, deja la suite confiable), después 245 y 246 en paralelo (archivos disjuntos), luego 248 → 249 → 250 → 251. Decisiones pendientes del dueño: gate de identidad del export a fallo cerrado, rastreo de `data/exports/latest_articles.json` y borrado de `MagicMock/`, `temp/` y `backups/` (ver el informe).
+
+### Publicación de artículos en PRs independientes
+
+| Plan | Trabajo | Prioridad | Esfuerzo | Dependencias | Estado |
+| --- | --- | --- | --- | --- | --- |
+| 253 | [PR de publicación sin manifiestos compartidos](253/spec.md) | P1 | S–M | — | IN_PROGRESS |
+| 254 | [Bloquear dependencias vulnerables en el gate de calidad](254/spec.md) | P0 | M | — | IN_PROGRESS |

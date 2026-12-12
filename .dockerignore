@@ -16,6 +16,7 @@
 !scripts/run_collector.py
 !scripts/healthcheck.py
 !scripts/migrate.py
+!scripts/patch_scrapling_metadata.py
 !news_collector
 !news_collector/**
 !noticiencias

@@ -123,6 +123,23 @@ These commands audit committed lockfiles without installing or executing the
 optional replay tool. Both include development dependencies and fail on
 reported vulnerabilities; Python quality gates alone do not cover npm trees.
 
+Plan 254 pins admin `css-what` to patched 8.1.0 and refreshes the editorial-eval
+lock to patched Mongoose 9.13.4 / MongoDB 7.9.1. Scrapling still declares
+`orjson` transitively; runtime and tool environments instead load the patched
+Trail of Bits `meteorjson` API through its import extra. The lock compiler
+removes upstream `orjson`, and every production/bootstrap install uses
+`--no-deps` so pip cannot add it back. Do not install this project directly
+from `pyproject.toml`; use `make bootstrap` or a hash-pinned lock. The install
+step also updates Scrapling's installed `METADATA` requirement to name the
+Meteorjson provider, keeping `pip check` consistent with the lock. Trail of Bits
+announces `meteorjson` maintenance through 2027-05-31, so its support status
+must be revalidated before that date.
+
+The pip audit commands pass `--disable-pip --require-hashes` for these complete,
+fully pinned locks. That makes `pip-audit` examine every locked transitive
+package without resolving Scrapling's stale upstream `orjson` metadata into a
+temporary install.
+
 ## Local Parity Commands
 
 Closest local equivalents:

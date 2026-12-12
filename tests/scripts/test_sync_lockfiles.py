@@ -29,6 +29,29 @@ def test_every_lock_target_ends_with_the_input_file():
         assert "--output-file" in args and lockfile in args
 
 
+def test_lock_filter_omits_upstream_orjson_but_keeps_meteorjson():
+    lock_text = "\n".join(
+        (
+            "meteorjson==3.13.0 \\",
+            "    --hash=sha256:aa",
+            "",
+            "meteorjson-orjson==0.1.0 \\",
+            "    --hash=sha256:bb",
+            "",
+            "orjson==3.12.0 \\",
+            "    --hash=sha256:cc",
+            "",
+            "scrapling==0.4.15 \\",
+            "    --hash=sha256:dd",
+        )
+    )
+    filtered = sl.filter_lock_content(lock_text)
+    assert "meteorjson==3.13.0" in filtered
+    assert "meteorjson-orjson==0.1.0" in filtered
+    assert "scrapling==0.4.15" in filtered
+    assert "orjson" not in sl.pinned_names(filtered)
+
+
 def test_cli_accepts_repeated_upgrade_package(monkeypatch):
     monkeypatch.setattr(
         sys, "argv", ["sync", "--upgrade-package", "a", "--upgrade-package", "b==1"]
