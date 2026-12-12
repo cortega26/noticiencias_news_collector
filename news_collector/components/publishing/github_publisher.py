@@ -452,8 +452,14 @@ class GitHubPublisher:
             return
         tracked_paths = set(repo.git.ls_files().splitlines())
         paths_to_restore = [path for path in restore_paths if path in tracked_paths]
+        paths_to_remove = [path for path in restore_paths if path not in tracked_paths]
         if paths_to_restore:
             repo.git.restore("--worktree", "--", *paths_to_restore)
+        if paths_to_remove:
+            # A sidecar can be newly created by validation when the base
+            # frontend revision does not track it (for example the refinery
+            # lookup manifest). Remove only the explicit generated paths.
+            repo.git.clean("-f", "--", *paths_to_remove)
         if repo.is_dirty(untracked_files=True):
             status = repo.git.status("--porcelain", "--untracked-files=normal").strip()
             raise RuntimeError(

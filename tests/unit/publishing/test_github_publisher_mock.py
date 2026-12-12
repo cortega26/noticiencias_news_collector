@@ -173,7 +173,6 @@ def test_commit_and_push_stages_only_allowlisted_files_and_restores_sidecars(
     original_files = {
         "src/content/posts/article.md": "old article\n",
         "src/assets/images/article.png": "old image\n",
-        "src/content/posts/refinery_manifest.json": "{}\n",
         "data/image-derivatives-manifest.json": "{}\n",
         "data/hero-image-placeholder-allowlist.json": "{}\n",
         "data/metrics/pipeline-metrics.json": "{}\n",
@@ -226,8 +225,13 @@ def test_commit_and_push_stages_only_allowlisted_files_and_restores_sidecars(
     }
     assert repo.is_dirty(untracked_files=True) is False
     assert {
-        path: (checkout / path).read_text(encoding="utf-8") for path in sidecar_paths
-    } == {path: original_files[path] for path in sidecar_paths}
+        path: (checkout / path).read_text(encoding="utf-8")
+        for path in sidecar_paths
+        if path in original_files
+    } == {
+        path: original_files[path] for path in sidecar_paths if path in original_files
+    }
+    assert not (checkout / "src/content/posts/refinery_manifest.json").exists()
 
 
 def test_commit_and_push_retry_non_fast_forward_success(publisher, mock_repo):
