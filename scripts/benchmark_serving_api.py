@@ -7,19 +7,18 @@ Builds a seeded SQLite database with configurable article/score-log/topic
 distributions (no external calls, no network), then measures the ranked
 query across representative cases:
 
-  - warm/cold p50/p95 latency
+  - warm p50/p95 latency
   - SQL statement count (via SQLAlchemy event hook)
-  - selected row/column volume
   - response payload bytes
-  - EXPLAIN QUERY PLAN fingerprint per case
+  - EXPLAIN QUERY PLAN fingerprint for unfiltered, source and one_topic
 
 Cases: unfiltered, source filter, date filter, one-topic, multi-topic,
-first-page, and deep-cursor traversal.
+including the first page and page four via server-issued cursors.
 
 Usage:
-  .venv/bin/python scripts/benchmark_serving_api.py \
+  .venv/bin/python -m scripts.benchmark_serving_api \
       --articles 10000 --score-logs-per-article 3 --samples 30 \
-      --output reports/perf/serving_api.json
+      --output reports/perf/serving_api-latest.json
 
 The dataset is seeded (--seed, default 42), so two runs on the same seed
 produce the same ordering, statement counts, and explain fingerprints —
@@ -29,19 +28,23 @@ timing variance is reported, not hidden.
 from __future__ import annotations
 
 import argparse
-import base64
 import hashlib
 import json
+import math
 import random
 import statistics
+import tempfile
 import time
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import event, text
+from fastapi.testclient import TestClient
+from sqlalchemy import event
 
 from news_collector.serving import create_app
+from news_collector.serving.api import ArticlesEnvelope
 from news_collector.storage.database import DatabaseManager
 from news_collector.storage.models import Article, ScoreLog
 
@@ -64,11 +67,8 @@ TOPIC_POOL = [
 TOPIC_PROB = 0.35  # probability an article carries each topic
 
 
-def _cursor_params(article: Article) -> str:
-    score = article.final_score or 0.0
-    collected = article.collected_date or datetime.now(timezone.utc)
-    payload = f"{score:.6f}|{collected.isoformat()}|{article.id}"
-    return base64.urlsafe_b64encode(payload.encode("utf-8")).decode("utf-8")
+BASE_TIME = datetime(2026, 1, 1, tzinfo=timezone.utc)
+PUBLISH_INTERVAL = timedelta(hours=7)
 
 
 def seed_database(
@@ -81,7 +81,7 @@ def seed_database(
     not the insert path.
     """
     rng = random.Random(seed)
-    base_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    base_time = BASE_TIME
     with manager.get_session() as session:
         articles = []
         for i in range(n_articles):
@@ -98,7 +98,7 @@ def seed_database(
                     source_name=source.capitalize(),
                     category=CATEGORIES[i % len(CATEGORIES)],
                     final_score=rng.uniform(0.1, 0.99),
-                    published_date=base_time - timedelta(hours=i * 7),
+                    published_date=base_time - PUBLISH_INTERVAL * i,
                     collected_date=base_time - timedelta(minutes=i * 13),
                     processing_status="completed",
                     cluster_id=f"cluster-{i % 40}",
@@ -168,28 +168,33 @@ def explain_fingerprint(manager: DatabaseManager, sql: str) -> str:
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()[:16]
 
 
-CASES = [
-    ("unfiltered", {}),
-    ("source", {"source": ["nature"]}),
-    ("date", {"date_from": "2026-01-01T00:00:00+00:00"}),
-    ("one_topic", {"topic": ["genetics"]}),
-    ("multi_topic", {"topic": ["genetics", "ai"]}),
-    ("deep_cursor", {"cursor": "__CURSOR__"}),
-]
-
-
 def measure_case(
-    client, params: Dict[str, Any], cursor: Optional[str]
-) -> Tuple[float, int, int]:
-    """Run one request, return (latency_ms, statement_count, payload_bytes)."""
-    qparams = dict(params)
-    if cursor:
-        qparams["cursor"] = cursor
-    t0 = time.perf_counter()
-    resp = client.get("/v1/articles", params=qparams)
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
-    body = resp.content
-    return elapsed_ms, len(body)
+    client: TestClient, params: Dict[str, Any]
+) -> Tuple[float, int, ArticlesEnvelope]:
+    """Measure the HTTP exchange only. Reject failed or malformed responses."""
+    start = time.perf_counter()
+    response = client.get("/v1/articles", params=params)
+    elapsed_ms = (time.perf_counter() - start) * 1000
+    response.raise_for_status()
+    page = ArticlesEnvelope.model_validate_json(response.content)
+    if page.pagination.returned != len(page.data):
+        raise ValueError("Inconsistent article count")
+    return elapsed_ms, len(response.content), page
+
+
+def p95(samples: List[float]) -> float:
+    """Empirical percentile by nearest rank, for nonempty samples."""
+    return sorted(samples)[math.ceil(0.95 * len(samples)) - 1]
+
+
+def _fourth_page_cursor(client: TestClient) -> str:
+    params: Dict[str, Any] = {"page_size": 20}
+    for _ in range(3):
+        _, _, page = measure_case(client, params)
+        if len(page.data) != 20 or not page.pagination.next_cursor:
+            raise ValueError("Expected three full pages and a fourth-page cursor")
+        params["cursor"] = page.pagination.next_cursor
+    return params["cursor"]
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -198,133 +203,97 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--score-logs-per-article", type=int, default=3)
     parser.add_argument("--samples", type=int, default=30)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument(
-        "--output", type=Path, default=Path("reports/perf/serving_api.json")
-    )
+    parser.add_argument("--output", type=Path, help="Optional JSON report path")
     args = parser.parse_args(argv)
 
-    import tempfile
+    if args.articles < 80 or args.samples < 1 or args.score_logs_per_article < 0:
+        parser.error(
+            "require articles >= 80, samples >= 1 and score-logs-per-article >= 0"
+        )
 
-    tmpdir = Path(tempfile.mkdtemp(prefix="bench-serving-"))
-    db_path = tmpdir / "bench.db"
-    manager = DatabaseManager({"type": "sqlite", "path": db_path})
-
-    try:
-        seed_database(manager, args.articles, args.score_logs_per_article, args.seed)
-        app = create_app(database_manager=manager)
-
-        # Statement-count hook: count every SQL statement executed during a
-        # request, excluding the engine's own connection bookkeeping.
-        counters: Dict[str, int] = {}
-
-        def _count_statements(
-            conn, cursor, statement, parameters, context, executemany
-        ):
-            stmt = str(statement)
-            if not stmt.strip().lower().startswith(("select", "with")):
-                return
-            key = "execute"
-            counters[key] = counters.get(key, 0) + 1
-
-        from fastapi.testclient import TestClient
-
-        # Attach the hook to the manager's engine used by the app.
-        for engine in _all_engines(manager):
-            event.listen(engine, "before_cursor_execute", _count_statements)
-
-        client = TestClient(app)
-
-        # Deep cursor: traverse 3 pages to get a mid-dataset cursor.
-        deep_cursor: Optional[str] = None
-        for _ in range(3):
-            params = {"page_size": 20}
-            if deep_cursor:
-                params["cursor"] = deep_cursor
-            resp = client.get("/v1/articles", params=params)
-            body = resp.json()
-            items = body["data"]
-            if not items:
-                break
-            last = items[-1]
-            score = last["final_score"] or 0.0
-            collected = last["collected_at"]
-            payload = f"{score:.6f}|{collected}|{last['id']}"
-            deep_cursor = base64.urlsafe_b64encode(payload.encode("utf-8")).decode(
-                "utf-8"
+    with tempfile.TemporaryDirectory(prefix="bench-serving-") as tmpdir:
+        db_path = Path(tmpdir) / "bench.db"
+        with closing(DatabaseManager({"type": "sqlite", "path": db_path})) as manager:
+            seed_database(
+                manager, args.articles, args.score_logs_per_article, args.seed
             )
+            with closing(TestClient(create_app(database_manager=manager))) as client:
+                results = _benchmark(manager, client, args.articles, args.samples)
+            checksum = _dataset_checksum(manager)
 
-        results: Dict[str, Any] = {}
-        for case, params in CASES:
-            if case == "deep_cursor":
-                params = {"cursor": deep_cursor}
-            latencies: List[float] = []
-            payload_bytes = 0
-            # Warm up once (page cache + prepared statements) so the first
-            # measured sample is not the cold start.
-            measure_case(client, params, None)
-            for _ in range(args.samples):
-                counters.clear()
-                elapsed, size = measure_case(client, params, None)
+    out = {
+        "dataset": {
+            "articles": args.articles,
+            "score_logs_per_article": args.score_logs_per_article,
+            "seed": args.seed,
+            "checksum": checksum,
+        },
+        "environment": {
+            "database": "sqlite",
+            "db_path": str(db_path),
+            "python": __import__("sys").version.split()[0],
+        },
+        "cases": results,
+    }
+    report = json.dumps(out, indent=2)
+    if args.output is not None:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(report, encoding="utf-8")
+    print(report)
+    return 0
+
+
+def _benchmark(
+    manager: DatabaseManager, client: TestClient, articles: int, samples: int
+) -> Dict[str, Any]:
+    cutoff = BASE_TIME - PUBLISH_INTERVAL * (articles // 4 - 1)
+    cases = {
+        "unfiltered": {},
+        "source": {"source": ["nature"]},
+        "date": {"date_from": cutoff.isoformat()},
+        "one_topic": {"topic": ["genetics"]},
+        "multi_topic": {"topic": ["genetics", "ai"]},
+        "deep_cursor": {"cursor": _fourth_page_cursor(client)},
+    }
+    statements: List[str] = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().lower().startswith(("select", "with")):
+            statements.append(statement)
+
+    engines = _all_engines(manager)
+    for engine in engines:
+        event.listen(engine, "before_cursor_execute", capture)
+    results = {}
+    try:
+        for case, params in cases.items():
+            measure_case(client, params)  # Unmeasured warm-up.
+            latencies = []
+            counts = set()
+            for _ in range(samples):
+                statements.clear()
+                elapsed, size, _ = measure_case(client, params)
                 latencies.append(elapsed)
-                payload_bytes = size
-            latencies.sort()
-            p50 = statistics.median(latencies)
-            p95 = latencies[int(len(latencies) * 0.95) - 1] if latencies else 0.0
-
-            # Explain fingerprint for the unfiltered/source/one_topic cases:
-            # capture the raw SQL the ORM emits via the same statement hook.
-            explain = ""
-            if case in ("unfiltered", "source", "one_topic"):
-                sqls: List[str] = []
-                captured: Dict[str, int] = {}
-
-                def _capture(conn, cursor, statement, parameters, context, executemany):
-                    stmt = str(statement)
-                    if stmt.strip().lower().startswith("select"):
-                        sqls.append(stmt)
-
-                for engine in _all_engines(manager):
-                    event.listen(engine, "before_cursor_execute", _capture)
-                counters.clear()
-                measure_case(client, params, None)
-                for engine in _all_engines(manager):
-                    event.remove(engine, "before_cursor_execute", _capture)
-                if sqls:
-                    explain = explain_fingerprint(manager, sqls[0])
-
+                counts.add(len(statements))
+            if len(counts) != 1 or not statements:
+                raise ValueError(f"Missing or inconsistent SELECT count for {case}")
             results[case] = {
-                "p50_ms": round(p50, 3),
-                "p95_ms": round(p95, 3),
+                "p50_ms": round(statistics.median(latencies), 3),
+                "p95_ms": round(p95(latencies), 3),
                 "min_ms": round(min(latencies), 3),
                 "max_ms": round(max(latencies), 3),
-                "payload_bytes": payload_bytes,
-                "statement_count": counters.get("execute", 0),
-                "explain_fingerprint": explain,
+                "payload_bytes": size,
+                "statement_count": len(statements),
+                "explain_fingerprint": (
+                    explain_fingerprint(manager, statements[0])
+                    if case in ("unfiltered", "source", "one_topic")
+                    else ""
+                ),
             }
-
-        # Dataset checksum: stable ordering + row count identity.
-        checksum = _dataset_checksum(manager)
-
-        out = {
-            "dataset": {
-                "articles": args.articles,
-                "score_logs_per_article": args.score_logs_per_article,
-                "seed": args.seed,
-                "checksum": checksum,
-            },
-            "environment": {
-                "database": "sqlite",
-                "db_path": str(db_path),
-                "python": __import__("sys").version.split()[0],
-            },
-            "cases": results,
-        }
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(out, indent=2), encoding="utf-8")
-        print(json.dumps(out, indent=2))
-        return 0
     finally:
-        manager.close()
+        for engine in engines:
+            event.remove(engine, "before_cursor_execute", capture)
+    return results
 
 
 def _all_engines(manager: DatabaseManager) -> List[Any]:

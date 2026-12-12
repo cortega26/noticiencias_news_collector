@@ -595,7 +595,10 @@ def _prepare_target_repo(
         template_root = _default_frontend_root()
     if template_root:
         source_root = Path(str(template_root)).resolve()
-        shutil.copytree(source_root, target_dir, ignore=FRONTEND_COPY_IGNORE)
+        # Keep tracked links as links, even when their vendor submodule is absent.
+        shutil.copytree(
+            source_root, target_dir, symlinks=True, ignore=FRONTEND_COPY_IGNORE
+        )
         source_node_modules = source_root / "node_modules"
         if source_node_modules.exists():
             shutil.copytree(

@@ -750,3 +750,27 @@ Deuda técnica, código y pruebas sin uso, refactors a medio terminar y sad path
 | 252 | [Un estudio ya publicado no vuelve a la lista de candidatos](252/spec.md) | P1 | M | — | IN_PROGRESS |
 
 Orden sugerido: 247 primero (barato, deja la suite confiable), después 245 y 246 en paralelo (archivos disjuntos), luego 248 → 249 → 250 → 251. Decisiones pendientes del dueño: gate de identidad del export a fallo cerrado, rastreo de `data/exports/latest_articles.json` y borrado de `MagicMock/`, `temp/` y `backups/` (ver el informe).
+
+## Auditoría del 12 de diciembre de 2026
+
+Base auditada `771c9bca`. Orden recomendado entre repositorios · frontend 040 → 041, Collector 255 → 256 → 257, frontend 042 → 043. Solo 256 requiere 255. Cada equipo puede avanzar en archivos independientes.
+
+| Plan | Título                                                                     | Prioridad | Esfuerzo | Depende de | Estado |
+| ---- | -------------------------------------------------------------------------- | --------- | -------- | ---------- | ------ |
+| 255  | [Conservar la cobertura editorial ante lecturas parciales](255/spec.md)    | P1        | S        | —          | IN_PROGRESS |
+| 256  | [Rechazar el reproceso de artículos en publicación activa](256/spec.md)    | P1        | M        | 255        | IN_PROGRESS |
+| 257  | [Medir solicitudes válidas y paginación real en el benchmark](257/spec.md) | P2        | M        | —          | IN_PROGRESS |
+| 258 | [Contrato de callbacks para un PR editado](258/spec.md) | P1 | S | — | IN_PROGRESS |
+| 259 | [Copia fiel del frontend para E2E](259/spec.md) | P1 | S | — | IN_PROGRESS |
+
+### Decisiones de alcance
+
+- El historial de cobertura queda fuera de esta tanda. El artículo y triage ya muestran la coincidencia por DOI en `apps/admin/src/pages/article.astro:27–28` y `triage.astro:412–413`. Reabrir si hay consultas editoriales que requieran navegar varios registros.
+- Evitar un segundo panel de publicación. El plan 060 y `apps/admin/src/lib/generated/api.d.ts:315` ya contemplan intentos, recibos y evidencia. Antes de ampliar la interfaz, identificar un fallo concreto que el operador no pueda localizar con los datos existentes.
+- El plan 257 corrige el cliente del benchmark. La API conserva el cursor de precisión completa del plan 088.
+
+### Verificación local del 12 de diciembre de 2026
+
+Sobre la base `771c9bca`, pasaron `make lint`, `make type` (4966 pruebas, 90,68 % de líneas), `make test`, `make test-boundaries`, `make docs-check`, `make test-contracts`, `make admin-contracts-check`, `make test-integration` y `make perf` (17 pruebas). El perfil completo con `CI_EXPECTED_FRONTEND_SCHEMA=1` pasó 5289 pruebas, con cuatro opcionales omitidas y tres avisos de recursos sin cerrar. La cobertura de líneas fue 93,54 % frente al 92,82 % exigido. Se comprobó también el umbral de los archivos sin commit usando la lista del diff local.
+
+El pipeline pasó los 16 escenarios tanto con la configuración aislada de CI como con el frontend real en una copia temporal (dos procesos, sin publicar). Los dos worktrees entregados pasaron 215 pruebas focalizadas con paridad de esquema obligatoria. No se ha verificado la CI remota ni producción para estos cambios.

@@ -1,0 +1,3 @@
+- [x] Confirmar el fallo anterior al cambio y la decisión del plan 243.
+- [x] Verificar PR distinto, cambio de bytes y reentrega con el emisor real.
+- [x] Ejecutar integración completa.

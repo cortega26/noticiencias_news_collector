@@ -39,7 +39,7 @@ from news_collector.serving.webhook_handler import (
     process_validation_result,
 )
 from news_collector.storage.database import DatabaseManager
-from news_collector.storage.models import Article
+from news_collector.storage.models import Article, PublicationEvent
 
 FRONTEND_REPO = Path(os.environ.get("FRONTEND_REPO_PATH", "../noticiencias")).resolve()
 BACKEND_NOTIFY_SCRIPT = FRONTEND_REPO / "scripts" / "backend-notify.js"
@@ -261,7 +261,8 @@ class TestReplay:
         assert duplicate_result["needs_attention"] is False
 
 
-def test_corrected_run_delivery_can_complete_only_the_exact_attempt(db_manager):
+@pytest.mark.parametrize("edited", [False, True])
+def test_corrected_run_delivery_can_complete_only_the_matching_pr(db_manager, edited):
     ident = "corrected-evidence"
     article_id, ref = _create_pr_created_article(
         db_manager, refinery_id=ident, url_suffix=ident
@@ -285,7 +286,10 @@ def test_corrected_run_delivery_can_complete_only_the_exact_attempt(db_manager):
         return handle_webhook_event(parse_webhook_payload(envelope), db_manager)
 
     initial = _build_envelope_via_frontend(**opts)
-    corrected = _build_envelope_via_frontend(**opts, publication_attempt_refs=[ref])
+    deployed = {**ref, "content_sha256": "f" * 64} if edited else ref
+    corrected = _build_envelope_via_frontend(
+        **opts, publication_attempt_refs=[deployed]
+    )
     assert send(initial)["result"]["needs_attention"]
     assert _article_state(db_manager, article_id)["processing_status"] == "publishing"
     # The Collector CI pins a frontend revision. Keep checking v1 compatibility
@@ -297,15 +301,25 @@ def test_corrected_run_delivery_can_complete_only_the_exact_attempt(db_manager):
         )
         return
 
-    wrong_hash = _build_envelope_via_frontend(
-        **opts, publication_attempt_refs=[{**ref, "content_sha256": "f" * 64}]
+    wrong_pr = _build_envelope_via_frontend(
+        **opts, publication_attempt_refs=[{**deployed, "pull_request_number": 43}]
     )
-    assert len({d["delivery_id"] for d in (initial, wrong_hash, corrected)}) == 3
-    assert send(wrong_hash)["result"]["needs_attention"]
+    assert len({d["delivery_id"] for d in (initial, wrong_pr, corrected)}) == 3
+    assert send(wrong_pr)["result"]["needs_attention"]
     assert _article_state(db_manager, article_id)["processing_status"] == "publishing"
     assert send(corrected)["result"]["updated"] == 1
     assert send(corrected)["duplicate"]
     assert _article_state(db_manager, article_id)["processing_status"] == "completed"
+
+    if edited:
+        with db_manager.get_session() as session:
+            event = (
+                session.query(PublicationEvent).filter_by(event_type="deployed").one()
+            )
+            assert event.details["content_drift"] == {
+                "pr_created_sha256": ref["content_sha256"],
+                "deployed_sha256": deployed["content_sha256"],
+            }
 
 
 class TestUnrelatedId:

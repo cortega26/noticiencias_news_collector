@@ -93,6 +93,7 @@ The render authority is:
   reader falls back to the article frontmatter when an ID is absent. The
   frontend validation jobs regenerate image and placeholder sidecars in their
   own workspaces, so concurrent article PRs do not update shared JSON files.
+- Coverage sync counts successfully parsed Markdown posts. An unreadable post retains its last known DOI coverage until a successful reread or actual removal. An incomplete directory listing or zero readable posts aborts the sync before any database change.
 - category resolution reads top-level export `category` first, then falls back to `metadata.category`
 - refinery-generated posts must publish exactly one primary category from the current editorial taxonomy
 - `Editorial` is reserved for first-party Noticiencias-authored pieces; translated third-party articles must resolve to a non-`Editorial` category
@@ -171,6 +172,9 @@ The serving layer exposes public reads and authenticated admin workflow dispatch
 - admin GUI (`apps/admin/`, Phase 2): Astro 7 + Tailwind 4 client of the
   admin surface; cross-origin access allowed only for origins listed in
   `ADMIN_CORS_ORIGINS` (default localhost:4321/4322)
+- Authenticated `POST /v1/admin/articles/{article_id}/reprocess` returns 404 for
+  an unknown ID and 409 during publication or a concurrent state change. A
+  conflict preserves the active attempt. Reconcile the publication before retrying.
 - admin operational surface (Phase 3): collect trigger (async run + status
   poll), article reprocess, source manager (list/toggle/reset circuit),
   config save (full-schema validation, secrets dropped), prompt lab

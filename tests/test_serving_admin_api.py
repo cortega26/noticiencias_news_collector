@@ -1072,6 +1072,11 @@ def test_admin_reprocess_resets_to_pending(
         )
         assert response.status_code == 200
         assert response.json()["status"] == "ok"
+        assert response.json()["updated"] == 1
+        repeated = api_client.post(
+            f"/v1/admin/articles/{article_id}/reprocess", headers=_admin_headers()
+        )
+        assert repeated.status_code == 200
 
     with db_manager.get_session() as session:
         article = session.query(Article).filter(Article.id == article_id).first()
@@ -4597,3 +4602,89 @@ def test_admin_articles_flag_studies_already_published(
     assert rows[602]["possible_duplicate_of"] == "2026-10-29-un-trozo-de-marte"
     assert rows[603]["publishable"] is True
     assert rows[603]["possible_duplicate_of"] is None
+
+
+def test_reprocess_preserves_active_pr_coverage(
+    api_client, db_manager, tmp_path, monkeypatch
+):
+    from news_collector.logic.workflows.published_coverage import (
+        find_doi_coverage,
+        load_registry,
+        register_in_flight,
+        sync_published_posts,
+    )
+
+    monkeypatch.setenv("ADMIN_API_KEY", "test-reprocess")
+    headers = _admin_headers("test-reprocess")
+    metadata = {"publication": {"state": "OPEN"}, "audit": {"state": "passed"}}
+    with db_manager.get_session() as session:
+        article = (
+            session.query(Article).filter_by(processing_status="completed").first()
+        )
+        article_id = article.id
+        article.processing_status = "publishing"
+        article.published_at = None
+        article.article_metadata = metadata
+        article.error_message = "retain"
+    pr = tmp_path / "proposed.md"
+    doi = "10.1126/science.adz5646"
+    pr.write_text(
+        f"---\nrefinery_id: '{article_id}'\nsources:\n  - role: primary\n    doi: {doi}\n---\n",
+        encoding="utf-8",
+    )
+    register_in_flight(db_manager, pr)
+    main = tmp_path / "main"
+    main.mkdir()
+    (main / "other.md").write_text("---\ntitle: Other\n---\n", encoding="utf-8")
+    url = f"/v1/admin/articles/{article_id}/reprocess"
+    assert api_client.post(url).status_code == 401
+    for _ in range(2):
+        assert api_client.post(url, headers=headers).status_code == 409
+        with db_manager.get_session() as session:
+            saved = session.get(Article, article_id)
+            assert saved.processing_status == "publishing"
+            assert saved.article_metadata == metadata
+            assert saved.error_message == "retain"
+        assert (
+            find_doi_coverage({doi}, load_registry(db_manager)).covered_by == "proposed"
+        )
+        sync_published_posts(db_manager, main)
+    assert find_doi_coverage({doi}, load_registry(db_manager)).covered_by == "proposed"
+
+
+def test_reprocess_cannot_overwrite_concurrent_publication(
+    api_client, db_manager, monkeypatch
+):
+    from sqlalchemy import event
+
+    monkeypatch.setenv("ADMIN_API_KEY", "test-reprocess")
+    with db_manager.get_session() as session:
+        article_id = (
+            session.query(Article).filter_by(processing_status="completed").first().id
+        )
+    metadata = {"publication": {"state": "OPEN"}}
+    published = False
+
+    def publish_before_reset(conn, cursor, statement, parameters, context, executemany):
+        nonlocal published
+        if not published and statement.lstrip().upper().startswith("UPDATE"):
+            published = True
+            with db_manager.get_session() as other:
+                article = other.get(Article, article_id)
+                article.processing_status = "publishing"
+                article.article_metadata = metadata
+
+    event.listen(db_manager.engine, "before_cursor_execute", publish_before_reset)
+    try:
+        response = api_client.post(
+            f"/v1/admin/articles/{article_id}/reprocess",
+            headers=_admin_headers("test-reprocess"),
+        )
+    finally:
+        event.remove(db_manager.engine, "before_cursor_execute", publish_before_reset)
+    assert published
+    assert response.status_code == 409
+    with db_manager.get_session() as session:
+        saved = session.get(Article, article_id)
+        assert saved.processing_status == "publishing"
+        assert saved.article_metadata == metadata

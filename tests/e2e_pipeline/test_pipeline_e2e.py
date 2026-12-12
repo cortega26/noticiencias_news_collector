@@ -239,3 +239,23 @@ def test_node_modules_copy_ignore_skips_sockets(tmp_path: Path) -> None:
     assert (target / "package.json").read_text(encoding="utf-8") == "{}"
     assert not (target / ".cache").exists()
     assert not (target / "daemon.sock").exists()
+
+
+@pytest.mark.parametrize("installed", [False, True])
+def test_frontend_fixture_preserves_tool_symlinks(tmp_path: Path, installed: bool):
+    from news_collector.logic.workflows.pipeline_e2e import _prepare_target_repo
+
+    source = tmp_path / "frontend"
+    link = source / ".agents/skills/impeccable"
+    link.parent.mkdir(parents=True)
+    if installed:
+        vendor = source / "vendor/impeccable"
+        vendor.mkdir(parents=True)
+        (vendor / "SKILL.md").write_text("fixture", encoding="utf-8")
+    link.symlink_to("../../vendor/impeccable", target_is_directory=True)
+    target, repo = _prepare_target_repo(tmp_path, {"frontend_root": str(source)})
+    repo.close()
+    copied = target / link.relative_to(source)
+    assert copied.is_symlink()
+    assert copied.readlink() == link.readlink()
+    assert copied.exists() is installed

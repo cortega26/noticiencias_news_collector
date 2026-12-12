@@ -1,0 +1,2 @@
+- [x] Diagnosticar ambos estados del submódulo.
+- [x] Verificar los dos casos y el pipeline completo.
