@@ -63,6 +63,7 @@ from news_collector.editorial.grounding import (
     repair_text_hygiene,
 )
 from news_collector.editorial.health_claims import find_guarantee_language
+from news_collector.editorial.multi_source import select_corroborating_sources
 from news_collector.editorial.primary_sources import screen_blocks
 from news_collector.editorial.readability import analyze_body_readability
 from news_collector.editorial.substance_gate import (
@@ -609,11 +610,69 @@ class RefineryEngine:
         return {
             **article,
             "primary_sources": list(outcome.get("links") or []),
-            # Plan 230: the primary sources' own text, used as evidence.
+            # Plan 230/261: primary & hydrated source text used as evidence.
             "primary_evidence": list(outcome.get("evidence") or []),
             "primary_resolution": outcome.get("status"),
             "source_first_party": first_party,
         }
+
+    def _attach_corroborating_sources(
+        self,
+        article: Dict[str, Any],
+        run: "_PublicationRun",
+        *,
+        enabled: bool = True,
+    ) -> Dict[str, Any]:
+        """Plan 261: attach verified multi-source corroborating coverage from DB.
+
+        Runs once on fresh publication attempts after primary-source resolution.
+        Fail-open on minimal/mock DBs so unit tests and degraded DB paths keep
+        working; never mutates keys outside ``primary_evidence``.
+        """
+        if not enabled:
+            return article
+        lookup = getattr(self.db, "get_corroborating_candidates", None)
+        if not callable(lookup):
+            return article
+        raw_id = article.get("id")
+        try:
+            numeric_id = int(str(raw_id))
+        except (TypeError, ValueError):
+            return article
+        try:
+            candidates = lookup(numeric_id)
+        except Exception as exc:  # noqa: BLE001 - corroboration is additive
+            logger.warning(
+                "Corroborating-source lookup failed for article {}: {!r}",
+                numeric_id,
+                exc,
+            )
+            return article
+        if not isinstance(candidates, list) or not candidates:
+            return article
+        matched = select_corroborating_sources(article, candidates)
+        if not matched:
+            return article
+        existing = list(article.get("primary_evidence") or [])
+        seen_urls = {
+            str(e.get("url") or "").rstrip("/") for e in existing if isinstance(e, dict)
+        }
+        added = [
+            item
+            for item in matched
+            if str(item.get("url") or "").rstrip("/") not in seen_urls
+        ]
+        if not added:
+            return article
+        run.record_stage(
+            "corroborating_sources",
+            True,
+            count=len(added),
+            urls=[item["url"] for item in added],
+            reasons=[item.get("match_reason", "") for item in added],
+            chars=sum(len(item.get("text") or "") for item in added),
+        )
+        return {**article, "primary_evidence": [*existing, *added]}
 
     def process_single_article(
         self, article: Dict[str, Any], target_repo_obj: Any, target_dir: Path
@@ -636,6 +695,7 @@ class RefineryEngine:
         article = self._normalize_article_payload(article)
         resolved_now = "primary_resolution" not in article
         article = self._attach_primary_sources(article, run)
+        article = self._attach_corroborating_sources(article, run, enabled=resolved_now)
         if resolved_now and self._hold_unsourced_before_editor(article, run):
             return False
         if resolved_now and self._hold_thin_source_before_editor(article, run):

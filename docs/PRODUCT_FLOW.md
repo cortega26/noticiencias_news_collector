@@ -221,7 +221,11 @@ Before editorial LLM work begins, `RefineryEngine` applies
 `evaluate_source_substance` (`news_collector/editorial/substance_gate.py`) to
 hold `summary_only` / `summary_fallback` inputs whose combined evidence
 (source content plus resolved `primary_evidence`, including `.full` HTML text
-fetched for `biorxiv.org`/`medrxiv.org` links) falls below 1,800 characters.
+fetched for `biorxiv.org`/`medrxiv.org`, `/html/` full papers for `arxiv.org`,
+hydrated full pages for institutional/secondary `summary_only` sources, and
+verified multi-source corroborating coverage matched by
+`news_collector/editorial/multi_source.py` in plan 261) falls below 1,800
+characters.
 Inside `EditorAgent`, `_repair_output` no longer slices approved bodies by
 `1.8 * input_len` (failing explicitly only on runaway outputs > 20,000 chars),
 verified Stage 4 Editorial Critic rejections hold publication with

@@ -1997,6 +1997,89 @@ class ArticleRepository:
                 article_record.cluster_id = new_cluster
                 article_record.duplication_confidence = 0.0
 
+    def get_corroborating_candidates(
+        self,
+        article_id: int,
+        *,
+        window_days: int = 7,
+        limit: int = 600,
+    ) -> List[Dict[str, Any]]:
+        """Plan 261: fetch recent substantive sibling articles for multi-source synthesis.
+
+        Pulls same-cluster articles first plus a bounded date-proximity window
+        around the target article so the pure matcher in
+        ``news_collector.editorial.multi_source`` can verify shared-DOI or
+        high-overlap corroboration without trusting noisy clusters.
+        """
+        from sqlalchemy import func
+
+        with self._session() as session:
+            target = session.query(Article).filter(Article.id == article_id).first()
+            cluster_id = target.cluster_id if target is not None else None
+            anchor = (
+                (target.published_date or target.collected_date)
+                if target is not None
+                else datetime.now(timezone.utc)
+            )
+            if anchor is None:
+                anchor = datetime.now(timezone.utc)
+            elif anchor.tzinfo is None:
+                anchor = anchor.replace(tzinfo=timezone.utc)
+            start = anchor - timedelta(days=window_days)
+            end = anchor + timedelta(days=window_days)
+
+            rows: list[Article] = []
+            seen_ids: set[int] = {article_id}
+            if cluster_id:
+                cluster_rows = (
+                    session.query(Article)
+                    .filter(
+                        Article.cluster_id == cluster_id,
+                        Article.id != article_id,
+                        func.length(func.coalesce(Article.content, "")) >= 600,
+                    )
+                    .order_by(Article.published_date.desc())
+                    .limit(limit)
+                    .all()
+                )
+                for row in cluster_rows:
+                    rows.append(row)
+                    seen_ids.add(row.id)
+
+            remaining = max(0, limit - len(rows))
+            if remaining > 0:
+                recent_rows = (
+                    session.query(Article)
+                    .filter(
+                        Article.id != article_id,
+                        Article.published_date >= start,
+                        Article.published_date <= end,
+                        func.length(func.coalesce(Article.content, "")) >= 600,
+                    )
+                    .order_by(Article.published_date.desc())
+                    .limit(remaining)
+                    .all()
+                )
+                for row in recent_rows:
+                    if row.id not in seen_ids:
+                        rows.append(row)
+                        seen_ids.add(row.id)
+
+            return [
+                {
+                    "id": row.id,
+                    "url": row.url,
+                    "title": row.title,
+                    "summary": row.summary or "",
+                    "content": row.content or "",
+                    "source_id": row.source_id,
+                    "published_date": (
+                        row.published_date.isoformat() if row.published_date else None
+                    ),
+                }
+                for row in rows
+            ]
+
 
 def set_pr_created_projection(
     article_metadata: dict,
