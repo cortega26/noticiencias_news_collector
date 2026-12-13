@@ -187,7 +187,7 @@
 | daily_publish | DailyPublishConfig |  |  |  |  |
 | daily_publish.enabled | bool | false | Let scripts/ops/daily_publish.py publish. |  |  |
 | daily_publish.api_url | str | "http://127.0.0.1:8000" | Admin API base URL. |  |  |
-| daily_publish.categories | list | ["medicine", "biology", "technology", "artificial_intelligence"] | Focus topics; only these categories are candidates. |  |  |
+| daily_publish.categories | list | ["popular_science", "multidisciplinary", "space", "medicine", "biology", "technology", "artificial_intelligence"] | Focus topics; only these categories are candidates. |  |  |
 | daily_publish.min_score | float | 0.0 | Below this final score nothing is published that day. |  |  |
 | daily_publish.collect_timeout_minutes | int | 45 | Wait limit for the collection run. |  |  |
 | daily_publish.max_attempts | int | 3 | Plan 225: candidates tried per day when a run fails. |  |  |

@@ -191,7 +191,60 @@ def test_wikipedia_failures_return_none():
     assert ar.wikipedia_pageviews("x", get=lambda *a, **k: Resp(404)) is None
 
 
-def test_primary_likely_uses_group_or_primary_url():
-    assert ar.primary_likely(AGAVE, CATALOG)
-    assert not ar.primary_likely(OUTLET, CATALOG)
-    assert ar.primary_likely({**OUTLET, "url": "https://doi.org/10.1/x"}, CATALOG)
+def test_primary_likely_excludes_preprints_and_rewards_institutional_and_dois():
+    catalog = {
+        **CATALOG,
+        "nasa_news": {"_group": "INSTITUTIONAL_SOURCES", "content_mode": "full_text"},
+        "biorxiv": {"_group": "PREPRINT_SOURCES", "content_mode": "summary_only"},
+    }
+    nasa = {
+        "id": 9300,
+        "title": "NASA CO2",
+        "category": "space",
+        "source": {"id": "nasa_news", "name": "NASA"},
+        "url": "https://www.nasa.gov/news/co2",
+    }
+    # Plan 260: preprints no longer earn the primary bonus.
+    assert not ar.primary_likely(AGAVE, catalog)
+    assert ar.is_preprint_candidate(AGAVE, catalog)
+    assert ar.is_summary_only_candidate(AGAVE, catalog)
+    assert ar.primary_likely(nasa, catalog)
+    assert not ar.primary_likely(OUTLET, catalog)
+    assert ar.primary_likely({**OUTLET, "url": "https://doi.org/10.1/x"}, catalog)
+
+
+def test_preprint_and_summary_only_penalties_favor_full_text_reporting():
+    judgements = af.parse_judgements(
+        judgement_json(
+            [
+                {
+                    "id": 7847,
+                    "relevancia_local": 7,
+                    "utilidad_curiosidad": 7,
+                    "comprensibilidad": 7,
+                    "busqueda": 7,
+                    "tema_wikipedia": "Biología",
+                    "razon": "Preprint",
+                },
+                {
+                    "id": 9200,
+                    "relevancia_local": 7,
+                    "utilidad_curiosidad": 7,
+                    "comprensibilidad": 7,
+                    "busqueda": 7,
+                    "tema_wikipedia": "Espacio",
+                    "razon": "Reportaje",
+                },
+            ]
+        ),
+        [7847, 9200],
+    )
+    ranked = af.rank(
+        [ZOTATIFIN, OUTLET],
+        judgements,
+        is_preprint={7847: True, 9200: False},
+        is_summary_only={7847: True, 9200: False},
+    )
+    assert [r.item["id"] for r in ranked] == [9200, 7847]
+    assert ranked[1].parts["preprint_penalty"] == -af.PREPRINT_PENALTY
+    assert ranked[1].parts["summary_only_penalty"] == -af.SUMMARY_ONLY_PENALTY

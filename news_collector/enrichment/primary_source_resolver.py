@@ -18,9 +18,11 @@ from urllib.parse import quote, urljoin
 import requests
 
 from news_collector.editorial.primary_sources import (
+    MIN_EVIDENCE_CHARS,
     PrimaryLink,
     clean_jats,
     extract_primary_links,
+    host_of,
     link_kind,
     page_text,
 )
@@ -171,6 +173,33 @@ def _resolve_primary_link(
     return entry, evidence
 
 
+_FULL_HTML_PREPRINT_HOSTS = frozenset({"biorxiv.org", "medrxiv.org"})
+
+
+def _preprint_full_text_url(source_url: str) -> str | None:
+    """Map a bioRxiv/medRxiv RSS/abstract URL to its `.full` HTML text URL."""
+    host = host_of(source_url)
+    if not any(host == h or host.endswith("." + h) for h in _FULL_HTML_PREPRINT_HOSTS):
+        return None
+    base = source_url.split("#", 1)[0].split("?", 1)[0].rstrip("/")
+    if "/content/" not in base:
+        return None
+    return base if base.endswith(".full") else f"{base}.full"
+
+
+def _self_primary_evidence(
+    source_url: str, get: Callable[..., Any]
+) -> list[dict[str, Any]]:
+    """Plan 260: fetch `.full` HTML text for bioRxiv/medRxiv RSS links."""
+    full_url = _preprint_full_text_url(source_url)
+    if not full_url:
+        return []
+    title, text = _page_details(full_url, get)
+    if len(text) < MIN_EVIDENCE_CHARS:
+        return []
+    return [{"url": full_url, "title": title or full_url, "text": text}]
+
+
 def resolve_primary_sources(
     source_url: str,
     *,
@@ -183,9 +212,14 @@ def resolve_primary_sources(
     """
     if not source_url:
         return {"status": "fetch_failed", "links": [], "detail": "sin URL"}
-    if link_kind(source_url):
-        return {"status": "self_primary", "links": [], "detail": source_url}
     get = (session or requests).get
+    if link_kind(source_url):
+        return {
+            "status": "self_primary",
+            "links": [],
+            "evidence": _self_primary_evidence(source_url, get),
+            "detail": source_url,
+        }
     try:
         result = _safe_get_html(source_url, get)
         if result is None:

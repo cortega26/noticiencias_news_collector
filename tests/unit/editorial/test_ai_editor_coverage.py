@@ -921,16 +921,28 @@ class TestRepairOutput:
         assert "¿Qué plantea este estudio" in out["question"]
         assert "Importancia del hallazgo" in out["benefit"]
 
-    def test_repair_output_trims_long_content(self):
+    def test_repair_output_preserves_long_content_and_blocks_runaway(self):
         agent = _bare_agent()
         long_content = (
-            "## Introducción\n\n" + ("Palabra repetida para relleno. " * 200) + "\n\n"
-            "## Cierre\n\n" + ("Palabra repetida para relleno. " * 200) + "\n"
+            "## Introducción\n\n"
+            + ("Palabra completa de análisis científico. " * 60)
+            + "\n\n"
+            "## Cierre\n\n" + ("Palabra completa de cierre editorial. " * 60) + "\n"
         )
+        # Plan 260: never silently truncate a normal article based on small input_len.
         repaired, _ = agent._repair_output(
             long_content, {"direct": "D", "question": "Q", "benefit": "B"}, 50
         )
-        assert len(repaired) < len(long_content)
+        assert "Palabra completa de cierre editorial." in repaired
+        assert "## Cierre" not in repaired
+
+        # Pathological runaway output raises explicitly instead of slicing mid-prose.
+        runaway = "## Apertura\n\n" + ("Texto repetido sin fin. " * 1200)
+        with pytest.raises(GeneratedArticleValidationError) as excinfo:
+            agent._repair_output(
+                runaway, {"direct": "D", "question": "Q", "benefit": "B"}, 1000
+            )
+        assert excinfo.value.error_code == "editorial_body_runaway"
 
 
 class TestGenerateMethods:
@@ -1303,23 +1315,25 @@ class TestProcessArticlePaths:
         assert calls[0][1] == f"Title: Demo\nContent: {article['content'].strip()}"
         assert "Direct Headline" in result
 
-    def test_editorial_critic_irrecoverable_publishes(self, tmp_path):
+    def test_editorial_critic_irrecoverable_blocks_publication(self, tmp_path):
+        """Plan 260: a verified irrecoverable rejection must block, not publish."""
         agent = self._pipeline_agent(tmp_path)
         agent._critic_editorial_pass = lambda *a, **k: CriticVerdict(
             False, "unfixable", False
         )
-        result = agent.process_article(
-            {
-                "title": "Demo",
-                "summary": "Resumen",
-                "content": "Contenido " * 200,
-                "url": "https://example.com/source",
-                "image_url": "https://example.com/hero.webp",
-                "image_alt": "Imagen del estudio",
-            },
-            override_date="2026-03-02",
-        )
-        assert "Direct Headline" in result
+        with pytest.raises(GeneratedArticleValidationError) as excinfo:
+            agent.process_article(
+                {
+                    "title": "Demo",
+                    "summary": "Resumen",
+                    "content": "Contenido " * 200,
+                    "url": "https://example.com/source",
+                    "image_url": "https://example.com/hero.webp",
+                    "image_alt": "Imagen del estudio",
+                },
+                override_date="2026-03-02",
+            )
+        assert excinfo.value.error_code == "E_EDITORIAL_QUALITY"
 
     def test_enrichment_cache_invalid_regenerates(self, tmp_path):
         agent = self._pipeline_agent(tmp_path)

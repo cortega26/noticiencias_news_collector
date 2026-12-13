@@ -1226,6 +1226,9 @@ class DailyPublishConfig(StrictModel):
     )
     categories: list[str] = Field(
         default_factory=lambda: [
+            "popular_science",
+            "multidisciplinary",
+            "space",
             "medicine",
             "biology",
             "technology",

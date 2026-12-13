@@ -23,10 +23,17 @@ from news_collector.editorial.audience_fit import (
     parse_judgements,
     rank,
 )
-from news_collector.editorial.primary_sources import FIRST_PARTY_GROUPS, link_kind
+from news_collector.editorial.primary_sources import (
+    FIRST_PARTY_GROUPS,
+    host_of,
+    link_kind,
+)
 from news_collector.utils.logger import get_logger
 
 logger = get_logger().create_module_logger(__name__)
+
+_PREPRINT_HOSTS = frozenset({"biorxiv.org", "medrxiv.org", "arxiv.org", "chemrxiv.org"})
+_PRIMARY_BONUS_GROUPS = FIRST_PARTY_GROUPS - {"PREPRINT_SOURCES"}
 
 WIKIMEDIA = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article"
 USER_AGENT = "noticiencias-audience/1.0 (+https://noticiencias.com)"
@@ -85,10 +92,39 @@ def wikipedia_pageviews(
         return None
 
 
+def is_preprint_candidate(item: dict[str, Any], catalog: dict[str, Any]) -> bool:
+    """True when the candidate comes from a preprint server or carries is_preprint."""
+    if item.get("is_preprint"):
+        return True
+    source = item.get("source") or {}
+    entry = catalog.get(str(source.get("id") or "")) or {}
+    if (
+        entry.get("_group") == "PREPRINT_SOURCES"
+        or entry.get("special_handling") == "preprint"
+    ):
+        return True
+    host = host_of(str(item.get("url") or ""))
+    return any(host == p or host.endswith("." + p) for p in _PREPRINT_HOSTS)
+
+
+def is_summary_only_candidate(item: dict[str, Any], catalog: dict[str, Any]) -> bool:
+    """True when the candidate only has a feed abstract/summary."""
+    mode = str(item.get("content_mode") or "").strip().lower()
+    if mode in {"summary_only", "summary_fallback"}:
+        return True
+    source = item.get("source") or {}
+    entry = catalog.get(str(source.get("id") or "")) or {}
+    return str(entry.get("content_mode") or "").strip().lower() == "summary_only"
+
+
 def primary_likely(item: dict[str, Any], catalog: dict[str, Any]) -> bool:
+    """Plan 260: institutional, AI-lab, and peer-reviewed primary sources earn
+    the primary bonus; un-peer-reviewed preprint feeds do not."""
+    if is_preprint_candidate(item, catalog):
+        return False
     source = item.get("source") or {}
     group = (catalog.get(str(source.get("id") or "")) or {}).get("_group")
-    return group in FIRST_PARTY_GROUPS or bool(link_kind(str(item.get("url") or "")))
+    return group in _PRIMARY_BONUS_GROUPS or bool(link_kind(str(item.get("url") or "")))
 
 
 def rank_by_audience(
@@ -124,6 +160,13 @@ def rank_by_audience(
         pageviews=views,
         primary_likely={
             int(c.get("id") or 0): primary_likely(c, catalog) for c in candidates
+        },
+        is_preprint={
+            int(c.get("id") or 0): is_preprint_candidate(c, catalog) for c in candidates
+        },
+        is_summary_only={
+            int(c.get("id") or 0): is_summary_only_candidate(c, catalog)
+            for c in candidates
         },
         previous_category=previous_category,
     )

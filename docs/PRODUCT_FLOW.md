@@ -214,3 +214,19 @@ same article/source/prompt revision; only positive checkpoints require exact
 body equality. Concrete findings and reviewed/latest-candidate hashes remain
 in isolated review artifacts, and unverified infrastructure never clears a
 known rejection. A new article/source/prompt revision starts a separate review.
+
+### Source-substance and article-completeness gates (plan 260)
+
+Before editorial LLM work begins, `RefineryEngine` applies
+`evaluate_source_substance` (`news_collector/editorial/substance_gate.py`) to
+hold `summary_only` / `summary_fallback` inputs whose combined evidence
+(source content plus resolved `primary_evidence`, including `.full` HTML text
+fetched for `biorxiv.org`/`medrxiv.org` links) falls below 1,800 characters.
+Inside `EditorAgent`, `_repair_output` no longer slices approved bodies by
+`1.8 * input_len` (failing explicitly only on runaway outputs > 20,000 chars),
+verified Stage 4 Editorial Critic rejections hold publication with
+`E_EDITORIAL_QUALITY` (preserving fail-open on unverified/infrastructure errors),
+and `RefineryEngine._enforce_publication_gates` runs `evaluate_article_substance`
+fail-closed to block drafts under 480 narrative words, fewer than two `##`
+sections, any `##` section under 45 words, or abrupt endings without terminal
+punctuation.

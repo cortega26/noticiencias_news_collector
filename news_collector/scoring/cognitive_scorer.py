@@ -425,9 +425,13 @@ class CognitiveScorer(BasicScorer):
         current_chars = 0
 
         for idx, art in articles_to_process:
+            raw_content = art.content or ""
+            content_mode = getattr(art, "content_mode", None) or "full_text"
             text = (
-                f"Title: {art.title}\nSummary: {art.summary}\n"
-                f"Content: {(art.content or '')[:800]}"
+                f"Title: {art.title}\n"
+                f"Source length: {len(raw_content)} chars | Mode: {content_mode}\n"
+                f"Summary: {art.summary}\n"
+                f"Content: {raw_content[:2000]}"
             )
             text_len = len(text)
             exceeds_items = len(current_chunk) >= self.max_prompt_items
@@ -488,8 +492,9 @@ class CognitiveScorer(BasicScorer):
             "You are a Senior Editor at 'Noticiencias', a science news platform for Latin America.\n"
             "Evaluate each item with scores (0-5):\n\n"
             "1. substance — Scientific rigor, data density, evidence depth. "
-            "Peer-reviewed findings, novel data, or concrete results score high. "
-            "Vague announcements or rehashed press releases score low.\n\n"
+            "Peer-reviewed findings, full-text reporting with named quotes and concrete numbers score high. "
+            "Thin RSS abstracts (Mode: summary_only or Source length < 1500 chars), vague announcements, "
+            "or rehashed press releases MUST score low (0-2).\n\n"
             "2. narrative — Storytelling potential, tension, wow factor. "
             "Would a curious person stop scrolling to read this? "
             "Breakthroughs, mysteries, surprising findings, and human-impact stories score high.\n\n"
@@ -502,7 +507,9 @@ class CognitiveScorer(BasicScorer):
             "US domestic/local politics, partisan debates, & court battles (e.g., Supreme Court rulings, election campaigns/results, "
             "Senate/House debates, GOP/Democrat/republican policy disputes); highly academic/niche computer science preprints "
             "& ML theoretical jargon (e.g., arXiv, OOD generalization, mechanistic interpretability, sparse autoencoders, "
-            "transformer architecture, mathematical proofs/theorems); and hyper-local university campus/alumni events/fundraisers.\n\n"
+            "transformer architecture, mathematical proofs/theorems); narrow preclinical/molecular bioRxiv or medRxiv preprints "
+            "in rodents, amphibians, or cell cultures (e.g., single-receptor signaling, assay protocols, in-vitro screens without clear "
+            "human or general-reader stakes); and hyper-local university campus/alumni events/fundraisers.\n\n"
             "4. credibility — Trustworthiness, lack of hype. "
             "Named institutions, DOIs, and measured language score high. "
             "Clickbait, 'miracle cure', and unsourced claims score low.\n\n"
