@@ -362,6 +362,22 @@ editor:
     Una frase sobria basta ("estudio en ratones; falta validación en
     humanos"). Omitirla es ocultar limitaciones.
 
+    ## Qué prueba el estudio y qué falta por demostrar
+
+    En toda pieza basada en un estudio, experimento o prototipo, deja nítida
+    la frontera entre hallazgo observado y expectativa futura dentro de la
+    prosa narrativa:
+    - Especifica en qué sujeto, muestra o entorno se midió el resultado
+      (pacientes, ratones, cultivos celulares, simulación, observaciones
+      telescópicas, réplicas de laboratorio) y el tamaño de muestra o escala
+      cuando la fuente lo reporte.
+    - Señala el estatus de publicación si la fuente lo indica (revista con
+      revisión por pares, preprint sin revisar, congreso) y la institución
+      principal que llevó a cabo el trabajo.
+    - Nunca eleves ni rebajes un hallazgo por el renombre del medio que lo
+      publicó: el peso editorial nace exclusivamente de la evidencia, el
+      método y los límites documentados.
+
     ---
 
     ## Restricciones Absolutas
@@ -1025,6 +1041,49 @@ enrichment:
        (opcional: editorial, journal o institución), `date` (opcional: fecha de
        publicación en formato ISO). Mínimo 1 fuente; máximo 5.
 
+    7. **evidence_subject_type** (opcional — OMITE si el texto no lo explicita):
+       Exactamente uno de estos valores en inglés según el sujeto o diseño real
+       del estudio:
+       - `"humans"` (ensayo clínico o estudio directo en personas/pacientes)
+       - `"animals"` (ratones, ratas u otro modelo animal)
+       - `"in_vitro"` (cultivos celulares o ensayos de laboratorio en células/tejidos)
+       - `"computational"` (simulación, modelo matemático o entrenamiento/benchmark de IA)
+       - `"observational"` (observación astronómica, climática, geológica o epidemiológica sin intervención)
+       - `"experimental"` (experimento físico, químico, de materiales o prototipo de laboratorio)
+       - `"mixed"` (combina fases distintas, p. ej. cultivo celular y ratones)
+       - `"unknown"` (cuando el texto menciona un estudio pero no permite determinar el modelo)
+       REGLA ESTRICTA: Nunca adivines ni asumas `"humans"` si el artículo no lo
+       declara explícitamente. Si no aplica (p. ej. noticia de política científica),
+       omite la clave.
+
+    8. **evidence_detail** (opcional, máx. 280 caracteres): Detalle metodológico
+       concreto respaldado por el texto (muestra, modelo, fase o instrumento;
+       ej. "Estudio en ratones modelo de Alzheimer; sin ensayos clínicos en personas"
+       o "Observaciones espectroscópicas del JWST en 12 galaxias"). Omítelo si no
+       hay detalle concreto en el texto.
+
+    9. **publication_status** (opcional — OMITE si el texto no lo explicita):
+       Exactamente uno de: `"peer_reviewed"`, `"preprint"`, `"conference"`, `"other"`.
+       REGLA ESTRICTA: Usa `"peer_reviewed"` SOLO si el texto o la evidencia nombra
+       explícitamente publicación en revista científica revisada por pares; usa
+       `"preprint"` para arXiv/bioRxiv/medRxiv u otros repositorios sin revisión
+       por pares. Si no consta en la fuente, omite la clave.
+
+    10. **institution** (opcional, máx. 160 caracteres): Universidad, centro de
+        investigación o consorcio principal responsable del estudio (ej.
+        "Universidad de Harvard", "MIT", "NASA / JPL"). Omite si no está
+        nombrada explícitamente en el texto.
+
+    11. **known_points** (opcional, 0 a 3 frases): Lo que el estudio o la
+        evidencia SÍ demuestra u observa directamente. Conserva el alcance real
+        ("en ratones", "en réplicas", "en el modelo") y no introduzcas cifras ni
+        hechos ausentes del artículo.
+
+    12. **open_questions** (opcional, 0 a 3 frases): Lo que el estudio TODAVÍA NO
+        prueba, limitaciones clave, preguntas abiertas o pasos pendientes antes
+        de generalizar o aplicar el resultado. Extrae solo límites presentes en
+        el artículo; si no se mencionan límites concretos, devuelve [].
+
     ---
 
     ## Reglas importantes
@@ -1069,10 +1128,18 @@ enrichment:
       "confidence": "...",
       "sources": [
         {"title": "...", "url": "...", "publisher": "...", "date": "..."}
-      ]
+      ],
+      "evidence_subject_type": "humans | animals | in_vitro | computational | observational | experimental | mixed | unknown",
+      "evidence_detail": "...",
+      "publication_status": "peer_reviewed | preprint | conference | other",
+      "institution": "...",
+      "known_points": ["...", "..."],
+      "open_questions": ["...", "..."]
     }
 
-    Si algún campo no puede generarse a partir del contenido, omítelo del JSON.
+    Si algún campo opcional (7–12) no puede derivarse con certeza del contenido
+    recibido, omítelo del JSON. Nunca inventes `peer_reviewed`, `humans` ni
+    instituciones no mencionadas.
     Nada antes, nada después del JSON.
 
 fact_check_verification:

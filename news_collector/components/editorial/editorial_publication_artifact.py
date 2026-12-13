@@ -27,6 +27,9 @@ from pydantic import ValidationError
 
 from news_collector.contracts.editorial_draft import EditorialDraft
 from news_collector.contracts.frontend_schema import AstroPost
+from news_collector.editorial.enrichment_evidence import (
+    OPTIONAL_EVIDENCE_ENRICHMENT_KEYS,
+)
 from news_collector.editorial.health_scope import is_health_scope
 from news_collector.editorial.hero_alt import resolve_hero_alt_text
 from news_collector.editorial.primary_sources import assign_source_roles
@@ -289,6 +292,7 @@ _ENRICHMENT_KEYS = (
     "why_it_matters",
     "confidence",
     "sources",
+    *OPTIONAL_EVIDENCE_ENRICHMENT_KEYS,
 )
 _PASSTHROUGH_KEYS = (
     "uncertainty_note",

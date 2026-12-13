@@ -58,6 +58,10 @@ from news_collector.components.editorial.fact_check_correction import (
 from news_collector.contracts.editorial_draft import EditorialDraft
 from news_collector.editorial.category_resolver import EditorialCategoryResolver
 from news_collector.editorial.draft_identity import editorial_text_sha256
+from news_collector.editorial.enrichment_evidence import (
+    OPTIONAL_EVIDENCE_ENRICHMENT_KEYS,
+    sanitize_evidence_enrichment,
+)
 from news_collector.editorial.evidence_brief import build_evidence_brief
 from news_collector.editorial.evidence_gate import (
     GATE_ERROR_CODE as EVIDENCE_GATE_ERROR_CODE,
@@ -591,7 +595,8 @@ def sanitize_enrichment_payload(data: Any) -> dict[str, Any]:
     """Repair a raw Stage 6 JSON dict before Pydantic validation.
 
     Drops blank strings, blank string-items, and dict-items missing a
-    required field; normalizes blank optionals to None. Genuinely missing
+    required field; normalizes blank optionals to None and normalizes
+    optional Wave 2/3 evidence fields cleanly (plan 262). Genuinely missing
     data stays missing (the V2 gate still blocks it) — only the
     empty-string hole is closed. Never raises; non-dict input yields {}.
     """
@@ -599,12 +604,16 @@ def sanitize_enrichment_payload(data: Any) -> dict[str, Any]:
         return {}
     cleaned: dict[str, Any] = {}
     dropped: dict[str, int] = {}
+    optional_keys = set(OPTIONAL_EVIDENCE_ENRICHMENT_KEYS)
     for key, value in data.items():
+        if key in optional_keys:
+            continue
         keep, cleaned_value = _clean_enrichment_value(key, value, dropped)
         if keep:
             cleaned[key] = cleaned_value
         else:
             dropped[key] = dropped.get(key, 0) + 1
+    cleaned.update(sanitize_evidence_enrichment(data))
     if dropped:
         logger.warning(
             "Enrichment sanitizer dropped blank values: {}",
@@ -622,6 +631,12 @@ class EnrichmentSchema(BaseModel):
     why_it_matters: list[str] = Field(default_factory=list, max_length=3)
     confidence: str = Field(default="", min_length=1)
     sources: list[SourceItem] = Field(default_factory=list, min_length=1)
+    evidence_subject_type: str | None = None
+    evidence_detail: str | None = Field(default=None, min_length=1, max_length=280)
+    publication_status: str | None = None
+    institution: str | None = Field(default=None, min_length=1, max_length=160)
+    known_points: list[str] | None = Field(default=None, max_length=3)
+    open_questions: list[str] | None = Field(default=None, max_length=3)
 
 
 # Fields a schema_version >= 2 article must carry before publication. Used by
@@ -2283,7 +2298,11 @@ class EditorAgent:
                 }
             ]
         validated = EnrichmentSchema(**data)
-        return validated.model_dump()
+        dumped = validated.model_dump()
+        for opt_key in OPTIONAL_EVIDENCE_ENRICHMENT_KEYS:
+            if not dumped.get(opt_key):
+                dumped.pop(opt_key, None)
+        return dumped
 
     def _send_fact_check_prompt(self, prompt: str, system: str) -> dict[str, Any]:
         """Send one fact-check verification prompt to the dedicated

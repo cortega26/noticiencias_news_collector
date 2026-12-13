@@ -250,6 +250,9 @@ def gate_markdown(
         "fact_check",
         "confidence",
         "uncertainty_note",
+        "evidence_detail",
+        "known_points",
+        "open_questions",
     ):
         if enrichment.get(key):
             meta[key] = enrichment[key]

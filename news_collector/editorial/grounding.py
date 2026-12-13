@@ -60,6 +60,9 @@ _CLAIM_FIELDS = (
     "headlines_variants",
     "confidence",
     "uncertainty_note",
+    "evidence_detail",
+    "known_points",
+    "open_questions",
 )
 
 _EN_UNITS = (
