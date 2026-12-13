@@ -77,7 +77,7 @@ _FIXTURE_ARTICLE_BODY = (
     "de lenguaje real, para que la validación de publicación sea reproducible "
     "en cada ejecución de la integración continua. Durante la prueba, el "
     "pipeline ejecuta las etapas reales de limpieza de texto, validación de "
-    "estructura de encabezados, construcción del frontmatter en formato YAML "
+    "estructura de encabezados, construcción del frontmatter estructurado "
     "y verificación de los campos obligatorios del contrato compartido entre "
     "el colector y el repositorio del sitio estático en Astro.\n\n"
     "Para asegurar que la validación sea fiel al entorno de producción, este "
@@ -96,7 +96,12 @@ _FIXTURE_ARTICLE_BODY = (
     "solicitudes de cambio ni modifica contenido público real. Si este "
     "archivo llega a aparecer publicado en el sitio, significa que el paso "
     "de limpieza posterior a la validación falló y debe revisarse antes de "
-    "continuar con nuevos despliegues."
+    "continuar con nuevos despliegues.\n\n"
+    "Al mantener esta comprobación automatizada en cada cambio del colector, "
+    "el equipo editorial y de ingeniería puede verificar que los encabezados, "
+    "las rutas canónicas, las atribuciones de fuentes y las reglas de longitud "
+    "siguen alineados antes de que cualquier noticia real llegue a producción, "
+    "reduciendo regresiones silenciosas entre ambos repositorios."
 )
 
 _FIXTURE_HEADLINES = {

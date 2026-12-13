@@ -154,3 +154,63 @@ def test_caps_at_max_sources_dedups_by_host_and_bounds_length() -> None:
     assert len(matched) == 2
     assert len({m["source"] for m in matched}) == 2
     assert all(len(m["text"]) <= 1201 for m in matched)
+
+
+def test_edge_cases_cover_empty_dates_non_mappings_and_long_sentences() -> None:
+    from datetime import datetime, timezone
+
+    assert select_corroborating_sources({}, [], max_sources=2) == []
+    assert select_corroborating_sources({}, [{"id": 1}], max_sources=0) == []
+
+    target = {
+        "id": 401,
+        "url": "https://nasa.gov/jupiter-aurora",
+        "title": "Jupiter polar aurora plasma waves discovered",
+        "summary": "Magnetosphere sensors detect plasma waves near Jupiter poles.",
+        "published_date": datetime(2026, 12, 10, 12, 0),
+        "primary_sources": ["not-a-dict", {"doi": "10.1038/s41586-026-9999-z"}],
+    }
+    candidates = [
+        "not-a-dict",
+        {
+            "id": 401,
+            "url": "https://other.org/same-id",
+            "content": _long_body("same id"),
+        },
+        {
+            "id": 402,
+            "url": "https://nasa.gov/jupiter-aurora",
+            "content": _long_body("same url"),
+        },
+        {
+            "id": 403,
+            "url": "https://esa.int/jupiter-aurora-report",
+            "title": "Jupiter aurora report",
+            "content": "word " * 400 + "10.1038/s41586-026-9999-z",
+            "source_id": "esa",
+            "published_date": "2026-12-10T18:00:00Z",
+        },
+        {
+            "id": 404,
+            "url": "https://caltech.edu/jupiter-aurora-bad-date",
+            "title": "Jupiter polar aurora plasma waves magnetosphere sensors",
+            "summary": "Magnetosphere sensors detect plasma waves near Jupiter poles.",
+            "content": _long_body("aurora") + "10.1038/s41586-026-9999-z",
+            "source_id": "caltech",
+            "published_date": "not-a-date",
+        },
+        {
+            "id": 405,
+            "url": "https://mit.edu/no-tokens",
+            "title": "the and for with",
+            "summary": "",
+            "content": _long_body("no tokens"),
+            "source_id": "mit",
+            "published_date": datetime(2026, 12, 10, tzinfo=timezone.utc),
+        },
+    ]
+    matched = select_corroborating_sources(
+        target, candidates, max_sources=2, max_chars_per_source=700
+    )
+    assert len(matched) == 2
+    assert any(m["text"].endswith("…") for m in matched)

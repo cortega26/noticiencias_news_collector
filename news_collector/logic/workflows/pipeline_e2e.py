@@ -251,9 +251,42 @@ class LocalEditorialEditor:
         source_url = str(article.get("url") or "https://example.com/source")
         source_name = str(article.get("source_name") or "Unknown Source")
         body_lines = [
-            "Articulo generado por el harness e2e.",
-            str(article.get("summary") or ""),
-            str(article.get("content") or ""),
+            "Artículo generado por el entorno local de pruebas integrales.",
+            "",
+            str(article.get("summary") or "").strip(),
+            "",
+            "## Hallazgos principales y contexto del trabajo",
+            "",
+            str(article.get("content") or "").strip(),
+            "",
+            (
+                "El informe reúne observaciones directas y antecedentes metodológicos que "
+                "permiten situar el resultado dentro de la evidencia publicada hasta la fecha. "
+                "Los autores describen el procedimiento seguido, las variables medidas y la "
+                "relación entre los registros recopilados y las hipótesis previas del campo, "
+                "ofreciendo un panorama ordenado para lectores no especializados que buscan "
+                "comprender qué cambia y qué permanece abierto."
+            ),
+            "",
+            "## Alcance, metodología y límites de la evidencia",
+            "",
+            (
+                "Como ocurre con cualquier resultado científico reciente, el alcance de las "
+                "conclusiones depende del diseño experimental, del tamaño de la muestra "
+                "analizada y de la capacidad de otros equipos independientes para reproducir "
+                "los mismos resultados en condiciones comparables. La evaluación editorial "
+                "destaca estos límites de forma explícita para evitar interpretaciones "
+                "apresuradas o promesas de aplicación inmediata fuera del marco documentado "
+                "por el estudio original."
+            ),
+            "",
+            (
+                "El seguimiento posterior permitirá confirmar si los patrones observados se "
+                "mantienen en series más amplias, en distintas regiones y bajo escenarios "
+                "operativos variados. Hasta entonces, la evidencia disponible aporta una base "
+                "sólida para orientar nuevas preguntas de investigación y mejorar la toma de "
+                "decisiones informada sin sobredimensionar el hallazgo."
+            ),
         ]
 
         if self.mode == "invalid_taxonomy":
