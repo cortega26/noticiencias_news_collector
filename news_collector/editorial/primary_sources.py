@@ -317,10 +317,11 @@ def assign_source_roles(
     return out, notes
 
 
-# --- Plan 230: primary-source text as editorial evidence ---------------------
-MAX_EVIDENCE_CHARS_PER_SOURCE = 8000
-MAX_EVIDENCE_CHARS_TOTAL = 14000
+# --- Plan 230 / Plan 261: primary & multi-source text as editorial evidence --
+MAX_EVIDENCE_CHARS_PER_SOURCE = 12000
+MAX_EVIDENCE_CHARS_TOTAL = 22000
 MIN_EVIDENCE_CHARS = 400
+_REDUNDANT_FULL_TEXT_FLOOR = 1800
 _JATS_TAG_RE = re.compile(r"<[^>]+>")
 
 
@@ -353,13 +354,25 @@ def page_text(html: str, *, limit: int = MAX_EVIDENCE_CHARS_PER_SOURCE) -> str:
     return text
 
 
+def _evidence_heading(kind: str, label: str, url: str) -> str:
+    if kind == "source_full_text":
+        return f"Texto completo del artículo fuente: {label} ({url})"
+    if kind == "corroborating":
+        return (
+            f"Cobertura adicional para contraste (fuente secundaria): {label} ({url})"
+        )
+    return f"Fuente primaria: {label} ({url})"
+
+
 def with_primary_evidence(content: str, evidence: Any) -> str:
-    """Source text plus the primary sources' own text, labelled and bounded.
+    """Source text plus hydrated/primary/corroborating text, labelled and bounded.
 
     The same composition feeds the editor and every evidence check (grounding,
-    evidence gate, source grounding), so a fact taken from the MIT release or
-    the paper's abstract is supported, and checkable through its cited URL.
+    evidence gate, source substance gate), so every fact taken from a hydrated
+    article, primary paper/release, or corroborating report is supported and
+    traceable through its cited URL.
     """
+    base = (content or "").rstrip()
     blocks: list[str] = []
     budget = MAX_EVIDENCE_CHARS_TOTAL
     for item in evidence or []:
@@ -368,10 +381,20 @@ def with_primary_evidence(content: str, evidence: Any) -> str:
         text = str(item.get("text") or "").strip()
         if len(text) < MIN_EVIDENCE_CHARS or budget <= 0:
             continue
+        kind = str(item.get("kind") or "primary").strip().lower()
+        # Avoid duplicating the source article when full text is already present.
+        if (
+            kind == "source_full_text"
+            and len(base) >= _REDUNDANT_FULL_TEXT_FLOOR
+            and len(base) >= len(text) - 200
+        ):
+            continue
         text = text[:budget]
         budget -= len(text)
-        label = str(item.get("title") or item.get("url") or "").strip()
-        blocks.append(f"Fuente primaria: {label} ({item.get('url')})\n{text}")
+        url = str(item.get("url") or "").strip()
+        label = str(item.get("title") or url).strip()
+        heading = _evidence_heading(kind, label, url)
+        blocks.append(f"{heading}\n{text}")
     if not blocks:
         return content
-    return (content or "").rstrip() + "\n\n---\n" + "\n\n---\n".join(blocks)
+    return base + "\n\n---\n" + "\n\n---\n".join(blocks)

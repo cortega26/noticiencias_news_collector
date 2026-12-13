@@ -12,6 +12,7 @@ gates decide what that means.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Callable, Optional
 from urllib.parse import quote, urljoin
 
@@ -174,6 +175,9 @@ def _resolve_primary_link(
 
 
 _FULL_HTML_PREPRINT_HOSTS = frozenset({"biorxiv.org", "medrxiv.org"})
+_ARXIV_ID_RE = re.compile(
+    r"/(?:abs|pdf)/([a-z\-]+/\d{7}|\d{4}\.\d{4,5}(?:v\d+)?)", re.I
+)
 
 
 def _preprint_full_text_url(source_url: str) -> str | None:
@@ -187,17 +191,77 @@ def _preprint_full_text_url(source_url: str) -> str | None:
     return base if base.endswith(".full") else f"{base}.full"
 
 
+def _arxiv_html_url(source_url: str) -> str | None:
+    """Map an arXiv /abs/ or /pdf/ URL to arXiv's native HTML5 full-paper URL."""
+    host = host_of(source_url)
+    if host != "arxiv.org" and not host.endswith(".arxiv.org"):
+        return None
+    base = source_url.split("#", 1)[0].split("?", 1)[0]
+    match = _ARXIV_ID_RE.search(base)
+    if not match:
+        return None
+    paper_id = match.group(1).removesuffix(".pdf")
+    return f"https://arxiv.org/html/{paper_id}"
+
+
+def _extract_html_title(html: str) -> str:
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html or "", "html.parser")
+    og = soup.find("meta", attrs={"property": "og:title"})
+    if og and og.get("content"):
+        return " ".join(str(og["content"]).split())[:300]
+    if soup.title and soup.title.string:
+        return " ".join(soup.title.string.split())[:300]
+    return ""
+
+
+def _html_source_evidence(source_url: str, html: str) -> dict[str, Any] | None:
+    """Extract readable article text from an already-fetched source HTML page."""
+    text = page_text(html)
+    if len(text) < MIN_EVIDENCE_CHARS:
+        return None
+    title = _extract_html_title(html) or source_url
+    return {
+        "url": source_url,
+        "title": title,
+        "text": text,
+        "kind": "source_full_text",
+    }
+
+
 def _self_primary_evidence(
     source_url: str, get: Callable[..., Any]
 ) -> list[dict[str, Any]]:
-    """Plan 260: fetch `.full` HTML text for bioRxiv/medRxiv RSS links."""
-    full_url = _preprint_full_text_url(source_url)
-    if not full_url:
-        return []
-    title, text = _page_details(full_url, get)
-    if len(text) < MIN_EVIDENCE_CHARS:
-        return []
-    return [{"url": full_url, "title": title or full_url, "text": text}]
+    """Plan 260/261: hydrate full readable text for self-primary URLs.
+
+    Tries bioRxiv/medRxiv `.full`, arXiv `/html/<id>`, and falls back to the
+    URL itself so institutional newsrooms (Caltech, Harvard, Michigan, UW,
+    MIT, NASA, ESA, AI labs) and open research pages carry full text at
+    publication time even when their RSS feed is `summary_only`.
+    """
+    candidates: list[tuple[str, str]] = []
+    preprint_url = _preprint_full_text_url(source_url)
+    if preprint_url:
+        candidates.append((preprint_url, "primary"))
+    arxiv_url = _arxiv_html_url(source_url)
+    if arxiv_url:
+        candidates.append((arxiv_url, "primary"))
+    if source_url not in {u for u, _ in candidates}:
+        candidates.append((source_url, "source_full_text"))
+
+    for target_url, kind in candidates:
+        title, text = _page_details(target_url, get)
+        if len(text) >= MIN_EVIDENCE_CHARS:
+            return [
+                {
+                    "url": target_url,
+                    "title": title or target_url,
+                    "text": text,
+                    "kind": kind,
+                }
+            ]
+    return []
 
 
 def resolve_primary_sources(
@@ -239,6 +303,9 @@ def resolve_primary_sources(
     links: list[PrimaryLink] = extract_primary_links(html, source_url)
     resolved: list[dict[str, Any]] = []
     evidence: list[dict[str, Any]] = []
+    hydrated = _html_source_evidence(source_url, html)
+    if hydrated is not None:
+        evidence.append(hydrated)
     for link in links:
         outcome = _resolve_primary_link(link, get)
         if outcome is None:

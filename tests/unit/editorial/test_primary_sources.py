@@ -439,3 +439,75 @@ def test_biorxiv_self_primary_fetches_full_html_evidence():
     assert len(outcome["evidence"]) == 1
     assert outcome["evidence"][0]["url"] == full_url
     assert len(outcome["evidence"][0]["text"]) >= 400
+
+
+def test_arxiv_self_primary_prefers_html5_full_paper():
+    """Plan 261: arXiv /abs/ URLs try /html/<id> first for full paper text."""
+    abs_url = "https://arxiv.org/abs/2612.01234v1"
+    html_url = "https://arxiv.org/html/2612.01234v1"
+    full_html = (
+        "<html><head><title>Full arXiv HTML5 paper</title></head><body><article>"
+        + (
+            "<p>We analyze 1950 supply-chain links across 1386 organizations "
+            "using public technical disclosures and ablation controls.</p>" * 12
+        )
+        + "</article></body></html>"
+    )
+    session = FakeSession({html_url: FakeResponse(body=full_html.encode("utf-8"))})
+    outcome = resolver.resolve_primary_sources(abs_url, session=session)
+    assert outcome["status"] == "self_primary"
+    assert session.calls == [html_url]
+    assert outcome["evidence"][0]["url"] == html_url
+    assert outcome["evidence"][0]["kind"] == "primary"
+
+
+def test_institutional_self_primary_hydrates_full_page_text():
+    """Plan 261: institutional summary_only URLs (Caltech/Harvard/MIT) hydrate full text."""
+    caltech_url = "https://www.caltech.edu/about/news/atmospheric-co2-el-nino"
+    caltech_html = (
+        "<html><head><title>Caltech CO2 Study</title></head><body><main>"
+        + (
+            "<p>Satellite observations from OCO-2 show tropical ecosystems released "
+            "unusually large pulses of carbon dioxide during the 2026 El Nino.</p>" * 10
+        )
+        + "</main></body></html>"
+    )
+    session = FakeSession(
+        {caltech_url: FakeResponse(body=caltech_html.encode("utf-8"))}
+    )
+    outcome = resolver.resolve_primary_sources(caltech_url, session=session)
+    assert outcome["status"] == "self_primary"
+    assert outcome["evidence"][0]["url"] == caltech_url
+    assert outcome["evidence"][0]["kind"] == "source_full_text"
+    assert len(outcome["evidence"][0]["text"]) >= 400
+
+
+def test_with_primary_evidence_skips_redundant_source_full_text_and_labels_corroboration():
+    from news_collector.editorial.primary_sources import with_primary_evidence
+
+    full_body = "Detailed science article body with measurements and context. " * 40
+    thin_body = "Short 200-char RSS teaser."
+    hydrated = {
+        "url": "https://medicalxpress.com/news/study.html",
+        "title": "MedicalXpress full article",
+        "text": "Expanded full article text from MedicalXpress with trial numbers. "
+        * 25,
+        "kind": "source_full_text",
+    }
+    corroborating = {
+        "url": "https://www.scientificamerican.com/article/same-study/",
+        "title": "Scientific American coverage",
+        "text": "Additional context and independent researcher quote on trial limits. "
+        * 15,
+        "kind": "corroborating",
+    }
+
+    # Thin RSS teaser gets hydrated AND corroborated.
+    enriched_thin = with_primary_evidence(thin_body, [hydrated, corroborating])
+    assert "Texto completo del artículo fuente:" in enriched_thin
+    assert "Cobertura adicional para contraste (fuente secundaria):" in enriched_thin
+
+    # Already-complete full text skips redundant source_full_text but keeps corroboration.
+    enriched_full = with_primary_evidence(full_body, [hydrated, corroborating])
+    assert "Texto completo del artículo fuente:" not in enriched_full
+    assert "Cobertura adicional para contraste (fuente secundaria):" in enriched_full

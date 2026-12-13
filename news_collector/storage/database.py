@@ -361,6 +361,17 @@ class DatabaseManager:
     def get_article_by_id(self, article_id: int) -> Optional[Article]:
         return self.articles.get_article_by_id(article_id)
 
+    def get_corroborating_candidates(
+        self,
+        article_id: int,
+        *,
+        window_days: int = 7,
+        limit: int = 600,
+    ) -> List[Dict[str, Any]]:
+        return self.articles.get_corroborating_candidates(
+            article_id, window_days=window_days, limit=limit
+        )
+
     def articles_exist(self, urls: List[str]) -> Set[str]:
         return self.articles.articles_exist(urls)
 
