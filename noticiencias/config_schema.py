@@ -369,10 +369,10 @@ class WeightsConfig(StrictModel):
     """Helper model storing scoring weights."""
 
     source_credibility: float = Field(
-        default=0.25,
+        default=0.0,
         ge=0.0,
         le=1.0,
-        description="Weight applied to source trustworthiness scoring feature.",
+        description="Weight applied to source trustworthiness scoring feature (0.0 = outlet-neutral ranking).",
     )
     recency: float = Field(
         default=0.20,
@@ -381,13 +381,13 @@ class WeightsConfig(StrictModel):
         description="Weight for publication recency component.",
     )
     content_quality: float = Field(
-        default=0.25,
+        default=0.40,
         ge=0.0,
         le=1.0,
         description="Weight for content quality heuristics.",
     )
     engagement_potential: float = Field(
-        default=0.30,
+        default=0.40,
         ge=0.0,
         le=1.0,
         description="Weight for predicted audience engagement.",
@@ -409,10 +409,10 @@ class WeightsConfig(StrictModel):
 class FeatureWeightsConfig(StrictModel):
     """Detailed feature weights for advanced scorer."""
 
-    source_credibility: float = Field(default=0.30, ge=0.0, le=1.0)
+    source_credibility: float = Field(default=0.0, ge=0.0, le=1.0)
     freshness: float = Field(default=0.25, ge=0.0, le=1.0)
-    content_quality: float = Field(default=0.25, ge=0.0, le=1.0)
-    engagement: float = Field(default=0.20, ge=0.0, le=1.0)
+    content_quality: float = Field(default=0.40, ge=0.0, le=1.0)
+    engagement: float = Field(default=0.35, ge=0.0, le=1.0)
 
     @model_validator(mode="after")
     def _check_sum(self) -> "FeatureWeightsConfig":
@@ -1226,6 +1226,9 @@ class DailyPublishConfig(StrictModel):
     )
     categories: list[str] = Field(
         default_factory=lambda: [
+            "popular_science",
+            "multidisciplinary",
+            "space",
             "medicine",
             "biology",
             "technology",

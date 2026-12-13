@@ -84,16 +84,16 @@ llm_cycle_budget_seconds = 600
 rescore_uses_llm = false
 
 [scoring.weights]
-source_credibility = 0.1
-recency = 0.1
+source_credibility = 0.0
+recency = 0.2
 content_quality = 0.4
 engagement_potential = 0.4
 
 [scoring.feature_weights]
-source_credibility = 0.15
-freshness = 0.2
-content_quality = 0.35
-engagement = 0.3
+source_credibility = 0.0
+freshness = 0.25
+content_quality = 0.4
+engagement = 0.35
 
 [scoring.freshness]
 half_life_hours = 18.0
@@ -717,11 +717,11 @@ enabled = true
 max_attempts = 2
 
 [daily_publish]
-# Plan 203: one article a day for 4 weeks from 2026-10-28, focus topics chosen
-# by the owner (health/biology and technology/AI). The timer runs
-# scripts/ops/daily_publish.py; every article still lands as a frontend PR.
+# Plan 203 / Plan 260: one article a day across all high-substance science lanes
+# (popular_science, multidisciplinary, space, health/biology, technology/AI) so
+# top science outlets and institutional sources compete alongside bio/tech feeds.
 enabled = true
-categories = ["medicine", "biology", "technology", "artificial_intelligence"]
+categories = ["popular_science", "multidisciplinary", "space", "medicine", "biology", "technology", "artificial_intelligence"]
 
 [llm_health]
 enabled = true

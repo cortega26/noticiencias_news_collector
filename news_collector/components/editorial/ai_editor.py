@@ -82,11 +82,16 @@ SOURCE_IDENTITY_COMMENT_RE = re.compile(
     flags=re.IGNORECASE,
 )
 FRONTMATTER_BLOCK_RE = re.compile(r"\A---\s*\n.*?\n---\s*\n*", flags=re.DOTALL)
-SOURCE_FOOTER_RE = re.compile(r"(?mi)^\s*Fuente original:\s*\[[^\]]+\]\([^)]+\)\s*$")
+SOURCE_FOOTER_RE = re.compile(
+    r"(?mi)^\s*Fuente(?:\s+original)?:\s*(?:\[[^\]]+\]\([^)]+\)|https?://\S+)\s*$"
+)
 _FENCE_DELIMITER_RE = re.compile(r"^\s*(```+|~~~+)")
 _HEADING_LINE_RE = re.compile(r"^(\s{0,3})(#{1,6})\s+(.*\S)\s*$")
 _NARRATIVE_WORD_RE = re.compile(r"\b[\wÁÉÍÓÚáéíóúÑñ'-]+\b", flags=re.UNICODE)
 GENERATED_BODY_MIN_WORDS = 80
+MAX_GENERATED_BODY_CHARS = 20_000
+MIN_H2_SECTION_WORDS_GUARD = 25
+_TERMINAL_ENDING_RE = re.compile(r"[.!?»\"')*_>]\s*$")
 BLOCKED_GENERATED_BODY_PATTERNS = (
     re.compile(r"ilegible\s+y\s+corrupt", flags=re.IGNORECASE),
     re.compile(
@@ -780,6 +785,92 @@ def _reject_executable_content(prose: str) -> None:
             )
 
 
+_FENCE_SENTINEL = "<<CODE_FENCE_BLOCK>>"
+
+
+def _collapse_fenced_blocks(body: str) -> list[str]:
+    """Replace fenced code blocks with a sentinel line so section checks see them."""
+    out: list[str] = []
+    active_fence: str | None = None
+    for line in body.split("\n"):
+        fence_match = _FENCE_DELIMITER_RE.match(line)
+        if fence_match:
+            fence_char = fence_match.group(1)[0]
+            if active_fence is None:
+                active_fence = fence_char
+                out.append(_FENCE_SENTINEL)
+            elif active_fence == fence_char:
+                active_fence = None
+            continue
+        if active_fence is None:
+            out.append(line)
+    return out
+
+
+def _extract_h2_sections_with_fences(
+    body: str,
+) -> tuple[list[tuple[str, list[str], bool]], str]:
+    """Parse level-2 sections while preserving code-fence markers."""
+    sections: list[tuple[str, list[str], bool]] = []
+    current_h2: str | None = None
+    current_lines: list[str] = []
+    current_has_fence = False
+    last_line = ""
+
+    for line in _collapse_fenced_blocks(body):
+        stripped = line.strip()
+        if stripped:
+            last_line = stripped
+        heading_match = _HEADING_LINE_RE.match(line)
+        if heading_match and len(heading_match.group(2)) == 2:
+            if current_h2 is not None:
+                sections.append((current_h2, current_lines, current_has_fence))
+            current_h2, current_lines, current_has_fence = (
+                heading_match.group(3).strip(),
+                [],
+                False,
+            )
+        elif current_h2 is not None:
+            if stripped == _FENCE_SENTINEL:
+                current_has_fence = True
+            elif not heading_match:
+                current_lines.append(line)
+
+    if current_h2 is not None:
+        sections.append((current_h2, current_lines, current_has_fence))
+    return sections, last_line
+
+
+def _reject_truncated_structure(body: str) -> None:
+    """Plan 260: block dangling/amputated H2 sections and abrupt prose endings."""
+    sections, last_line = _extract_h2_sections_with_fences(body)
+
+    for heading_text, section_lines, has_fence in sections:
+        if has_fence:
+            continue
+        section_text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", " ".join(section_lines))
+        section_words = len(_NARRATIVE_WORD_RE.findall(section_text))
+        if section_words < MIN_H2_SECTION_WORDS_GUARD:
+            raise GeneratedArticleValidationError(
+                f'Generated article section "{heading_text}" is truncated or under-developed '
+                f"({section_words} < {MIN_H2_SECTION_WORDS_GUARD} words).",
+                error_code="editorial_section_truncated",
+            )
+
+    if (
+        last_line
+        and last_line != _FENCE_SENTINEL
+        and (
+            _HEADING_LINE_RE.match(last_line)
+            or not _TERMINAL_ENDING_RE.search(last_line)
+        )
+    ):
+        raise GeneratedArticleValidationError(
+            "Generated article body ends abruptly without terminal punctuation.",
+            error_code="editorial_body_truncated",
+        )
+
+
 def validate_generated_article_markdown(markdown: str) -> None:
     """
     Block obvious placeholder/error prose, bodies too thin to be a publishable
@@ -817,6 +908,7 @@ def validate_generated_article_markdown(markdown: str) -> None:
     #     contain executable constructs.
     prose = _strip_fenced_regions(body)
     _reject_executable_content(prose)
+    _reject_truncated_structure(body)
 
 
 def _reason_indicates_missing_text(reason: str | None) -> bool:
@@ -1619,7 +1711,7 @@ class EditorAgent:
         """Build a bounded, explicitly untrusted source-comparison block."""
         if not source_reference:
             return ""
-        source_sample = _sample_for_critic(source_reference, max_chars=12000)
+        source_sample = _sample_for_critic(source_reference, max_chars=48000)
         return (
             "## Referencia para comparar: muestra del material fuente disponible\n\n"
             "La referencia puede ser parcial y sirve para comparar alcance, "
@@ -2899,46 +2991,26 @@ class EditorAgent:
             content = content.replace(old, new)
 
         content = _normalize_article_body_heading_levels(content)
+        # Strip bare LLM-appended `Fuente: https://...` footers (sources live in frontmatter).
+        content = re.sub(
+            r"(?mi)\n+\s*Fuente(?:\s+original)?:\s*https?://\S+\s*$",
+            "",
+            content,
+        ).strip()
 
-        # 3. Length Repair
-        # Target strict 2.5x ratio on FINAL output (Frontmatter + Body)
-        # Frontmatter can be large (~600-800 chars). To be safe, target Body < 1.8x Input.
-        max_chars = int(input_len * 1.8)
-        if len(content) > max_chars:
-            logger.warning(
-                f"Output body too long ({len(content)} > {max_chars}). Applying deterministic trim."
+        # 3. Runaway-Length Guard (plan 260)
+        # Never slice off the end of an editorial-critic-approved article based on
+        # `input_len * 1.8` — that guillotine truncated December bioRxiv posts
+        # mid-section. Only fail explicitly on genuinely runaway LLM loops.
+        _ = input_len
+        if len(content) > MAX_GENERATED_BODY_CHARS:
+            raise GeneratedArticleValidationError(
+                f"Generated article body exceeds runaway limit "
+                f"({len(content)} > {MAX_GENERATED_BODY_CHARS} chars).",
+                error_code="editorial_body_runaway",
             )
 
-            # Rule 1: Trim after the closing section.
-            # The closing section heading is stripped above, so we anchor on the text
-            # that immediately follows it — a double newline near the end of the article.
-            # As a reliable proxy we look for the last ## heading and keep up to
-            # ~1000 chars past it, which covers the final paragraph.
-            last_heading_match = None
-            for m in re.finditer(r"^#{2,3} ", content, re.MULTILINE):
-                last_heading_match = m
-            if last_heading_match:
-                start_idx = last_heading_match.start()
-                cierre_end = content.find("\n\n", start_idx + 50)
-                if cierre_end == -1:
-                    cierre_end = len(content)
-                else:
-                    cierre_end = min(len(content), cierre_end + 1000)
-                potential_cut = content[:cierre_end]
-                if len(potential_cut) < len(content):
-                    content = potential_cut
-
-            # Rule 2 (Fail-safe): Hard truncate
-            if len(content) > max_chars:
-                content = content[:max_chars]
-                last_period = content.rfind(".")
-                if last_period > 0:
-                    content = content[: last_period + 1]
-                else:
-                    content += "..."
-
         # 4. Strip internal editorial headings that must never appear in published output.
-        # This runs AFTER length trim so the trim anchor logic above still works.
         content = re.sub(
             r"^#{1,3} ?(?:Título|Titulo):[^\n]*\n?",
             "",
@@ -3379,6 +3451,16 @@ class EditorAgent:
                     "Revisión editorial pendiente: afirmaciones materiales sin respaldo "
                     "o paráfrasis cercana tras reparación. Borrador conservado en caché.",
                     error_code="E_EDITORIAL_EVIDENCE",
+                )
+            if (
+                not editorial_outcome.passed
+                and editorial_outcome.failure_code != CriticFailureCode.REPAIR_FAILED
+                and verdict.get("verification_status") != "unverified"
+            ):
+                raise GeneratedArticleValidationError(
+                    "Revisión editorial rechazada por calidad insuficiente tras "
+                    f"reparación: {editorial_outcome.failure_reason or 'sin detalle'}",
+                    error_code="E_EDITORIAL_QUALITY",
                 )
             if not editorial_outcome.passed:
                 logger.warning(

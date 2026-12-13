@@ -48,6 +48,12 @@ curioso no especialista de Latinoamérica o España:
 Reglas: no premies el sensacionalismo ni las promesas de curas; en salud
 favorece lo útil y prudente. Si una historia es importante pero ininteligible
 para el público general, puntúa bajo en comprensibilidad, no la infles.
+Evalúa cada historia únicamente por su contenido, claridad e interés para el
+lector, sin asumir prestigio por el medio que la publica. Penaliza en
+relevancia_local y utilidad_curiosidad los estudios preclínicos muy estrechos
+(mecanismos moleculares aislados en roedores, ratas, ajolotes o cultivos in
+vitro sin consecuencia clara para el lector general) frente a hallazgos con
+impacto real o interés amplio.
 
 Además, para cada candidato da `tema_wikipedia`: el título exacto del
 artículo de Wikipedia en español que mejor representa el tema principal
@@ -61,9 +67,16 @@ Devuelve exactamente este JSON:
 """
 
 # Final order: share of each signal (sums to 1).
-WEIGHTS = {"final_score": 0.35, "audience": 0.40, "demand": 0.10, "primary": 0.15}
+# Outlet-neutral ranking: zero weight on publisher/source prestige (`primary` = 0.0);
+# every story competes strictly on article quality/recency (`final_score`),
+# reader appeal (`audience`), and reader search demand (`demand`).
+WEIGHTS = {"final_score": 0.45, "audience": 0.45, "demand": 0.10, "primary": 0.0}
 # Same category as the previous day's article: variety for readers and topics.
 REPEAT_CATEGORY_PENALTY = 0.08
+# Outlet-neutral: no server/publisher-based preprint penalty (0.0).
+# Only incomplete summary-only items without full text carry a completeness penalty.
+PREPRINT_PENALTY = 0.0
+SUMMARY_ONLY_PENALTY = 0.15
 # Pageviews that saturate the demand signal (30 days, es.wikipedia; 2026
 # levels: "Dengue" ~3,300/month, "Inteligencia artificial" ~51,000).
 DEMAND_SATURATION = 50_000
@@ -100,14 +113,13 @@ class RankedCandidate:
 
 
 def build_prompt(candidates: Sequence[Mapping[str, Any]]) -> str:
+    """Build an outlet-blind prompt: judge strictly by title, category, and summary."""
     lines = []
     for item in candidates:
-        source = item.get("source") or {}
         summary = " ".join(str(item.get("summary") or "").split())[:500]
         lines.append(
             f"- id: {item.get('id')}\n  título: {item.get('title')}\n"
             f"  categoría: {item.get('category')}\n"
-            f"  fuente: {source.get('name') or source.get('id') or ''}\n"
             f"  resumen: {summary}"
         )
     return RUBRIC + "\n\nCANDIDATOS:\n" + "\n".join(lines)
@@ -166,11 +178,15 @@ def rank(
     *,
     pageviews: Mapping[int, int | None] | None = None,
     primary_likely: Mapping[int, bool] | None = None,
+    is_preprint: Mapping[int, bool] | None = None,
+    is_summary_only: Mapping[int, bool] | None = None,
     previous_category: str | None = None,
 ) -> list[RankedCandidate]:
     """Reorder the shortlist. Candidates without a judgement keep 0 audience."""
     pageviews = pageviews or {}
     primary_likely = primary_likely or {}
+    is_preprint = is_preprint or {}
+    is_summary_only = is_summary_only or {}
     ranked = []
     for item in candidates:
         article_id = int(item.get("id") or 0)
@@ -186,6 +202,12 @@ def rank(
         if previous_category and category == previous_category.lower():
             parts["repeat_penalty"] = -REPEAT_CATEGORY_PENALTY
             total -= REPEAT_CATEGORY_PENALTY
+        if PREPRINT_PENALTY and is_preprint.get(article_id):
+            parts["preprint_penalty"] = -PREPRINT_PENALTY
+            total -= PREPRINT_PENALTY
+        if is_summary_only.get(article_id):
+            parts["summary_only_penalty"] = -SUMMARY_ONLY_PENALTY
+            total -= SUMMARY_ONLY_PENALTY
         ranked.append(
             RankedCandidate(item, total, parts, judgement.reason if judgement else "")
         )

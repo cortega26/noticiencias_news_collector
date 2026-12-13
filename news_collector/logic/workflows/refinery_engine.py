@@ -65,6 +65,12 @@ from news_collector.editorial.grounding import (
 from news_collector.editorial.health_claims import find_guarantee_language
 from news_collector.editorial.primary_sources import screen_blocks
 from news_collector.editorial.readability import analyze_body_readability
+from news_collector.editorial.substance_gate import (
+    ARTICLE_SUBSTANCE_ERROR_CODE,
+    SOURCE_SUBSTANCE_ERROR_CODE,
+    evaluate_article_substance,
+    evaluate_source_substance,
+)
 from news_collector.editorial.voice_tics import check_voice_tics
 from news_collector.logic.workflows._run_metadata import json_safe
 from news_collector.logic.workflows.audit_scheduler import AuditRequest, AuditScheduler
@@ -631,6 +637,8 @@ class RefineryEngine:
         resolved_now = "primary_resolution" not in article
         article = self._attach_primary_sources(article, run)
         if resolved_now and self._hold_unsourced_before_editor(article, run):
+            return False
+        if resolved_now and self._hold_thin_source_before_editor(article, run):
             return False
         if self._hold_already_covered(article, target_dir, run):
             return False
@@ -1414,6 +1422,9 @@ class RefineryEngine:
         # checkpoint) passes here, before any branch, commit or PR exists.
         if not self._enforce_evidence_gate(article, refined_content, run):
             return False
+        # Plan 260: block under-developed or truncated drafts before image work.
+        if not self._enforce_article_substance(article, refined_content, run):
+            return False
         # Primary-source hold, before the image step: a held post must not
         # spend an image generation (the target-repo check stays as backstop).
         if not self._enforce_primary_source(article, refined_content, run):
@@ -1463,6 +1474,75 @@ class RefineryEngine:
         run.record_stage("primary_source", False, reason=reason, early=True)
         self._hold_missing_primary_source(article, reason, run)
         return True
+
+    def _hold_thin_source_before_editor(
+        self, article: Dict[str, Any], run: "_PublicationRun"
+    ) -> bool:
+        """Plan 260: block thin summary_only/fallback sources before LLM spend."""
+        decision = evaluate_source_substance(article)
+        if decision.ok:
+            return False
+        article_id = str(article.get("id") or "")
+        message = f"Evidencia fuente insuficiente: {decision.reason}"
+        logger.warning(
+            f"Blocked before publish ({SOURCE_SUBSTANCE_ERROR_CODE}): {message}"
+        )
+        run.record_stage(
+            "source_substance", False, early=True, **decision.stage_details()
+        )
+        self._last_blocked_error = {
+            "error": message,
+            "message": message,
+            "error_code": SOURCE_SUBSTANCE_ERROR_CODE,
+        }
+        self._record_editorial_rejection(
+            article_id, SOURCE_SUBSTANCE_ERROR_CODE, message
+        )
+        run.persist_attempt(False)
+        return True
+
+    def _enforce_article_substance(
+        self, article: Dict[str, Any], refined_content: Any, run: "_PublicationRun"
+    ) -> bool:
+        """Plan 260: block short, unstructured, or truncated drafts fail-closed."""
+        if not isinstance(refined_content, str):
+            return True
+        article_id = str(article.get("id") or "")
+        try:
+            decision = evaluate_article_substance(refined_content)
+        except Exception as exc:  # noqa: BLE001 - a gate must fail closed
+            logger.error(
+                f"Substance gate failed for {article_id}; blocking (fail closed): {exc!r}"
+            )
+            message = f"Substance gate could not run: {exc!r}"
+            self._last_blocked_error = {
+                "error": message,
+                "message": message,
+                "error_code": ARTICLE_SUBSTANCE_ERROR_CODE,
+            }
+            run.record_stage(
+                "article_substance",
+                False,
+                error_code=ARTICLE_SUBSTANCE_ERROR_CODE,
+                reason="checker_error",
+                error=repr(exc),
+            )
+            run.persist_attempt(False)
+            return False
+        run.record_stage("article_substance", decision.ok, **decision.stage_details())
+        if decision.ok:
+            return True
+        message = decision.message()
+        logger.warning(
+            f"Blocked before publish ({ARTICLE_SUBSTANCE_ERROR_CODE}): {message}"
+        )
+        self._last_blocked_error = {
+            "error": message,
+            "message": message,
+            "error_code": ARTICLE_SUBSTANCE_ERROR_CODE,
+        }
+        run.persist_attempt(False)
+        return False
 
     def _hold_already_covered(
         self, article: Dict[str, Any], target_dir: Path, run: "_PublicationRun"

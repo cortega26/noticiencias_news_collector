@@ -419,3 +419,23 @@ def test_crossref_without_full_date_keeps_title_only():
     payload = {"message": {"title": ["T"], "issued": {"date-parts": [[2026]]}}}
     meta = resolver._crossref("10.1/x", lambda *a, **k: FakeResponse(payload=payload))
     assert meta == {"title": "T", "publisher": "", "date": "", "abstract": ""}
+
+
+def test_biorxiv_self_primary_fetches_full_html_evidence():
+    """Plan 260: bioRxiv RSS links must resolve `.full` HTML text as evidence."""
+    full_url = "https://biorxiv.org/content/10.64898/2026.11.18.767653v1.full"
+    full_html = (
+        "<html><head><title>Zotatifin full text</title></head><body><article>"
+        + (
+            "<p>Detailed experimental methods, cell lines, dose-response curves, "
+            "controls, and statistical limits reported by the authors.</p>" * 12
+        )
+        + "</article></body></html>"
+    )
+    session = FakeSession({full_url: FakeResponse(body=full_html.encode("utf-8"))})
+    outcome = resolver.resolve_primary_sources(BIORXIV_RSS, session=session)
+    assert outcome["status"] == "self_primary"
+    assert session.calls == [full_url]
+    assert len(outcome["evidence"]) == 1
+    assert outcome["evidence"][0]["url"] == full_url
+    assert len(outcome["evidence"][0]["text"]) >= 400

@@ -55,11 +55,11 @@ class CognitiveScorer(BasicScorer):
             f"{datetime.now(timezone.utc).strftime('%H:%M:%S')} | DEBUG: CognitiveScorer INITIALIZED (Hybrid Mode)"
         )
 
-        # 1. Weights Setup
+        # 1. Weights Setup (outlet-neutral: quality + recency + audience interest)
         default_weights = {
-            "source_credibility": 0.20,
+            "source_credibility": 0.0,
             "recency": 0.20,
-            "content_quality": 0.20,
+            "content_quality": 0.40,
             "cognitive_engagement": 0.40,
         }
         final_weights = weights.copy() if weights else default_weights
@@ -425,9 +425,13 @@ class CognitiveScorer(BasicScorer):
         current_chars = 0
 
         for idx, art in articles_to_process:
+            raw_content = art.content or ""
+            content_mode = getattr(art, "content_mode", None) or "full_text"
             text = (
-                f"Title: {art.title}\nSummary: {art.summary}\n"
-                f"Content: {(art.content or '')[:800]}"
+                f"Title: {art.title}\n"
+                f"Source length: {len(raw_content)} chars | Mode: {content_mode}\n"
+                f"Summary: {art.summary}\n"
+                f"Content: {raw_content[:2000]}"
             )
             text_len = len(text)
             exceeds_items = len(current_chunk) >= self.max_prompt_items
@@ -488,8 +492,9 @@ class CognitiveScorer(BasicScorer):
             "You are a Senior Editor at 'Noticiencias', a science news platform for Latin America.\n"
             "Evaluate each item with scores (0-5):\n\n"
             "1. substance — Scientific rigor, data density, evidence depth. "
-            "Peer-reviewed findings, novel data, or concrete results score high. "
-            "Vague announcements or rehashed press releases score low.\n\n"
+            "Findings backed by concrete data, clear methodology, named sources, and full context score high. "
+            "Thin RSS abstracts (Mode: summary_only or Source length < 1500 chars), vague announcements, "
+            "or rehashed press releases MUST score low (0-2).\n\n"
             "2. narrative — Storytelling potential, tension, wow factor. "
             "Would a curious person stop scrolling to read this? "
             "Breakthroughs, mysteries, surprising findings, and human-impact stories score high.\n\n"
@@ -497,12 +502,16 @@ class CognitiveScorer(BasicScorer):
             "Health, environment, space, AI, and climate score high even without LatAm mentions. "
             "Direct LatAm connection (researchers, institutions, geography) is a bonus. "
             "Ask: 'Would a curious, educated person in Mexico City, Buenos Aires, or Bogotá want to share this?'\n"
-            "CRITICAL: Score 0-1 on relevance for: commercial developer/software tutorials & corporate cloud guides "
+            "CRITICAL: Judge strictly by the story's own substance and audience appeal — never favor or penalize an item "
+            "based on the prestige or name of the outlet that published it. Score 0-1 on relevance for: "
+            "commercial developer/software tutorials & corporate cloud guides "
             "(e.g., AWS, Azure, GCP, SageMaker, Bedrock, Kubernetes, DevOps, Terraform, SDKs, API gateways, deployment guides); "
             "US domestic/local politics, partisan debates, & court battles (e.g., Supreme Court rulings, election campaigns/results, "
-            "Senate/House debates, GOP/Democrat/republican policy disputes); highly academic/niche computer science preprints "
-            "& ML theoretical jargon (e.g., arXiv, OOD generalization, mechanistic interpretability, sparse autoencoders, "
-            "transformer architecture, mathematical proofs/theorems); and hyper-local university campus/alumni events/fundraisers.\n\n"
+            "Senate/House debates, GOP/Democrat/republican policy disputes); highly academic/niche theoretical ML/CS jargon "
+            "(e.g., OOD generalization, mechanistic interpretability, sparse autoencoders, "
+            "transformer architecture, mathematical proofs/theorems); narrow preclinical/molecular studies "
+            "in rodents, amphibians, or cell cultures (e.g., single-receptor signaling, assay protocols, in-vitro screens without clear "
+            "human or general-reader stakes); and hyper-local university campus/alumni events/fundraisers.\n\n"
             "4. credibility — Trustworthiness, lack of hype. "
             "Named institutions, DOIs, and measured language score high. "
             "Clickbait, 'miracle cure', and unsourced claims score low.\n\n"
@@ -596,8 +605,7 @@ class CognitiveScorer(BasicScorer):
         - source_credibility  <-- Source Reputation + Credibility (Hybrid)
         """
 
-        # 1. Base Metrics from BasicScorer logic
-        base_source = self._calculate_source_credibility_score(article, source_config)
+        # 1. Base Metrics from BasicScorer logic (outlet-neutral: no source prestige lookup)
         base_recency = self._calculate_recency_score(article)
         # base_content and base_engagement ignored if we have cognitive data
 
@@ -664,8 +672,9 @@ class CognitiveScorer(BasicScorer):
         # If Relevance is low (no LatAm/boring), it lowers score.
         final_recency = (base_recency * 0.5) + (comp_relevance * 0.5)
 
-        # D. Credibility (15%): Blend Domain Authority (Source Score) with Content Credibility (LLM)
-        final_source_cred = (base_source * 0.5) + (comp_credibility * 0.5)
+        # D. Credibility: article-level content credibility only (no outlet prestige bias;
+        # downstream fact-checking verifies veracity independently).
+        final_source_cred = comp_credibility
 
         # 4. Final Weighted Sum using Config Weights
         # weights should be: content=0.35, engagement=0.30, recency=0.20, source=0.15

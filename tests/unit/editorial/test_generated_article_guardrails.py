@@ -176,8 +176,6 @@ def test_rejects_embed_tag() -> None:
 def test_accepts_code_example_in_fence() -> None:
     """A script tag inside a code fence is a legitimate code example."""
     result = validate_generated_article_markdown(f"""
-## Investigación
-
 {ART_BODY_MIN_LENGTH}
 
 ```html
@@ -214,8 +212,6 @@ def test_rejects_onclick_attribute() -> None:
 def test_accepts_html_without_executable_content() -> None:
     """Plain HTML tags like <b>, <em>, <a href='https://...'> are safe."""
     validate_generated_article_markdown(f"""
-## Contexto
-
 {ART_BODY_MIN_LENGTH}
 
 Los investigadores usaron <strong>microscopía de alta resolución</strong> para observar
@@ -234,3 +230,22 @@ def test_rejects_whitespace_variant_script_tag() -> None:
 <  script  >alert('xss')<  /script  >
 """)
     assert excinfo.value.error_code == "editorial_executable_content_blocked"
+
+
+def test_rejects_truncated_closing_section() -> None:
+    """Plan 260 regression: a 19-word amputated final section must be rejected."""
+    with pytest.raises(GeneratedArticleValidationError) as excinfo:
+        validate_generated_article_markdown(f"""
+{ART_BODY_MIN_LENGTH}
+
+## Qué queda fuera del alcance
+
+Aunque el trabajo demuestra que es posible predecir percepciones olfativas en este modelo, conviene mantener la cautela.
+""")
+    assert excinfo.value.error_code == "editorial_section_truncated"
+
+
+def test_rejects_body_ending_abruptly_without_punctuation() -> None:
+    with pytest.raises(GeneratedArticleValidationError) as excinfo:
+        validate_generated_article_markdown(ART_BODY_MIN_LENGTH.rstrip().rstrip("."))
+    assert excinfo.value.error_code == "editorial_body_truncated"

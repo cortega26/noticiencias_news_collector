@@ -57,15 +57,15 @@
 | dedup.simhash_candidate_window | int | 500 | Window size for near-duplicate candidate search. |  |  |
 | scoring | ScoringConfig |  |  |  |  |
 | scoring.weights | WeightsConfig |  |  |  |  |
-| scoring.weights.source_credibility | float | 0.25 | Weight applied to source trustworthiness scoring feature. |  |  |
+| scoring.weights.source_credibility | float | 0.0 | Weight applied to source trustworthiness scoring feature (0.0 = outlet-neutral ranking). |  |  |
 | scoring.weights.recency | float | 0.2 | Weight for publication recency component. |  |  |
-| scoring.weights.content_quality | float | 0.25 | Weight for content quality heuristics. |  |  |
-| scoring.weights.engagement_potential | float | 0.3 | Weight for predicted audience engagement. |  |  |
+| scoring.weights.content_quality | float | 0.4 | Weight for content quality heuristics. |  |  |
+| scoring.weights.engagement_potential | float | 0.4 | Weight for predicted audience engagement. |  |  |
 | scoring.feature_weights | FeatureWeightsConfig |  |  |  |  |
-| scoring.feature_weights.source_credibility | float | 0.3 |  |  |  |
+| scoring.feature_weights.source_credibility | float | 0.0 |  |  |  |
 | scoring.feature_weights.freshness | float | 0.25 |  |  |  |
-| scoring.feature_weights.content_quality | float | 0.25 |  |  |  |
-| scoring.feature_weights.engagement | float | 0.2 |  |  |  |
+| scoring.feature_weights.content_quality | float | 0.4 |  |  |  |
+| scoring.feature_weights.engagement | float | 0.35 |  |  |  |
 | scoring.daily_top_count | int | 10 | Number of articles promoted per day. |  |  |
 | scoring.minimum_score | float | 0.3 | Minimum score required for surfacing an article. |  |  |
 | scoring.mode | str | "advanced" | Active scoring pipeline variant (basic|advanced). |  | basic |
@@ -187,7 +187,7 @@
 | daily_publish | DailyPublishConfig |  |  |  |  |
 | daily_publish.enabled | bool | false | Let scripts/ops/daily_publish.py publish. |  |  |
 | daily_publish.api_url | str | "http://127.0.0.1:8000" | Admin API base URL. |  |  |
-| daily_publish.categories | list | ["medicine", "biology", "technology", "artificial_intelligence"] | Focus topics; only these categories are candidates. |  |  |
+| daily_publish.categories | list | ["popular_science", "multidisciplinary", "space", "medicine", "biology", "technology", "artificial_intelligence"] | Focus topics; only these categories are candidates. |  |  |
 | daily_publish.min_score | float | 0.0 | Below this final score nothing is published that day. |  |  |
 | daily_publish.collect_timeout_minutes | int | 45 | Wait limit for the collection run. |  |  |
 | daily_publish.max_attempts | int | 3 | Plan 225: candidates tried per day when a run fails. |  |  |

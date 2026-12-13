@@ -506,7 +506,7 @@ def build_audience_rank() -> (
         return rank_by_audience(
             candidates,
             provider_factory=lambda: get_provider(
-                purpose="audience", timeout=180, max_tokens=4096
+                purpose="audience", timeout=180, max_tokens=8192
             ),
             catalog=ALL_SOURCES,
             previous_category=previous_category,

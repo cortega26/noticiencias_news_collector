@@ -72,6 +72,34 @@ def _primary_source_gate_passes_by_default():
 
 
 @pytest.fixture(autouse=True)
+def _substance_gate_passes_by_default():
+    """Let legacy mock-stub publication tests reach the publish path by default.
+
+    The real substance gates have their own dedicated suites
+    (test_substance_gate.py and test_substance_gate_wiring.py).
+    """
+    from news_collector.editorial.substance_gate import (
+        ArticleSubstanceDecision,
+        SourceSubstanceDecision,
+    )
+    from news_collector.logic.workflows import refinery_engine
+
+    orig_source = refinery_engine.evaluate_source_substance
+    orig_article = refinery_engine.evaluate_article_substance
+    refinery_engine.evaluate_source_substance = lambda _article: (
+        SourceSubstanceDecision(True, "test seam", "full_text", 5000, 1800)
+    )
+    refinery_engine.evaluate_article_substance = lambda _md: (
+        ArticleSubstanceDecision(True, (), 800, 3, 150, (), True)
+    )
+    try:
+        yield
+    finally:
+        refinery_engine.evaluate_source_substance = orig_source
+        refinery_engine.evaluate_article_substance = orig_article
+
+
+@pytest.fixture(autouse=True)
 def _allow_example_com_source_images():
     """Publication tests mock the downloader and use https://example.com images.
 
