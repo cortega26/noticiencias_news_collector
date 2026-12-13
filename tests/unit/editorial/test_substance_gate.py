@@ -145,3 +145,13 @@ def test_article_substance_blocks_missing_structure_and_abrupt_ending() -> None:
     assert decision.ends_cleanly is False
     assert any("estructura insuficiente" in r for r in decision.reasons)
     assert any("cierre truncado" in r for r in decision.reasons)
+
+
+def test_article_substance_ignores_trailing_bare_source_url_footer() -> None:
+    draft = (
+        _good_article().rstrip()
+        + "\n\nFuente: https://www.wired.com/story/kernel-panic-example/\n"
+    )
+    decision = evaluate_article_substance(draft)
+    assert decision.ok is True
+    assert decision.ends_cleanly is True

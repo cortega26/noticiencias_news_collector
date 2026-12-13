@@ -82,7 +82,9 @@ SOURCE_IDENTITY_COMMENT_RE = re.compile(
     flags=re.IGNORECASE,
 )
 FRONTMATTER_BLOCK_RE = re.compile(r"\A---\s*\n.*?\n---\s*\n*", flags=re.DOTALL)
-SOURCE_FOOTER_RE = re.compile(r"(?mi)^\s*Fuente original:\s*\[[^\]]+\]\([^)]+\)\s*$")
+SOURCE_FOOTER_RE = re.compile(
+    r"(?mi)^\s*Fuente(?:\s+original)?:\s*(?:\[[^\]]+\]\([^)]+\)|https?://\S+)\s*$"
+)
 _FENCE_DELIMITER_RE = re.compile(r"^\s*(```+|~~~+)")
 _HEADING_LINE_RE = re.compile(r"^(\s{0,3})(#{1,6})\s+(.*\S)\s*$")
 _NARRATIVE_WORD_RE = re.compile(r"\b[\wÁÉÍÓÚáéíóúÑñ'-]+\b", flags=re.UNICODE)
@@ -1709,7 +1711,7 @@ class EditorAgent:
         """Build a bounded, explicitly untrusted source-comparison block."""
         if not source_reference:
             return ""
-        source_sample = _sample_for_critic(source_reference, max_chars=12000)
+        source_sample = _sample_for_critic(source_reference, max_chars=48000)
         return (
             "## Referencia para comparar: muestra del material fuente disponible\n\n"
             "La referencia puede ser parcial y sirve para comparar alcance, "
@@ -2989,6 +2991,12 @@ class EditorAgent:
             content = content.replace(old, new)
 
         content = _normalize_article_body_heading_levels(content)
+        # Strip bare LLM-appended `Fuente: https://...` footers (sources live in frontmatter).
+        content = re.sub(
+            r"(?mi)\n+\s*Fuente(?:\s+original)?:\s*https?://\S+\s*$",
+            "",
+            content,
+        ).strip()
 
         # 3. Runaway-Length Guard (plan 260)
         # Never slice off the end of an editorial-critic-approved article based on

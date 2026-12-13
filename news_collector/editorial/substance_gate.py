@@ -28,7 +28,9 @@ MIN_H2_SECTIONS = 2
 _THIN_CONTENT_MODES = frozenset({"summary_only", "summary_fallback"})
 _FRONTMATTER_RE = re.compile(r"\A\s*---\s*\n.*?\n---\s*\n*", re.DOTALL)
 _COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
-_SOURCE_FOOTER_RE = re.compile(r"(?mi)^\s*Fuente original:\s*\[[^\]]+\]\([^)]+\)\s*$")
+_SOURCE_FOOTER_RE = re.compile(
+    r"(?mi)^\s*Fuente(?:\s+original)?:\s*(?:\[[^\]]+\]\([^)]+\)|https?://\S+)\s*$"
+)
 _FENCE_RE = re.compile(r"^\s*(```+|~~~+)")
 _H2_RE = re.compile(r"^\s{0,3}##\s+(.*\S)\s*$")
 _ANY_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+")

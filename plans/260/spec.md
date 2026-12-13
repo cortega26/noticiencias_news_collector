@@ -1,7 +1,7 @@
 # Plan 260 — Substance, Source-Quality, and Anti-Truncation Hardening
 
 - **Date:** 2026-12-13
-- **Status:** IN_PROGRESS
+- **Status:** DONE
 - **Risk class:** High (editorial policy, scoring, primary-source enrichment, publication gates, runtime config)
 - **Motivation:** Forensic audit of the December 2026 published catalog revealed that 11 of the last 18 posts (and 4 of 5 in December) were single-source `bioRxiv` RSS abstracts, several of them visibly truncated mid-section (`263w`, `441w`, `19w` closing section) even after passing the 10-phase pipeline.
 
@@ -19,10 +19,12 @@
 3. **Make Stage 4 (Editorial Critic) actually block verified quality rejections (`ai_editor.py`).**
    - Preserve Plan 103 fail-open on infrastructure/unverified replies (`verification_status == "unverified"`).
    - When the Editorial Critic returns a **verified rejection** (`approved is False` and `verification_status != "unverified"`, including `recoverable=False` or exhausted repair retries), raise `GeneratedArticleValidationError(..., error_code="E_EDITORIAL_QUALITY")` instead of logging a warning and publishing anyway.
-4. **Dismantle the accidental `bioRxiv` monopoly (`config.toml`, `config_schema.py`, `audience_fit.py`, `audience_ranker.py`, `primary_source_resolver.py`).**
-   - Expand `[daily_publish].categories` in `config.toml` and `DailyPublishConfig.categories` default to include `popular_science`, `multidisciplinary`, and `space` alongside `medicine`, `biology`, `technology`, and `artificial_intelligence` so tier-A journalism (*Quanta*, *Scientific American*, *Science News*, *The Conversation*) and institutional/space feeds (*NASA*, *ESA*, *Caltech*, *Harvard*, *MIT*) actually compete in daily selection.
-   - Stop awarding the `+0.15` primary-source bonus in `audience_ranker.py` to bare `PREPRINT_SOURCES`, and add explicit `PREPRINT_PENALTY` (`0.12`) and `SUMMARY_ONLY_PENALTY` (`0.15`) in `audience_fit.py` so rich full-text reporting beats raw RSS abstracts.
-   - Update `audience_fit.py` rubric to penalize narrow preclinical/rodent/in-vitro preprints lacking general-reader stakes.
+4. **Dismantle the accidental `bioRxiv` monopoly AND make scoring/ranking outlet-neutral (`config.toml`, `config_schema.py`, `audience_fit.py`, `audience_ranker.py`, `primary_source_resolver.py`, `cognitive_scorer.py`).**
+   - Expand `[daily_publish].categories` in `config.toml` and `DailyPublishConfig.categories` default to include `popular_science`, `multidisciplinary`, and `space` alongside `medicine`, `biology`, `technology`, and `artificial_intelligence` so every science beat competes in daily selection.
+   - **Outlet-neutral scoring & ranking:** every article must earn its rank strictly from its own **quality, recency, and audience interest** — never from publisher prestige, outlet history, or server name (veracity is enforced downstream by `PrimarySourceResolver` + fact-checking):
+     - Set `source_credibility = 0.0` in `[scoring.weights]`, `[scoring.feature_weights]`, `WeightsConfig`, `FeatureWeightsConfig`, and `CognitiveScorer` defaults (redistributed to `content_quality`, `recency`/`freshness`, and `engagement_potential`).
+     - In `CognitiveScorer._finalize_score()`, derive `final_source_cred` solely from article-level content credibility (`comp_credibility`), never from catalog `credibility_score`, and strip outlet/repository names from the scoring prompt.
+     - In `audience_fit.py`, set `WEIGHTS = {"final_score": 0.45, "audience": 0.45, "demand": 0.10, "primary": 0.0}` and `PREPRINT_PENALTY = 0.0`, remove `fuente:` from `build_prompt()` so the Audience Judge is blind to outlet names, and keep only `SUMMARY_ONLY_PENALTY = 0.15` for incomplete summary-only items without full text.
    - Upgrade `primary_source_resolver.py` so `biorxiv.org` / `medrxiv.org` URLs fetch their `.full` HTML article text (bounded via `_safe_get_html` + `page_text`) and return it in `evidence` instead of short-circuiting with empty evidence on `self_primary`.
 5. **Fix `CognitiveScorer` blindness to source depth and niche biomedical preprints (`news_collector/scoring/cognitive_scorer.py`).**
    - Expand the content excerpt sent to the scorer from `[:800]` to `[:2000]` chars and include `Source length: <N> chars | Mode: <content_mode>`.
@@ -30,6 +32,10 @@
    - Keep `[text_processing].min_content_length` at `500` in `config.toml` for RSS admission compatibility while enforcing the stricter editorial source depth floors (`1,200` chars `full_text` / `1,800` chars `summary_only`) at publication-pipeline entry in `substance_gate.py`.
 6. **Keep cross-repo frontend validation fixture aligned (`news_collector/logic/workflows/frontend_publication_validation.py`).**
    - Upgrade `_FIXTURE_ARTICLE_BODY` to a structured multi-section smoke article (`>= 300` words) matching the hardened frontend `check:content-quality` gate.
+7. **Live dry-run fixes (`ai_editor.py`, `substance_gate.py`, `scripts/ops/daily_publish.py`).**
+   - Broaden `SOURCE_FOOTER_RE` / `_SOURCE_FOOTER_RE` and strip trailing bare `Fuente: https://...` footers in `_repair_output()` so clean prose is never falsely rejected as `editorial_body_truncated`.
+   - Raise Stage 4 Editorial Critic source reference sample (`_format_editorial_source_reference`) from `12,000` to `48,000` chars so longform reporting isn't falsely accused of ungrounded citations from the second half of the source.
+   - Raise `AudienceRanker` `max_tokens` in `scripts/ops/daily_publish.py` from `4096` to `8192` to prevent Gemini JSON truncation on 15-candidate shortlists.
 
 ## 2. Files to Change
 

@@ -77,8 +77,21 @@ def test_score_batch_llm_success(cognitive_scorer, mock_llm, sample_article):
 
     # Verify cache write
     cognitive_scorer._get_cache_key(sample_article)
-    # 0.72 is approximately the result (weighted average)
-    assert res["final_score"] == pytest.approx(0.72, abs=0.01)
+    # Outlet-neutral weights: substance(0.8)*0.40 + narrative(0.6)*0.40 + recency(1.0)*0.20 = 0.76
+    assert res["final_score"] == pytest.approx(0.76, abs=0.01)
+
+    # Outlet prestige must never change final_score for identical article quality/recency.
+    low_outlet = cognitive_scorer._finalize_score(
+        sample_article,
+        {"score": 0.8, "details": llm_response["results"][0]["scores"]},
+        {"credibility_score": 0.1},
+    )
+    high_outlet = cognitive_scorer._finalize_score(
+        sample_article,
+        {"score": 0.8, "details": llm_response["results"][0]["scores"]},
+        {"credibility_score": 1.0},
+    )
+    assert low_outlet["final_score"] == pytest.approx(high_outlet["final_score"])
 
 
 def test_score_batch_cache_hit(cognitive_scorer, mock_llm, sample_article):

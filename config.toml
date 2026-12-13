@@ -84,16 +84,16 @@ llm_cycle_budget_seconds = 600
 rescore_uses_llm = false
 
 [scoring.weights]
-source_credibility = 0.1
-recency = 0.1
+source_credibility = 0.0
+recency = 0.2
 content_quality = 0.4
 engagement_potential = 0.4
 
 [scoring.feature_weights]
-source_credibility = 0.15
-freshness = 0.2
-content_quality = 0.35
-engagement = 0.3
+source_credibility = 0.0
+freshness = 0.25
+content_quality = 0.4
+engagement = 0.35
 
 [scoring.freshness]
 half_life_hours = 18.0

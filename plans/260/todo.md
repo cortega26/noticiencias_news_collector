@@ -14,4 +14,6 @@
 - [x] Add/update unit and wiring tests + `tests/conftest.py` seam
 - [x] Update active docs (`docs/PRODUCT_FLOW.md`, `docs/config_fields.md`, `plans/README.md`)
 - [x] Run lint, config-validate, config-docs-check, plans-ledger, doc-drift, import-linter, contracts, boundaries, and unit suites
-- [ ] Run live bounded LLM canary / real dry-run outside sandbox (`make llm-canary`) before marking Plan 260 `DONE` per `docs/AGENTS.md §5.1`
+- [x] Run live bounded LLM canary (`scripts/llm_canary.py --items 10 --require-keys` -> 10/10 in 1.7s) and read-only live dry-run on `data/news_v3.db`
+- [x] Make scoring and audience ranking strictly outlet-neutral (`source_credibility = 0.0`, `WEIGHTS["primary"] = 0.0`, `PREPRINT_PENALTY = 0.0`, outlet-blind `audience_fit.build_prompt`)
+- [x] Fix the 3 live dry-run bugs (bare `Fuente: https://...` footer, 48k source sample in Stage 4 Editorial Critic, `max_tokens=8192` in `daily_publish.py`)
