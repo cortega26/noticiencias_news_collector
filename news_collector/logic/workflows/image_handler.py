@@ -30,10 +30,18 @@ from news_collector.utils.logger import get_logger
 logger = get_logger().create_module_logger("ArticleImageHandler")
 
 # Hosts whose images may be downloaded and published as the hero image.
-# Empty on purpose: a source outlet's lead image is the work of that outlet or
-# its photographer, and the pipeline records no reuse licence for it. Add a host
-# only together with a licence entry in the frontend docs/image-rights-register.md.
-REMOTE_IMAGE_ALLOWLIST: frozenset[str] = frozenset()
+# Strictly limited to scientific agencies with uniform public-domain or CC-BY
+# media policies, each registered in frontend `docs/image-rights-register.md`.
+# Commercial media outlets and mixed-license repositories stay blocked and
+# route to editorial brief / AI conceptual generation.
+REMOTE_IMAGE_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "images-assets.nasa.gov",
+        "photojournal.jpl.nasa.gov",
+        "cdn.eso.org",
+        "www.noaa.gov",
+    }
+)
 
 CT_TO_EXT: Dict[str, str] = {
     "image/jpeg": ".jpg",

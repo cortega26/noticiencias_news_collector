@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Literal, Optional
 
 from pydantic import (
     BaseModel,
@@ -1194,18 +1194,29 @@ class LLMChainConfig(StrictModel):
 
 
 class ImageAutogenConfig(StrictModel):
-    """Plan 202: automatic hero images for articles waiting for one."""
+    """Plan 202 / 264: automatic hero images for articles waiting for one."""
 
     enabled: bool = Field(
         default=False,
         description=(
             "Generate the hero image of articles parked in waiting_for_image "
-            "with the art director and Codex imagegen (ChatGPT account)."
+            "using the art director and configured image backend."
         ),
+    )
+    backend: Literal["codex", "gemini_imagen"] = Field(
+        default="codex",
+        description=(
+            "Image generation backend: 'codex' (local Codex CLI) or "
+            "'gemini_imagen' (unattended Gemini Imagen REST API)."
+        ),
+    )
+    imagen_model: str = Field(
+        default="imagen-3.0-generate-002",
+        description="Gemini Imagen model identifier used when backend='gemini_imagen'.",
     )
     codex_bin: str = Field(default="codex", description="Codex CLI executable.")
     timeout_seconds: int = Field(
-        default=900, ge=60, le=3600, description="Limit per Codex call."
+        default=900, ge=60, le=3600, description="Limit per image generation call."
     )
     max_attempts: int = Field(
         default=2, ge=1, le=5, description="Generations per article, ever."

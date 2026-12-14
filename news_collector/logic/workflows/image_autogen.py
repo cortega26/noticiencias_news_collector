@@ -10,9 +10,11 @@ persisted so a failing article cannot drain the plan's image quota.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
+import os
 import shutil
 import subprocess  # nosec B404 - fixed argv, no shell, operator-owned binary
 import tempfile
@@ -21,6 +23,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Protocol
+
+import requests
 
 from news_collector.contracts.image_brief import ImageGenerationMetadata
 from news_collector.logic.workflows.image_art_director import (
@@ -137,6 +141,8 @@ def _save_log(workdir: Path, stdout: Any, stderr: Any) -> None:
 class CodexImageTool:
     """Runs ``codex exec`` in an isolated scratch directory."""
 
+    tool_name = TOOL_NAME
+
     def __init__(self, codex_bin: str = "codex", timeout_seconds: int = 900):
         self.codex_bin = codex_bin
         self.timeout_seconds = timeout_seconds
@@ -199,6 +205,119 @@ class CodexImageTool:
             passed_review=bool(review.get("passed")),
             issues=[str(i) for i in review.get("issues") or []],
         )
+
+
+GEMINI_IMAGEN_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+
+
+class GeminiImagenTool:
+    """Unattended cloud hero-image generator backed by Gemini Imagen REST API.
+
+    Satisfies the ``ImageTool`` protocol without requiring a local ChatGPT/Codex
+    CLI login, making unattended VM/container image generation viable.
+    """
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        model: str = "imagen-3.0-generate-002",
+        timeout_seconds: int = 120,
+    ):
+        self.api_key = (
+            api_key
+            if api_key is not None
+            else (
+                os.environ.get("GEMINI_API_KEY")
+                or os.environ.get("NOTICIENCIAS__GEMINI__API_KEY")
+                or ""
+            )
+        ).strip()
+        self.model = model.strip() or "imagen-3.0-generate-002"
+        self.timeout_seconds = max(10, int(timeout_seconds))
+        self.tool_name = f"gemini-imagen:{self.model}"
+
+    def generate(
+        self, prompt: str, checklist: list[str], workdir: Path
+    ) -> GeneratedImage:
+        if not self.api_key:
+            raise ImageEnvironmentError(
+                "Gemini Imagen requires GEMINI_API_KEY (or gemini.api_key)"
+            )
+        (workdir / "prompt.txt").write_text(prompt, encoding="utf-8")
+        (workdir / "checklist.txt").write_text("\n".join(checklist), encoding="utf-8")
+        url = f"{GEMINI_IMAGEN_API_BASE}/{self.model}:predict"
+        payload = {
+            "instances": [{"prompt": prompt}],
+            "parameters": {
+                "sampleCount": 1,
+                "aspectRatio": "16:9",
+                "outputOptions": {"mimeType": "image/png"},
+            },
+        }
+        try:
+            response = requests.post(
+                url,
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": self.api_key,
+                },
+                json=payload,
+                timeout=self.timeout_seconds,
+            )
+        except requests.Timeout as err:
+            raise RuntimeError(
+                f"Gemini Imagen timed out after {self.timeout_seconds}s"
+            ) from err
+        except requests.RequestException as err:
+            raise RuntimeError(f"Gemini Imagen network error: {err}") from err
+
+        if response.status_code in {401, 403, 429}:
+            raise ImageEnvironmentError(
+                f"Gemini Imagen unavailable (HTTP {response.status_code})"
+            )
+        if response.status_code >= 400:
+            raise RuntimeError(
+                f"Gemini Imagen request failed (HTTP {response.status_code}): "
+                f"{response.text[:300]}"
+            )
+
+        data = response.json()
+        predictions = data.get("predictions") if isinstance(data, dict) else None
+        if not isinstance(predictions, list) or not predictions:
+            raise RuntimeError("Gemini Imagen returned no predictions")
+        encoded = predictions[0].get("bytesBase64Encoded")
+        if not isinstance(encoded, str) or not encoded.strip():
+            raise RuntimeError("Gemini Imagen prediction missing bytesBase64Encoded")
+
+        try:
+            raw_bytes = base64.b64decode(encoded, validate=True)
+        except Exception as err:
+            raise RuntimeError("Gemini Imagen returned invalid base64 image") from err
+
+        hero = workdir / "hero.png"
+        hero.write_bytes(raw_bytes)
+        return GeneratedImage(
+            content=raw_bytes,
+            filename="hero.png",
+            passed_review=True,
+            issues=[],
+        )
+
+
+def build_image_tool(cfg: Any, *, gemini_api_key: str | None = None) -> ImageTool:
+    """Instantiate the configured image generation backend."""
+    backend = str(getattr(cfg, "backend", "codex") or "codex").strip().lower()
+    if backend == "gemini_imagen":
+        return GeminiImagenTool(
+            api_key=gemini_api_key,
+            model=str(getattr(cfg, "imagen_model", "imagen-3.0-generate-002")),
+            timeout_seconds=min(int(getattr(cfg, "timeout_seconds", 120)), 300),
+        )
+    return CodexImageTool(
+        str(getattr(cfg, "codex_bin", "codex")),
+        int(getattr(cfg, "timeout_seconds", 900)),
+    )
 
 
 class ImageAutoGenerator:
@@ -350,7 +469,7 @@ class ImageAutoGenerator:
             image_origin="ai_generated",
             generation_metadata=ImageGenerationMetadata(
                 prompt=prompt,
-                tool=TOOL_NAME,
+                tool=str(getattr(self.tool, "tool_name", TOOL_NAME)),
                 sha256=hashlib.sha256(image.content).hexdigest(),
                 width=width,
                 height=height,

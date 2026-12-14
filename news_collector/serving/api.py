@@ -188,8 +188,14 @@ SOURCE_HEALTH_MAX_BODY_BYTES = 1024 * 1024
 # edit lands within the same mtime tick AND keeps the size identical, the old
 # value persists until the next real change; acceptable for these read-only
 # admin views.
-_STATIC_FILE_CACHE: Dict[Tuple[str, Optional[int], Optional[int]], Any] = {}
+_STATIC_FILE_CACHE: Dict[str, Tuple[Optional[Tuple[int, int]], Any]] = {}
 _CONFIG_CACHE: Dict[str, Tuple[Any, Any]] = {}
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _prompts_path() -> Path:
+    """Resolve ``config/prompts.yaml`` anchored to the repo root (CWD-safe)."""
+    return Path(str(_PROJECT_ROOT / "config" / "prompts.yaml"))
 
 
 def _file_signature(path: Path) -> Optional[Tuple[int, int]]:
@@ -204,22 +210,17 @@ def _file_signature(path: Path) -> Optional[Tuple[int, int]]:
 def _cached_file_value(path: Path, loader: Callable[[], Any]) -> Any:
     """Memoize a file-derived value for the admin read path.
 
-    Keyed by ``(str(path), mtime_ns, size)``; ``loader`` runs only on a miss.
-    The cached object is shared between requests and must be treated as
-    read-only by every caller — nothing served from here is handed to a
-    consumer that mutates it. Missing files are keyed with a ``None``
-    signature, so the value is recomputed as soon as the file appears.
+    Keyed by ``str(path)`` storing ``(signature, value)`` so repeated rewrites
+    replace the single entry instead of leaking historical snapshots in memory.
+    ``loader`` runs only when ``(mtime_ns, size)`` changes.
     """
     signature = _file_signature(path)
-    key = (
-        str(path),
-        signature[0] if signature else None,
-        signature[1] if signature else None,
-    )
-    if key in _STATIC_FILE_CACHE:
-        return _STATIC_FILE_CACHE[key]
+    cache_key = str(path)
+    entry = _STATIC_FILE_CACHE.get(cache_key)
+    if entry is not None and entry[0] == signature:
+        return entry[1]
     value = loader()
-    _STATIC_FILE_CACHE[key] = value
+    _STATIC_FILE_CACHE[cache_key] = (signature, value)
     return value
 
 
@@ -246,24 +247,33 @@ def _config_cache_key() -> Tuple[Any, ...]:
 
 
 def _start_image_autogen(workflow: Any) -> Any:
-    """Plan 202: start the hero-image generator when enabled in config."""
+    """Plan 202: start the hero-image generator when enabled in config.
+
+    Hosted webhook-only instances (``SERVING_ROLE=webhook``) never spawn local
+    Codex imagegen background threads.
+    """
     import threading
 
-    cfg = load_config().image_autogen
+    if os.environ.get("SERVING_ROLE", "").strip().lower() == "webhook":
+        return None
+    full_cfg = load_config()
+    cfg = full_cfg.image_autogen
     if not cfg.enabled:
         return None
     from news_collector.infrastructure.llm.factory import get_provider
     from news_collector.logic.workflows.image_autogen import (
-        CodexImageTool,
         ImageAutoGenerator,
+        build_image_tool,
         start_autogen_thread,
     )
     from news_collector.logic.workflows.image_briefs import ImageBriefStore
 
+    gemini_api_key = getattr(getattr(full_cfg, "gemini", None), "api_key", None)
+    tool = build_image_tool(cfg, gemini_api_key=gemini_api_key)
     generator = ImageAutoGenerator(
         store=ImageBriefStore(workflow.data_dir),
         checkpoints=workflow._checkpoints,
-        tool=CodexImageTool(cfg.codex_bin, cfg.timeout_seconds),
+        tool=tool,
         provider_factory=lambda: get_provider(
             purpose="image_brief", timeout=300, max_tokens=4096
         ),
@@ -273,7 +283,9 @@ def _start_image_autogen(workflow: Any) -> Any:
     stop = threading.Event()
     start_autogen_thread(generator, stop, cfg.interval_seconds)
     logger.info(
-        "Image autogen enabled (Codex imagegen, max {} attempts)", cfg.max_attempts
+        "Image autogen enabled ({}, max {} attempts)",
+        getattr(tool, "tool_name", cfg.backend),
+        cfg.max_attempts,
     )
     return stop
 
@@ -1483,6 +1495,8 @@ class _RequestIDMiddleware(BaseHTTPMiddleware):
         with logger.contextualize(request_id=request_id):
             response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
         return response
 
 
@@ -2823,7 +2837,7 @@ def create_app(  # noqa: C901
     ) -> AdminPromptsEnvelope:
         import yaml
 
-        prompts_path = Path("config/prompts.yaml")
+        prompts_path = _prompts_path()
         if not prompts_path.exists():
             return AdminPromptsEnvelope(prompts={})
         try:
@@ -2852,7 +2866,7 @@ def create_app(  # noqa: C901
         # before touching disk.
         _validate_prompts_payload(payload.prompts)
 
-        prompts_path = Path("config/prompts.yaml")
+        prompts_path = _prompts_path()
         prompts_path.parent.mkdir(parents=True, exist_ok=True)
         try:
             # Atomic write: never leave a truncated prompts.yaml on crash.

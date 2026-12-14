@@ -119,7 +119,9 @@ def test_prepare_payload_variants():
 
     gemma_sys = _provider(model="gemma-3-27b-it")._prepare_payload("hola", "sé breve")
     assert "systemInstruction" not in gemma_sys
-    assert "System Instruction: sé breve" in gemma_sys["contents"][0]["parts"][0]["text"]
+    assert (
+        "System Instruction: sé breve" in gemma_sys["contents"][0]["parts"][0]["text"]
+    )
 
     configured = _provider(
         model="gemini-4-hydrogen", thinking_level="low", max_tokens=4096

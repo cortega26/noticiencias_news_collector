@@ -192,14 +192,18 @@ class CognitiveScorer(BasicScorer):
         """Return True if we have budget left and the circuit breaker is not open."""
         if not self.is_llm_healthy:
             return False
-        # Check circuit breaker — skip LLM if provider is overloaded
-        limiter = LLMRateLimiter.get_instance()
-        if limiter.circuit_breaker.is_open:
-            logger.warning(
-                "CognitiveScorer: Circuit breaker OPEN — using heuristic fallback."
-            )
-            self.is_llm_healthy = False
-            return False
+        # Only honor the legacy global Ollama circuit breaker when the active
+        # provider is NOT a multi-provider FallbackProvider chain (each chain
+        # member tracks its own breaker/health).
+        providers = getattr(self.llm, "providers", None)
+        if not isinstance(providers, list) or len(providers) <= 1:
+            limiter = LLMRateLimiter.get_instance()
+            if limiter.circuit_breaker.is_open:
+                logger.warning(
+                    "CognitiveScorer: Circuit breaker OPEN — using heuristic fallback."
+                )
+                self.is_llm_healthy = False
+                return False
         elapsed = time.time() - self.cycle_start_time
         return elapsed < self.max_cycle_budget_sec
 
@@ -242,6 +246,69 @@ class CognitiveScorer(BasicScorer):
         except Exception as e:
             logger.warning(f"Cache write failed: {e}")
 
+    def _get_batch_from_cache(self, keys: List[str]) -> Dict[str, Dict[str, Any]]:
+        """Fetch many cache keys in a single SQLite connection (chunked IN query)."""
+        if not keys:
+            return {}
+        if "_get_from_cache" in self.__dict__:
+            out: Dict[str, Dict[str, Any]] = {}
+            for key in keys:
+                hit = self._get_from_cache(key)
+                if hit is not None:
+                    out[key] = hit
+            return out
+        unique_keys = list(dict.fromkeys(keys))
+        found: Dict[str, Dict[str, Any]] = {}
+        try:
+            from contextlib import closing
+
+            with closing(sqlite3.connect(_cache_db_path())) as conn:
+                for start in range(0, len(unique_keys), 500):
+                    batch = unique_keys[start : start + 500]
+                    placeholders = ",".join("?" for _ in batch)
+                    cursor = conn.execute(
+                        f"SELECT key, score, details, reasoning FROM cognitive_scores WHERE key IN ({placeholders})",  # noqa: S608  # nosec B608 - parameterized placeholders only
+                        batch,
+                    )
+                    for key, score, details, reasoning in cursor.fetchall():
+                        found[key] = {
+                            "score": score,
+                            "details": json.loads(details),
+                            "reasoning": f"{reasoning} (Cached)",
+                        }
+        except sqlite3.Error as e:
+            logger.debug(f"Batch cache read failed or table missing: {e}")
+        return found
+
+    def _save_batch_to_cache(self, entries: List[tuple[str, Dict[str, Any]]]) -> None:
+        """Persist a chunk of scored entries in one SQLite transaction."""
+        if not entries:
+            return
+        if "_save_to_cache" in self.__dict__:
+            for key, result in entries:
+                self._save_to_cache(key, result)
+            return
+        rows = [
+            (
+                key,
+                result["score"],
+                json.dumps(result["details"]),
+                result.get("reasoning", ""),
+            )
+            for key, result in entries
+        ]
+        try:
+            from contextlib import closing
+
+            with closing(sqlite3.connect(_cache_db_path())) as conn:  # noqa: SIM117
+                with conn:
+                    conn.executemany(
+                        "INSERT OR REPLACE INTO cognitive_scores (key, score, details, reasoning) VALUES (?, ?, ?, ?)",
+                        rows,
+                    )
+        except Exception as e:
+            logger.warning(f"Batch cache write failed: {e}")
+
     async def score_batch_async(  # noqa: C901
         self,
         payload_list: List[Dict[str, Any]],
@@ -263,7 +330,8 @@ class CognitiveScorer(BasicScorer):
         results_map = {}  # map index -> result
         articles_to_process = []  # list of (index, article_obj)
 
-        # 2. Check Cache first for all
+        # 2. Check Cache first for all (batched single-connection lookup)
+        prepared: List[tuple[int, Any, str]] = []
         for i, payload in enumerate(payload_list):
             article_data = payload.get("article", payload)
 
@@ -282,15 +350,17 @@ class CognitiveScorer(BasicScorer):
                 article_data["collected_date"] = datetime.now(timezone.utc)
 
             art_obj = SafeNamespace(**article_data)
+            prepared.append((i, art_obj, self._get_cache_key(art_obj)))
 
-            key = self._get_cache_key(art_obj)
-            cached = self._get_from_cache(key)
+        cached_map = self._get_batch_from_cache([key for _, _, key in prepared])
+        for i, art_obj, key in prepared:
+            cached = cached_map.get(key)
             if cached:
                 # Apply cache hit immediately
                 self.cache_hit_count += 1
                 llm_run_stats.record(phase, "cached")
                 results_map[i] = self._finalize_score(
-                    art_obj, cached, payload.get("source_config")
+                    art_obj, cached, payload_list[i].get("source_config")
                 )
             else:
                 articles_to_process.append((i, art_obj))
@@ -335,6 +405,7 @@ class CognitiveScorer(BasicScorer):
                             phase, "heuristic.incomplete_response", incomplete
                         )
                         omitted = []
+                        to_cache: List[tuple[str, Dict[str, Any]]] = []
                         for j, res in enumerate(llm_results):
                             original_idx, art, _ = chunk[j]
 
@@ -346,14 +417,15 @@ class CognitiveScorer(BasicScorer):
                                 omitted.append(chunk[j])
                                 continue
 
-                            key = self._get_cache_key(art)
-                            self._save_to_cache(key, res)
+                            to_cache.append((self._get_cache_key(art), res))
 
                             results_map[original_idx] = self._finalize_score(
                                 art,
                                 res,
                                 payload_list[original_idx].get("source_config"),
                             )
+                        if to_cache:
+                            self._save_batch_to_cache(to_cache)
                         if omitted:
                             self._heuristic_fallback(omitted, payload_list, results_map)
                     else:

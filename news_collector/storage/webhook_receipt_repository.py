@@ -240,6 +240,24 @@ class WebhookReceiptRepository:
             ).scalar()
             return latest
 
+    def prune_processed_before(self, cutoff: datetime) -> int:
+        """Delete ``processed`` receipts completed strictly before ``cutoff``.
+
+        Unprocessed (``received`` / ``failed``) rows are never pruned so replay
+        recovery cannot lose pending callbacks.
+        """
+        with self._session() as session:
+            deleted = (
+                session.query(_WebhookReceiptModel)
+                .filter(
+                    _WebhookReceiptModel.status == "processed",
+                    _WebhookReceiptModel.processed_at.isnot(None),
+                    _WebhookReceiptModel.processed_at < cutoff,
+                )
+                .delete(synchronize_session=False)
+            )
+            return int(deleted or 0)
+
     @staticmethod
     def _get_row(session: Session, delivery_key: str) -> Optional[_WebhookReceiptModel]:
         return (
