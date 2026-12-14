@@ -17,7 +17,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from apps.refinery.published_content import PublishedArticleRecord, reset_one_article
+from news_collector.logic.workflows.published_content import (
+    PublishedArticleRecord,
+    reset_one_article,
+)
 
 
 def _make_article(
@@ -50,7 +53,10 @@ class TestResetOneArticle:
         mock_db = MagicMock()
         mock_db.delete_article.return_value = True
 
-        with patch("apps.refinery.published_content.git.Repo", return_value=mock_repo):
+        with patch(
+            "news_collector.logic.workflows.published_content.git.Repo",
+            return_value=mock_repo,
+        ):
             deleted = reset_one_article(tmp_path, article, mock_db)
 
         assert deleted is True
@@ -72,7 +78,8 @@ class TestResetOneArticle:
         mock_db.delete_article.return_value = False
 
         with patch(
-            "apps.refinery.published_content.git.Repo", return_value=MagicMock()
+            "news_collector.logic.workflows.published_content.git.Repo",
+            return_value=MagicMock(),
         ):
             deleted = reset_one_article(tmp_path, article, mock_db)
 
@@ -84,7 +91,8 @@ class TestResetOneArticle:
         mock_db.delete_article.side_effect = RuntimeError("db locked")
 
         with patch(
-            "apps.refinery.published_content.git.Repo", return_value=MagicMock()
+            "news_collector.logic.workflows.published_content.git.Repo",
+            return_value=MagicMock(),
         ):
             deleted = reset_one_article(tmp_path, article, mock_db)
 
@@ -101,7 +109,10 @@ class TestResetOneArticle:
         mock_repo.git.push.side_effect = RuntimeError("network error")
         mock_db = MagicMock()
 
-        with patch("apps.refinery.published_content.git.Repo", return_value=mock_repo):
+        with patch(
+            "news_collector.logic.workflows.published_content.git.Repo",
+            return_value=mock_repo,
+        ):
             with pytest.raises(RuntimeError, match="network error"):
                 reset_one_article(tmp_path, article, mock_db)
 
@@ -133,7 +144,10 @@ class TestResetOneArticle:
             modified_at=article.modified_at,
         )
 
-        with patch("apps.refinery.published_content.git.Repo", return_value=mock_repo):
+        with patch(
+            "news_collector.logic.workflows.published_content.git.Repo",
+            return_value=mock_repo,
+        ):
             with pytest.raises(FileNotFoundError):
                 reset_one_article(tmp_path, article_no_file, mock_db)
 
@@ -149,7 +163,10 @@ class TestResetOneArticle:
         mock_repo = MagicMock()
         mock_db = MagicMock()
 
-        with patch("apps.refinery.published_content.git.Repo", return_value=mock_repo):
+        with patch(
+            "news_collector.logic.workflows.published_content.git.Repo",
+            return_value=mock_repo,
+        ):
             reset_one_article(tmp_path, article, mock_db)
 
         # Git operations happened
@@ -173,7 +190,10 @@ class TestResetOneArticle:
         mock_repo = MagicMock()
         mock_db = MagicMock()
 
-        with patch("apps.refinery.published_content.git.Repo", return_value=mock_repo):
+        with patch(
+            "news_collector.logic.workflows.published_content.git.Repo",
+            return_value=mock_repo,
+        ):
             reset_one_article(tmp_path, article, mock_db)
 
         # index.remove was called with the absolute path
@@ -193,7 +213,10 @@ class TestResetOneArticle:
         mock_db = MagicMock()
         mock_db.delete_article.side_effect = RuntimeError("DB locked")
 
-        with patch("apps.refinery.published_content.git.Repo", return_value=mock_repo):
+        with patch(
+            "news_collector.logic.workflows.published_content.git.Repo",
+            return_value=mock_repo,
+        ):
             # Should NOT raise
             reset_one_article(tmp_path, article, mock_db)
 

@@ -26,17 +26,11 @@ import AdminLayout from '../layouts/AdminLayout.astro';
 
 <script>
   import { clearToken, getPrompts, savePrompts, showAuthGate } from '../lib/api';
+  import { escapeHtml as esc } from '../lib/sanitize';
 
   const root = document.getElementById('prompts');
   const toastEl = document.getElementById('toast');
   const saveBtn = document.getElementById('save');
-
-  function esc(s: unknown): string {
-    if (s == null) return '';
-    const div = document.createElement('div');
-    div.textContent = String(s);
-    return div.innerHTML;
-  }
 
   function showToast(message: string, kind: 'ok' | 'err' = 'ok') {
     if (!toastEl) return;

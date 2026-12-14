@@ -2545,7 +2545,7 @@ def test_admin_unpublish_article(
     api_client: TestClient, db_manager: DatabaseManager, monkeypatch
 ) -> None:
     """DELETE /v1/admin/content/{id} dispatches to reset_one_article."""
-    import apps.refinery.published_content as pc_mod
+    import news_collector.logic.workflows.published_content as pc_mod
     from news_collector.serving import api as serving_api
 
     reset_calls: list[str] = []
@@ -2557,11 +2557,11 @@ def test_admin_unpublish_article(
     )
 
     monkeypatch.setattr(
-        "apps.refinery.published_content.resolve_published_content_snapshot",
+        "news_collector.logic.workflows.published_content.resolve_published_content_snapshot",
         lambda **k: snapshot,
     )
     monkeypatch.setattr(
-        "apps.refinery.published_content.find_published_article_by_refinery_id",
+        "news_collector.logic.workflows.published_content.find_published_article_by_refinery_id",
         lambda posts_dir, refinery_id: SimpleNamespace(
             file_path=Path("/tmp/fake-target/posts/2026-01-01-x.md"),
             file_name="2026-01-01-x.md",
@@ -2569,7 +2569,7 @@ def test_admin_unpublish_article(
         ),
     )
     monkeypatch.setattr(
-        "apps.refinery.published_content.reset_one_article",
+        "news_collector.logic.workflows.published_content.reset_one_article",
         lambda repo_root, article, db: reset_calls.append(article.refinery_id),
     )
 
@@ -2592,11 +2592,11 @@ def test_admin_unpublish_unknown_404(api_client: TestClient, monkeypatch) -> Non
         freshness_label="fake",
     )
     monkeypatch.setattr(
-        "apps.refinery.published_content.resolve_published_content_snapshot",
+        "news_collector.logic.workflows.published_content.resolve_published_content_snapshot",
         lambda **k: snapshot,
     )
     monkeypatch.setattr(
-        "apps.refinery.published_content.find_published_article_by_refinery_id",
+        "news_collector.logic.workflows.published_content.find_published_article_by_refinery_id",
         lambda *a, **k: None,
     )
 
@@ -2615,7 +2615,7 @@ def test_admin_bulk_reset_reports_per_item(api_client: TestClient, monkeypatch) 
         freshness_label="fake",
     )
     monkeypatch.setattr(
-        "apps.refinery.published_content.resolve_published_content_snapshot",
+        "news_collector.logic.workflows.published_content.resolve_published_content_snapshot",
         lambda **k: snapshot,
     )
 
@@ -2629,12 +2629,12 @@ def test_admin_bulk_reset_reports_per_item(api_client: TestClient, monkeypatch) 
         )
 
     monkeypatch.setattr(
-        "apps.refinery.published_content.find_published_article_by_refinery_id",
+        "news_collector.logic.workflows.published_content.find_published_article_by_refinery_id",
         _fake_find,
     )
     reset_calls: list[str] = []
     monkeypatch.setattr(
-        "apps.refinery.published_content.reset_one_article",
+        "news_collector.logic.workflows.published_content.reset_one_article",
         lambda repo_root, article, db: reset_calls.append(article.refinery_id),
     )
 
@@ -2678,11 +2678,11 @@ def test_admin_bulk_reset_over_cap_reports_not_processed(
         freshness_label="fake",
     )
     monkeypatch.setattr(
-        "apps.refinery.published_content.resolve_published_content_snapshot",
+        "news_collector.logic.workflows.published_content.resolve_published_content_snapshot",
         lambda **k: snapshot,
     )
     monkeypatch.setattr(
-        "apps.refinery.published_content.find_published_article_by_refinery_id",
+        "news_collector.logic.workflows.published_content.find_published_article_by_refinery_id",
         lambda posts_dir, refinery_id: SimpleNamespace(
             file_path=Path(f"/tmp/fake-target/posts/{refinery_id}.md"),
             file_name=f"{refinery_id}.md",
@@ -2691,7 +2691,7 @@ def test_admin_bulk_reset_over_cap_reports_not_processed(
     )
     reset_calls: list[str] = []
     monkeypatch.setattr(
-        "apps.refinery.published_content.reset_one_article",
+        "news_collector.logic.workflows.published_content.reset_one_article",
         lambda repo_root, article, db: reset_calls.append(article.refinery_id),
     )
 
@@ -2733,16 +2733,16 @@ def test_admin_bulk_reset_over_cap_with_failure_reports_both(
         freshness_label="fake",
     )
     monkeypatch.setattr(
-        "apps.refinery.published_content.resolve_published_content_snapshot",
+        "news_collector.logic.workflows.published_content.resolve_published_content_snapshot",
         lambda **k: snapshot,
     )
     monkeypatch.setattr(
-        "apps.refinery.published_content.find_published_article_by_refinery_id",
+        "news_collector.logic.workflows.published_content.find_published_article_by_refinery_id",
         _fake_find,
     )
     reset_calls: list[str] = []
     monkeypatch.setattr(
-        "apps.refinery.published_content.reset_one_article",
+        "news_collector.logic.workflows.published_content.reset_one_article",
         lambda repo_root, article, db: reset_calls.append(article.refinery_id),
     )
 

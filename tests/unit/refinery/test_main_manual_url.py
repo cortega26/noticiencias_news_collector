@@ -4,7 +4,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import apps.refinery.main as refinery_main
 from news_collector.config import settings as config_settings
 from news_collector.logic.workflows import publication_pipeline as pipeline_mod
 
@@ -117,7 +116,9 @@ def test_main_article_url_uses_manual_ingest_export_and_normal_processing(
     monkeypatch.setattr(pipeline_mod, "SOURCE_DIR", tmp_path / "source")
     monkeypatch.setattr(pipeline_mod, "TARGET_DIR", tmp_path / "target")
 
-    result = refinery_main.main(article_url="https://example.org/manual-77")
+    result = pipeline_mod.run_publication_pipeline(
+        article_url="https://example.org/manual-77"
+    )
 
     assert result["status"] == "success"
     assert result["processed_count"] == 1
@@ -231,7 +232,9 @@ def test_main_article_url_propagates_processing_error_code(tmp_path: Path, monke
     monkeypatch.setattr(pipeline_mod, "SOURCE_DIR", tmp_path / "source")
     monkeypatch.setattr(pipeline_mod, "TARGET_DIR", tmp_path / "target")
 
-    result = refinery_main.main(article_url="https://example.org/manual-77")
+    result = pipeline_mod.run_publication_pipeline(
+        article_url="https://example.org/manual-77"
+    )
 
     assert result["status"] == "error"
     assert result["processed_count"] == 0
@@ -268,7 +271,7 @@ def test_main_fails_fast_when_llm_preflight_fails(monkeypatch) -> None:
     monkeypatch.setattr(pipeline_mod, "DatabaseManager", db_ctor)
     monkeypatch.setattr(pipeline_mod, "EditorAgent", editor_ctor)
 
-    result = refinery_main.main()
+    result = pipeline_mod.run_publication_pipeline()
 
     assert result["status"] == "error"
     assert result["error_code"] == "llm_preflight_failed"
@@ -339,7 +342,7 @@ def test_main_refreshes_runtime_config_and_passes_same_config_to_editor_agent(
     monkeypatch.setattr(pipeline_mod, "SOURCE_DIR", tmp_path / "source")
     monkeypatch.setattr(pipeline_mod, "TARGET_DIR", tmp_path / "target")
 
-    result = refinery_main.main(fetch_only=True)
+    result = pipeline_mod.run_publication_pipeline(fetch_only=True)
 
     assert result["status"] == "success"
     assert refreshed == [config]

@@ -251,6 +251,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     updateAuditStatus,
   } from '../lib/api';
   import { createCollectPollGuard } from '../lib/collectPollGuard';
+  import { escapeHtml as esc, safeHttpUrl } from '../lib/sanitize';
   import {
     PUBLISH_PHASES,
     STALL_AFTER_SECONDS,
@@ -337,13 +338,6 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     const n = batchIds().length;
     if (batchCountEl) batchCountEl.textContent = String(n);
     batchBtn?.toggleAttribute('disabled', publishInFlight || n === 0);
-  }
-
-  function esc(s: string | null | undefined): string {
-    if (s == null) return '';
-    const div = document.createElement('div');
-    div.textContent = String(s);
-    return div.innerHTML;
   }
 
   function statusPillClass(s: string | null | undefined): string {
@@ -1335,8 +1329,11 @@ import AdminLayout from '../layouts/AdminLayout.astro';
         updatePublishControls();
         const batchItems = (st.summary as Record<string, unknown> | undefined)?.items;
         if (st.status === 'succeeded' && st.pr_url) {
+          const safePrUrl = safeHttpUrl(st.pr_url);
           renderPublishStatus(
-            `PR abierto: <a class="text-amber-400 underline" href="${esc(st.pr_url)}" target="_blank" rel="noopener">${esc(st.pr_url)}</a>. Fusiónalo para publicar.`
+            safePrUrl
+              ? `PR abierto: <a class="text-amber-400 underline" href="${esc(safePrUrl)}" target="_blank" rel="noopener">${esc(safePrUrl)}</a>. Fusiónalo para publicar.`
+              : `PR abierto (URL no válida: ${esc(st.pr_url)}).`
           );
           scheduleQueueRefresh(generation);
         } else if (renderBatchItems(runId, batchItems)) {

@@ -325,12 +325,13 @@ class FallbackProvider:
             if skipped:
                 kinds.append(self._record_skip(provider, i, skipped))
                 continue
-            old_timeout = getattr(provider, "timeout", None)
+            mutate_timeout = provider.__class__.__name__ == "OllamaProvider"
+            old_timeout = getattr(provider, "timeout", None) if mutate_timeout else None
             current_timeout = self._timeout_for(i, timeout, provider)
             reset_queue_wait()
             started = time.monotonic()
             try:
-                if old_timeout is not None:
+                if mutate_timeout and old_timeout is not None:
                     provider.timeout = current_timeout
                 kwargs = self._call_kwargs(provider, current_timeout, base)
                 logger.info(
@@ -363,7 +364,7 @@ class FallbackProvider:
                 )
                 last_error = e
             finally:
-                if old_timeout is not None:
+                if mutate_timeout and old_timeout is not None:
                     provider.timeout = old_timeout
         return self._exhausted(last_error, kinds)
 
@@ -402,7 +403,10 @@ class FallbackProvider:
             # A rate-limited provider is retried once when the wait is short
             # (see _short_rate_limit_wait); otherwise the chain moves on.
             for try_no in range(2):
-                old_timeout = getattr(provider, "timeout", None)
+                mutate_timeout = provider.__class__.__name__ == "OllamaProvider"
+                old_timeout = (
+                    getattr(provider, "timeout", None) if mutate_timeout else None
+                )
                 current_timeout = self._timeout_for(i, timeout, provider)
                 attempt_cap: Optional[float] = None
                 if deadline is not None:
@@ -419,7 +423,7 @@ class FallbackProvider:
                 reset_queue_wait()
                 started = time.monotonic()
                 try:
-                    if old_timeout is not None:
+                    if mutate_timeout and old_timeout is not None:
                         provider.timeout = current_timeout
                     kwargs = self._call_kwargs(provider, current_timeout, base)
                     logger.info(
@@ -456,14 +460,25 @@ class FallbackProvider:
                     last_error = e
                     break
                 finally:
-                    if old_timeout is not None:
+                    if mutate_timeout and old_timeout is not None:
                         provider.timeout = old_timeout
             if out_of_budget:
                 break
         return self._exhausted(last_error, kinds)
 
     def check_health(self, timeout_seconds: float = 2.0) -> tuple[bool, str]:
-        return cast(tuple[bool, str], self.providers[0].check_health(timeout_seconds))
+        failures: list[str] = []
+        for provider in self.providers:
+            if not hasattr(provider, "check_health"):
+                return True, "ok"
+            try:
+                ok, reason = provider.check_health(timeout_seconds)
+            except Exception as exc:
+                ok, reason = False, str(exc)
+            if ok:
+                return True, str(reason)
+            failures.append(f"{provider_name(provider)}={reason}")
+        return False, "; ".join(failures) if failures else "unhealthy"
 
     def list_models(self) -> list[str]:
         return cast(list[str], self.providers[0].list_models())

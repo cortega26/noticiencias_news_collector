@@ -243,6 +243,49 @@ def _provision_target_repo(
     return git.Repo(target_dir), False
 
 
+def _load_article_from_db(
+    db_manager: DatabaseManager, process_id: Optional[str]
+) -> List[Dict[str, Any]]:
+    """Load a single candidate article directly from SQLite by numeric ID.
+
+    Removes the top-50 `latest_articles.json` bridge limitation for targeted
+    single-article publication (`process_id`) while keeping contract conversion
+    inside `news_collector.contracts.adapters`.
+    """
+    if not process_id or not hasattr(db_manager, "get_article_by_id"):
+        return []
+    try:
+        numeric_id = int(str(process_id).strip())
+    except (ValueError, TypeError):
+        return []
+    try:
+        row = db_manager.get_article_by_id(numeric_id)
+    except Exception as exc:
+        logger.warning("Direct DB lookup failed for article {}: {}", numeric_id, exc)
+        return []
+    if row is None:
+        return []
+    if not isinstance(getattr(row, "title", None), str) or not isinstance(
+        getattr(row, "url", None), str
+    ):
+        return []
+    try:
+        from news_collector.contracts.adapters import (
+            adapt_article_to_export,
+            adapt_export_article_to_collector_payload,
+        )
+
+        exported = adapt_article_to_export(row).model_dump()
+        payload = adapt_export_article_to_collector_payload(exported)
+        payload["id"] = numeric_id
+        return [payload]
+    except Exception as exc:
+        logger.warning(
+            "Direct DB adaptation failed for article {}: {}", numeric_id, exc
+        )
+        return []
+
+
 def _export_identity_matches_db(
     art: Dict[str, Any], process_id: str, db_manager: DatabaseManager
 ) -> bool:
@@ -373,6 +416,8 @@ def _load_export_articles(  # noqa: C901
         if not name:
             continue
         key = name.casefold()
+        if key in ambiguous_names:
+            continue
         existing = source_name_to_id.get(key)
         if existing and existing != source_id:
             ambiguous_names.add(key)
@@ -682,6 +727,7 @@ def run_publication_pipeline(  # noqa: C901
     progress_listener=None,
     checkpoint_run_id: int | None = None,
     checkpoint_repository=None,
+    db_manager=None,
 ):
     """
     Workflow-layer entry point for the Noticiencias publication pipeline.
@@ -784,7 +830,9 @@ def run_publication_pipeline(  # noqa: C901
             }
 
     # Initialize Database
-    db_manager = DatabaseManager()
+    own_db_manager = db_manager is None
+    if own_db_manager:
+        db_manager = DatabaseManager()
 
     git_handler = GitHubPublisher(config.github.token or "")
     resolved_models = resolve_ollama_stage_models(config, logger=logger)
@@ -849,16 +897,32 @@ def run_publication_pipeline(  # noqa: C901
                 process_id,
                 preferred_export_path,
             )
-        skip_clone = (
-            preferred_export_path is not None
-            and preferred_export_path.exists()
+        db_direct_articles: list[dict[str, Any]] = []
+        if (
+            replay is None
+            and process_id
+            and preferred_export_path is None
             and not fetch_only
-        ) or replay is not None
+        ):
+            db_direct_articles = _load_article_from_db(db_manager, process_id)
+
+        skip_clone = (
+            (
+                preferred_export_path is not None
+                and preferred_export_path.exists()
+                and not fetch_only
+            )
+            or replay is not None
+            or bool(db_direct_articles)
+        )
 
         # 1. Clone Source Repo
         if skip_clone:
             logger.info(
-                f"Skipping source clone; using provided export path: {preferred_export_path}"
+                "Skipping source clone (preferred_export={}, db_direct={}, replay={})",
+                preferred_export_path,
+                bool(db_direct_articles),
+                replay is not None,
             )
         else:
             try:
@@ -951,6 +1015,16 @@ def run_publication_pipeline(  # noqa: C901
                 "Resuming article {} from its durable source snapshot",
                 replay.article_id,
             )
+
+        if not articles_to_process and process_id and replay is None:
+            articles_to_process = db_direct_articles or _load_article_from_db(
+                db_manager, process_id
+            )
+            if articles_to_process:
+                logger.info(
+                    "Loaded article {} directly from database (bypassing top-50 export cap).",
+                    process_id,
+                )
 
         # Fallback / Supplemental: Source Repo Files
         # Priority: Search ONLY in 'data' directory (standard output location)
@@ -1173,6 +1247,8 @@ def run_publication_pipeline(  # noqa: C901
                 checkpoint_run_id, standalone_success
             )
         engine.close()
+        if own_db_manager and hasattr(db_manager, "close"):
+            db_manager.close()
 
 
 def run_publication_batch(  # noqa: C901 - explicit per-item replay, error and wait outcomes

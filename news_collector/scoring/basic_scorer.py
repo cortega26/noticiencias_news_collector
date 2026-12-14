@@ -78,9 +78,6 @@ class BasicScorer(AsyncScorer):
             for key in self.weights:
                 self.weights[key] /= weight_sum
 
-        # Cache para optimizar cálculos repetitivos
-        self._keyword_cache: Dict[str, float] = {}
-
         logger.info(f"🧠 Scorer inicializado con pesos: {self.weights}")
 
     def score_article(
@@ -165,13 +162,11 @@ class BasicScorer(AsyncScorer):
             return validated.model_dump()
 
         except Exception as e:
-            logger.error(f"Error calculando score para artículo {article.id}: {e}")
-            print(
-                f"CRITICAL SCORING ERROR for {getattr(article, 'id', 'unknown')}: {e}"
+            logger.exception(
+                "Error calculando score para artículo {}: {}",
+                getattr(article, "id", "unknown"),
+                e,
             )
-            import traceback
-
-            traceback.print_exc()
             fallback = {
                 "final_score": 0.0,
                 "should_include": False,
@@ -179,7 +174,7 @@ class BasicScorer(AsyncScorer):
                     "source_credibility": 0.0,
                     "recency": 0.0,
                     "content_quality": 0.0,
-                    "engagement": 0.0,
+                    "engagement_potential": 0.0,
                 },
                 "weights": self.weights.copy(),
                 "explanation": {"error": f"Error en cálculo: {str(e)}"},
@@ -201,8 +196,9 @@ class BasicScorer(AsyncScorer):
         Returns:
             Dictionary with scoring results.
         """
-        # Extract article data and config
-        article_dict = article_data.get("article", article_data)
+        # Copy article dict so parsing ISO strings never mutates caller state.
+        raw_article = article_data.get("article", article_data)
+        article_dict = dict(raw_article) if isinstance(raw_article, dict) else {}
         source_config_obj = article_data.get("source_config")
         source_config = (
             source_config_obj if isinstance(source_config_obj, dict) else None
@@ -534,13 +530,21 @@ class BasicScorer(AsyncScorer):
             "doctors hate",
             "secret",
             "miracle",
+            "no podrás creer",
+            "impactante",
+            "asombroso",
+            "increíble",
+            "los médicos odian",
+            "secreto",
+            "milagro",
+            "milagroso",
         ]
 
         for indicator in clickbait_indicators:
             if indicator in title_lower:
                 score -= 0.3
 
-        # Bonificar indicadores de calidad científica
+        # Bonificar indicadores de calidad científica (EN/ES)
         quality_indicators = [
             "study",
             "research",
@@ -550,6 +554,14 @@ class BasicScorer(AsyncScorer):
             "clinical trial",
             "peer-reviewed",
             "published",
+            "estudio",
+            "investigación",
+            "análisis",
+            "descubrimiento",
+            "hallazgo",
+            "ensayo clínico",
+            "revisado por pares",
+            "publicado",
         ]
 
         for indicator in quality_indicators:
@@ -560,7 +572,10 @@ class BasicScorer(AsyncScorer):
         if re.search(r"\d+", title_text):  # Contiene números
             score += 0.1
 
-        if re.search(r"university|institute|lab", title_lower):  # Instituciones
+        if re.search(
+            r"university|institute|lab|universidad|instituto|laboratorio|consejo|observatorio",
+            title_lower,
+        ):  # Instituciones
             score += 0.1
 
         # Penalizar títulos muy cortos o muy largos
@@ -591,7 +606,7 @@ class BasicScorer(AsyncScorer):
             diversity = unique_words / len(words)
             score += min(0.3, diversity * 0.6)  # Máximo 0.3 por diversidad
 
-        # Bonificar presencia de terminología técnica/científica
+        # Bonificar presencia de terminología técnica/científica (EN/ES)
         technical_terms = [
             "molecule",
             "protein",
@@ -607,6 +622,20 @@ class BasicScorer(AsyncScorer):
             "analysis",
             "experiment",
             "treatment",
+            "molécula",
+            "proteína",
+            "gen",
+            "célula",
+            "tejido",
+            "organismo",
+            "hipótesis",
+            "metodología",
+            "estadístico",
+            "significativo",
+            "correlación",
+            "análisis",
+            "experimento",
+            "tratamiento",
         ]
 
         technical_count = sum(
@@ -651,7 +680,7 @@ class BasicScorer(AsyncScorer):
         score = 0.5
         title_lower = title_text.lower()
 
-        # Palabras que aumentan engagement
+        # Palabras que aumentan engagement (EN/ES)
         engaging_words = [
             "breakthrough",
             "discovery",
@@ -663,6 +692,17 @@ class BasicScorer(AsyncScorer):
             "major",
             "significant",
             "important",
+            "avance",
+            "descubrimiento",
+            "primer",
+            "primera",
+            "nuevo",
+            "nueva",
+            "revolucionario",
+            "sorprendente",
+            "inesperado",
+            "importante",
+            "significativo",
         ]
 
         for word in engaging_words:
@@ -670,7 +710,7 @@ class BasicScorer(AsyncScorer):
                 score += 0.1
 
         # Números específicos tienden a ser más engaging
-        if re.search(r"\d+%|\d+ times|\d+ years", title_text):
+        if re.search(r"\d+%|\d+\s+(?:times|years|veces|años)", title_text):
             score += 0.1
 
         # Preguntas pueden ser engaging
@@ -688,7 +728,7 @@ class BasicScorer(AsyncScorer):
         """
         full_text = f"{article.title or ''} {article.summary or ''}".lower()
 
-        # Temas que están "hot" en ciencia actualmente
+        # Temas que están "hot" en ciencia actualmente (EN/ES)
         trending_topics = [
             "artificial intelligence",
             "ai",
@@ -708,6 +748,22 @@ class BasicScorer(AsyncScorer):
             "mars",
             "webb telescope",
             "black hole",
+            "inteligencia artificial",
+            "aprendizaje automático",
+            "cambio climático",
+            "carbono",
+            "energía renovable",
+            "vacuna",
+            "pandemia",
+            "cuántico",
+            "cuántica",
+            "edición genética",
+            "espacio",
+            "marte",
+            "telescopio webb",
+            "agujero negro",
+            "biodiversidad",
+            "ecosistema",
         ]
 
         found_topics = sum(1 for topic in trending_topics if topic in full_text)
@@ -725,7 +781,7 @@ class BasicScorer(AsyncScorer):
         """
         full_text = f"{article.title or ''} {article.summary or ''}".lower()
 
-        # Palabras muy técnicas que pueden alienar audiencia general
+        # Palabras muy técnicas que pueden alienar audiencia general (EN/ES)
         technical_jargon = [
             "methodology",
             "statistical significance",
@@ -736,6 +792,15 @@ class BasicScorer(AsyncScorer):
             "chromatography",
             "spectroscopy",
             "phylogenetic",
+            "metodología",
+            "significancia estadística",
+            "valor p",
+            "análisis multivariado",
+            "fenotipo",
+            "genotipo",
+            "cromatografía",
+            "espectroscopía",
+            "filogenético",
         ]
 
         jargon_count = sum(1 for term in technical_jargon if term in full_text)
@@ -769,6 +834,15 @@ class BasicScorer(AsyncScorer):
             "nobel",
             "award-winning",
             "world-class",
+            "primera vez",
+            "nunca antes",
+            "sin precedentes",
+            "récord",
+            "más grande",
+            "más pequeño",
+            "más rápido",
+            "avance",
+            "revolucionario",
         ]
 
         wow_count = sum(1 for indicator in wow_indicators if indicator in full_text)

@@ -3,6 +3,7 @@ import { runInThisContext } from 'node:vm';
 import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pageSource from '../pages/content.astro?raw';
+import * as sanitize from './sanitize';
 
 const script = pageSource.split('<script>')[1].split('</script>')[0];
 const markup = pageSource.split('<AuthGate>')[1].split('</AuthGate>')[0];
@@ -40,6 +41,7 @@ function article(id: number, refineryId: string | null = `refinery-${id}`): Cont
 function start() {
   mount((name: string) => {
     if (name === '../lib/api') return api;
+    if (name === '../lib/sanitize') return sanitize;
     throw new Error(`Unexpected script import: ${name}`);
   }, {});
 }

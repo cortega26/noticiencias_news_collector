@@ -702,9 +702,27 @@ class DatabaseManager:
     def reject_article_editorially(
         self, article_id: int, *, error_code: str, reason: str
     ) -> bool:
-        return self.articles.reject_article_editorially(
+        result = self.articles.reject_article_editorially(
             article_id, error_code=error_code, reason=reason
         )
+        if result:
+            try:
+                self.lifecycle.record_editorial_decision(
+                    article_id=article_id,
+                    decision_type="critic",
+                    outcome="reject",
+                    reason=reason or None,
+                    decided_at=datetime.now(timezone.utc),
+                    details={"error_code": error_code},
+                )
+            except Exception:
+                logger.exception(
+                    "Dual-write to editorial_decisions failed for editorial rejection "
+                    "of article {} (error_code={}); legacy write already succeeded.",
+                    article_id,
+                    error_code,
+                )
+        return result
 
     def is_article_editorially_rejected(self, article_id: int) -> bool:
         return self.articles.is_article_editorially_rejected(article_id)
@@ -1001,7 +1019,10 @@ class DatabaseManager:
 # ===============================================
 # Esta será nuestra conexión principal que usarán todos los demás módulos
 
+import threading
+
 _db_manager = None
+_db_manager_lock = threading.Lock()
 
 
 def get_database_manager() -> DatabaseManager:
@@ -1012,10 +1033,11 @@ def get_database_manager() -> DatabaseManager:
     exista una conexión a la base de datos en toda la plataforma.
     """
     global _db_manager
-    if _db_manager is None:
-        _db_manager = DatabaseManager()
-    elif _db_manager.SessionLocal is None:
-        # Instance exists but was closed (zombie). Re-initialize.
-        logger.warning("Detectada instancia de DB cerrada. Reinicializando...")
-        _db_manager = DatabaseManager()
-    return _db_manager
+    with _db_manager_lock:
+        if _db_manager is None:
+            _db_manager = DatabaseManager()
+        elif _db_manager.SessionLocal is None:
+            # Instance exists but was closed (zombie). Re-initialize.
+            logger.warning("Detectada instancia de DB cerrada. Reinicializando...")
+            _db_manager = DatabaseManager()
+        return _db_manager

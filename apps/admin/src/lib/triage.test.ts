@@ -6,6 +6,7 @@ import pageSource from '../pages/triage.astro?raw';
 import * as collectPollGuard from './collectPollGuard';
 import * as publishProgress from './publishProgress';
 import * as publishWaiting from './publishWaiting';
+import * as sanitize from './sanitize';
 
 const script = pageSource.split('<script>')[1].split('</script>')[0];
 const markup = pageSource.split('<AuthGate>')[1].split('</AuthGate>')[0];
@@ -68,6 +69,7 @@ function start() {
     if (name === '../lib/collectPollGuard') return collectPollGuard;
     if (name === '../lib/publishProgress') return publishProgress;
     if (name === '../lib/publishWaiting') return publishWaiting;
+    if (name === '../lib/sanitize') return sanitize;
     throw new Error(`Unexpected script import: ${name}`);
   }, {});
 }

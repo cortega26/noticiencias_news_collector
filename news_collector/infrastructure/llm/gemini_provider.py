@@ -68,10 +68,13 @@ class GeminiProvider:
     async def close(self):
         await self.async_client.aclose()
 
-    # ---- URL helpers (key never touches logs) ----
+    # ---- URL & auth helpers (key travels via header, never URL query string) ----
+
+    def _auth_headers(self) -> Dict[str, str]:
+        return {"x-goog-api-key": self.api_key}
 
     def _endpoint_url(self, model: str, endpoint: str = "generateContent") -> str:
-        return f"{self._base_api_url}/models/{model}:{endpoint}?key={self.api_key}"
+        return f"{self._base_api_url}/models/{model}:{endpoint}"
 
     @staticmethod
     def _safe_model_name(model: str) -> str | None:
@@ -124,6 +127,12 @@ class GeminiProvider:
         ]
         return "".join(chunks)
 
+    @staticmethod
+    def _supports_system_instruction(model: str) -> bool:
+        """Gemma models reject Gemini's native systemInstruction field."""
+        name = model.lower().removeprefix("models/")
+        return not name.startswith("gemma")
+
     def _prepare_payload(
         self,
         prompt: str,
@@ -133,9 +142,13 @@ class GeminiProvider:
         thinking_level: Optional[str] = None,
         max_tokens: Optional[int] = None,
     ) -> Dict[str, Any]:
+        resolved_model = self._resolve_model(model)
+        use_native_system = bool(system) and self._supports_system_instruction(
+            resolved_model
+        )
 
         contents = []
-        if system:
+        if system and not use_native_system:
             contents.append(
                 {
                     "role": "user",
@@ -162,10 +175,16 @@ class GeminiProvider:
         effective_level = (
             self._normalize_thinking_level(thinking_level) or self.thinking_level
         )
-        if effective_level and self._supports_thinking(self._resolve_model(model)):
+        if effective_level and self._supports_thinking(resolved_model):
             generation_config["thinkingConfig"] = {"thinkingLevel": effective_level}
 
-        return {"contents": contents, "generationConfig": generation_config}
+        payload: Dict[str, Any] = {
+            "contents": contents,
+            "generationConfig": generation_config,
+        }
+        if use_native_system and system:
+            payload["systemInstruction"] = {"parts": [{"text": system}]}
+        return payload
 
     # ---- Retry helpers ----
 
@@ -174,6 +193,12 @@ class GeminiProvider:
         attempt: int, base: float = 2.0, cap: float = 30.0, jitter: float = 2.0
     ) -> float:
         return exponential_backoff(attempt, base=base, cap=cap, jitter=jitter)
+
+    @staticmethod
+    def _is_non_retryable_4xx(exc: BaseException) -> bool:
+        resp = getattr(exc, "response", None)
+        status = getattr(resp, "status_code", None)
+        return isinstance(status, int) and status in (400, 401, 403, 404, 422)
 
     @staticmethod
     def _is_429(exc: BaseException) -> bool:
@@ -240,7 +265,10 @@ class GeminiProvider:
                 )
                 start = time.time()
                 response = await self.async_client.post(
-                    url, json=payload, timeout=use_timeout
+                    url,
+                    headers=self._auth_headers(),
+                    json=payload,
+                    timeout=use_timeout,
                 )
                 response.raise_for_status()
 
@@ -284,6 +312,8 @@ class GeminiProvider:
                         self.max_retries,
                         safe_msg,
                     )
+                    if self._is_non_retryable_4xx(e):
+                        raise
                     if attempt_num < self.max_retries:
                         delay = self._backoff_delay(attempt_num)
                         await __import__("asyncio").sleep(delay)
@@ -323,7 +353,7 @@ class GeminiProvider:
         endpoint = "streamGenerateContent" if stream else "generateContent"
         url = self._endpoint_url(use_model, endpoint)
         if stream:
-            url += "&alt=sse"
+            url += "?alt=sse"
 
         from news_collector.config import settings
 
@@ -347,7 +377,11 @@ class GeminiProvider:
                     self.max_retries,
                 )
                 response = requests.post(
-                    url, json=payload, stream=stream, timeout=use_timeout
+                    url,
+                    headers=self._auth_headers(),
+                    json=payload,
+                    stream=stream,
+                    timeout=use_timeout,
                 )
                 response.raise_for_status()
 
@@ -389,6 +423,9 @@ class GeminiProvider:
                 if is_rate_limit and breaker.is_open:
                     raise RateLimitError(safe_msg, retry_after=retry_after) from e
 
+                if not is_rate_limit and self._is_non_retryable_4xx(e):
+                    raise
+
                 if attempt_num < self.max_retries:
                     if is_rate_limit:
                         delay = retry_after or self._backoff_delay(attempt_num)
@@ -403,9 +440,11 @@ class GeminiProvider:
         raise RuntimeError("Retry loop exited without producing a response")
 
     def check_health(self, timeout_seconds: float = 5.0) -> tuple[bool, str]:
-        url = f"{self._base_api_url}/models/{self.model}?key={self.api_key}"
+        url = f"{self._base_api_url}/models/{self.model}"
         try:
-            response = requests.get(url, timeout=timeout_seconds)
+            response = requests.get(
+                url, headers=self._auth_headers(), timeout=timeout_seconds
+            )
             if response.status_code == 200:
                 return True, "ok"
             return False, f"http_{response.status_code}"

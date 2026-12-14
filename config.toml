@@ -649,6 +649,7 @@ headline_critic = ["gemini", "groq", "nvidia", "openrouter", "cloudflare"]
 enrichment = ["gemini", "groq", "nvidia", "openrouter", "cloudflare"]
 audience = ["gemini", "opencode_go", "nvidia", "openrouter", "cloudflare"]
 image_brief = ["gemini", "opencode_go", "nvidia", "openrouter", "cloudflare"]
+auditor = ["gemini", "groq", "nvidia", "openrouter", "cloudflare"]
 #
 # Validated 2026-09-19 (JSON mode, Spanish, p50 ~2s vs NIM 4-21s). Skipped
 # (one warning) when GROQ_API_KEY is not set, e.g. in CI.

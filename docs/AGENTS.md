@@ -59,7 +59,7 @@ The backend is not a generic framework. It is a Python pipeline with clear respo
 - `news_collector/enrichment/` and `news_collector/infrastructure/`: external I/O, enrichment strategies, HTTP clients, LLM/provider integrations, proxy/runtime concerns.
 - `news_collector/storage/`: database engines, sessions, ORM models, persistence, and DB analytics.
 - `news_collector/validation/`, `news_collector/scoring/`, `news_collector/taxonomy/`, `news_collector/editorial/`: decision rules and editorial heuristics.
-- `news_collector/logic/workflows/` and `apps/refinery/`: Refinery-specific application flows and UI integration.
+- `news_collector/logic/workflows/`: Refinery-specific application flows and publication orchestration.
 - `news_collector/serving/`: HTTP API surface.
 - `tests/`: architectural proof, regression, property, integration, and security checks.
 
@@ -87,7 +87,7 @@ Rules:
 - Structural mapping between ORM models, raw source payloads, frontend publication payloads, and contracts belongs in `news_collector/contracts/adapters.py` or a clearly named adapter module under `contracts/`.
 - Business rules do not belong in adapters.
 - Validation may happen in adapters; editorial judgment, scoring heuristics, and persistence policy may not.
-- Do not duplicate field-mapping logic in `system/`, `serving/`, `apps/refinery/`, or tests.
+- Do not duplicate field-mapping logic in `system/`, `serving/`, `apps/admin/`, or tests.
 
 Reject in review:
 
@@ -261,7 +261,7 @@ Must not:
 - encode editorial publishing policy
 - duplicate contract adapters
 
-### 3.5 `logic/workflows/` and `apps/refinery/`
+### 3.5 `logic/workflows/`
 
 Must:
 
@@ -271,7 +271,6 @@ Must not:
 
 - become a second home for ad hoc schema definitions
 - bypass contracts because the UI "already knows the shape"
-- use deprecated Streamlit APIs or parameters (e.g., use `width="stretch"` or `width="content"` instead of `use_container_width`)
 
 ### 3.6 `serving/`
 

@@ -210,8 +210,10 @@ def _numeric_specifics(
     for finding in report.findings:
         if finding.severity != ERROR or finding.kind not in _GATED_KINDS:
             continue
-        match = _QUOTED_VALUE_RE.search(finding.detail)
-        value = match.group(1) if match else finding.snippet.strip()
+        value = finding.value.strip() if finding.value else ""
+        if not value:
+            match = _QUOTED_VALUE_RE.search(finding.detail)
+            value = match.group(1) if match else finding.snippet.strip()
         found.append(UnsupportedSpecific(finding.kind, value, finding.field))
     return found
 

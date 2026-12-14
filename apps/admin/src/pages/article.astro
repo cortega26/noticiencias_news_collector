@@ -14,6 +14,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
 
 <script>
   import { clearToken, ConflictError, getArticle, showAuthGate, startPublish } from '../lib/api';
+  import { escapeHtml as esc, safeHttpUrl } from '../lib/sanitize';
   import type { AdminArticleDetail } from '../lib/types';
 
   const root = document.getElementById('detail');
@@ -52,13 +53,6 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     return STATUS_LABEL[key] ?? key;
   }
 
-  function esc(s: string | null | undefined): string {
-    if (s == null) return '';
-    const div = document.createElement('div');
-    div.textContent = String(s);
-    return div.innerHTML;
-  }
-
   async function load() {
     if (!root) return;
     const id = Number(new URLSearchParams(window.location.search).get('id'));
@@ -78,13 +72,18 @@ import AdminLayout from '../layouts/AdminLayout.astro';
       }, []);
       comps.sort((a, b) => b[1] - a[1]);
 
+      const safeArticleUrl = safeHttpUrl(article.url);
       root.innerHTML = `
         <div class="mb-4 flex flex-wrap items-center gap-2">
           <span class="status-pill status-${esc(article.processing_status ?? 'new')}">${statusLabel(article.processing_status)}</span>
           <span class="font-mono text-xs text-ink-400">#${article.id} · ${esc(article.refinery_id ?? 'sin id de refinería')}</span>
           <span class="ml-auto flex flex-wrap items-center gap-2">
             <button id="publish-btn" class="btn-primary" type="button">Publicar</button>
-            <a class="btn-ghost" href="${esc(article.url)}" target="_blank" rel="noopener">Abrir original ↗</a>
+            ${
+              safeArticleUrl
+                ? `<a class="btn-ghost" href="${esc(safeArticleUrl)}" target="_blank" rel="noopener">Abrir original ↗</a>`
+                : `<span class="btn-ghost opacity-50">URL original no válida</span>`
+            }
           </span>
         </div>
         <p id="publish-msg" role="status" aria-live="polite" class="font-mono text-xs text-ink-400"></p>

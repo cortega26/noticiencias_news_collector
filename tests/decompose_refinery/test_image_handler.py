@@ -456,9 +456,16 @@ class TestThirdPartyImagePolicy:
             download_fn=download_fn,
         )
 
-    def test_shipped_allowlist_is_empty(self):
+    def test_shipped_allowlist_contains_only_registered_open_science_hosts(self):
         """Guard against silently widening the policy: hosts need a licence record."""
-        assert SHIPPED_REMOTE_IMAGE_ALLOWLIST == frozenset()
+        assert SHIPPED_REMOTE_IMAGE_ALLOWLIST == frozenset(
+            {
+                "images-assets.nasa.gov",
+                "photojournal.jpl.nasa.gov",
+                "cdn.eso.org",
+                "www.noaa.gov",
+            }
+        )
 
     def test_default_blocks_source_image_and_queues_a_brief(
         self, image_briefs_stub, target_dir

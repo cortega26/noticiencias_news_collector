@@ -819,6 +819,11 @@ class RefineryEngine:
             if isinstance(cache_dir, Path):
                 self.editor.cache_dir = cache_dir
 
+    @staticmethod
+    def _require(condition: bool, message: str) -> None:
+        if not condition:
+            raise RuntimeError(message)
+
     def _process_checkpointed_article(
         self,
         article: dict,
@@ -829,7 +834,10 @@ class RefineryEngine:
     ) -> bool:
         repository = self.checkpoint_repository
         run_id = self.checkpoint_run_id
-        assert repository is not None and run_id is not None
+        self._require(
+            repository is not None and run_id is not None,
+            "Checkpointed article processing requires both checkpoint_repository and checkpoint_run_id",
+        )
         checkpoint = repository.load(run_id, article_id)
         if checkpoint is not None and checkpoint.status == "succeeded":
             return True
@@ -878,7 +886,10 @@ class RefineryEngine:
             if refinement is None:
                 return False
             refined_content, grounding_notes = refinement
-            assert isinstance(self._prepared_draft, EditorialDraft)
+            self._require(
+                isinstance(self._prepared_draft, EditorialDraft),
+                "Editorial refinement succeeded without producing a sealed EditorialDraft",
+            )
             draft = self._prepared_draft
             identity = self._finalize_output_identity(
                 article_id, refined_content, identity, posts_dir, run
@@ -911,7 +922,10 @@ class RefineryEngine:
             ),
             succeeded=bool,
         ):
-            assert self._last_waiting is not None
+            self._require(
+                self._last_waiting is not None,
+                "Image resolution deferred publication without recording waiting metadata",
+            )
             repository.save(
                 run_id,
                 checkpoint.model_copy(
@@ -1380,13 +1394,21 @@ class RefineryEngine:
         # computation over the refined body, advisory only — it never blocks.
         # The stage persists in the attempt summary (visible via the publish
         # status API) so editors can track legibility per article.
-        readability = analyze_body_readability(refined_content)
-        logger.info(
-            f"Readability: IFSZ={readability.ifsz} ({readability.grade}), "
-            f"suitability={readability.suitability} over "
-            f"{readability.words} words / {readability.sentences} sentences."
-        )
-        run.record_stage("readability", True, **readability.stage_details())
+        try:
+            readability = analyze_body_readability(refined_content)
+        except Exception as err:
+            logger.warning(
+                "Readability analysis failed (fail-open, continuing): {}",
+                err,
+            )
+            run.record_stage("readability", True, skipped_reason="checker_error")
+        else:
+            logger.info(
+                f"Readability: IFSZ={readability.ifsz} ({readability.grade}), "
+                f"suitability={readability.suitability} over "
+                f"{readability.words} words / {readability.sentences} sentences."
+            )
+            run.record_stage("readability", True, **readability.stage_details())
 
         # Deterministic voice-tic lint + health guarantee-language check
         # (spec-editorial-quality-lifts L3/L4): pure computation over the
@@ -1416,34 +1438,52 @@ class RefineryEngine:
         checker defects as invisible, mirroring the grounding stage).
         """
         article_id = article.get("id")
-        tics = check_voice_tics(refined_content)
-        if tics:
+        try:
+            tics = check_voice_tics(refined_content)
+        except Exception as err:
             logger.warning(
-                f"Voice tics [{article_id}]: "
-                + "; ".join(f"{t.code}x{t.count}" for t in tics)
+                "Voice-tic lint failed for [{}] (fail-open, continuing): {}",
+                article_id,
+                err,
             )
-        run.record_stage(
-            "voice_tics",
-            True,
-            findings=len(tics),
-            codes=[t.code for t in tics],
-        )
-        guarantees = find_guarantee_language(
-            refined_content,
-            category=article.get("category"),
-            metadata_category=article.get("metadata_category"),
-        )
-        if guarantees:
+            run.record_stage("voice_tics", True, skipped_reason="checker_error")
+        else:
+            if tics:
+                logger.warning(
+                    f"Voice tics [{article_id}]: "
+                    + "; ".join(f"{t.code}x{t.count}" for t in tics)
+                )
+            run.record_stage(
+                "voice_tics",
+                True,
+                findings=len(tics),
+                codes=[t.code for t in tics],
+            )
+        try:
+            guarantees = find_guarantee_language(
+                refined_content,
+                category=article.get("category"),
+                metadata_category=article.get("metadata_category"),
+            )
+        except Exception as err:
             logger.warning(
-                f"Health guarantees [{article_id}]: "
-                + "; ".join(f"{g.code}x{g.count}" for g in guarantees)
+                "Health-guarantee check failed for [{}] (fail-open, continuing): {}",
+                article_id,
+                err,
             )
-        run.record_stage(
-            "health_guarantees",
-            True,
-            findings=len(guarantees),
-            codes=[g.code for g in guarantees],
-        )
+            run.record_stage("health_guarantees", True, skipped_reason="checker_error")
+        else:
+            if guarantees:
+                logger.warning(
+                    f"Health guarantees [{article_id}]: "
+                    + "; ".join(f"{g.code}x{g.count}" for g in guarantees)
+                )
+            run.record_stage(
+                "health_guarantees",
+                True,
+                findings=len(guarantees),
+                codes=[g.code for g in guarantees],
+            )
 
     def _enforce_publication_gates(
         self,

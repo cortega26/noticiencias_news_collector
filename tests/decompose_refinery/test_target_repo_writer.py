@@ -82,7 +82,7 @@ class TestWriteArticle:
         block (plan social-distribution §9); the body is preserved verbatim.
         """
         with patch(
-            "apps.refinery.published_content.prune_hero_placeholder_allowlist_for_post",
+            "news_collector.logic.workflows.published_content.prune_hero_placeholder_allowlist_for_post",
             return_value=False,
         ):
             result = writer.write_article(
@@ -103,7 +103,7 @@ class TestWriteArticle:
     def test_write_02_manifest_updated_after_write(self, writer, posts_dir, target_dir):
         """WRITE-02: write_article calls update_manifest after writing the file."""
         with patch(
-            "apps.refinery.published_content.prune_hero_placeholder_allowlist_for_post",
+            "news_collector.logic.workflows.published_content.prune_hero_placeholder_allowlist_for_post",
             return_value=False,
         ):
             writer.write_article(
@@ -285,7 +285,7 @@ SOURCE_URL = "https://www.nature.com/articles/s41586-024-00001-2"
 
 def _write(writer, posts_dir, target_dir, *, filename, content, article_id):
     with patch(
-        "apps.refinery.published_content.prune_hero_placeholder_allowlist_for_post",
+        "news_collector.logic.workflows.published_content.prune_hero_placeholder_allowlist_for_post",
         return_value=False,
     ):
         return writer.write_article(

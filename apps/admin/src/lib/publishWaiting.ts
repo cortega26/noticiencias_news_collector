@@ -1,5 +1,5 @@
 /** Publication-specific waiting presentation. Used by the triage polling owner. */
-import { escapeHtml } from './imageDesk';
+import { escapeHtml, safeHttpUrl } from './sanitize';
 import type { AdminPublishBatchItem, AdminPublishStatus } from './types';
 
 export function isPublishActive(status: AdminPublishStatus['status']): boolean {
@@ -32,10 +32,12 @@ export function renderPublishItems(items: unknown): string {
       if (item.status === 'waiting_for_image') {
         return `#${id} · ${imageDependency(item.image_reason, item.image_brief_slug)}`;
       }
-      if (item.status === 'succeeded')
-        return item.pr_url
-          ? `#${id} · <a class="text-amber-400 underline" href="${escapeHtml(item.pr_url)}" target="_blank" rel="noopener">PR abierto</a>`
+      if (item.status === 'succeeded') {
+        const safeUrl = safeHttpUrl(item.pr_url);
+        return safeUrl
+          ? `#${id} · <a class="text-amber-400 underline" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener">PR abierto</a>`
           : `#${id} · Envío completado sin URL de PR`;
+      }
       return `#${id} · ${escapeHtml(item.failure_class ?? item.message ?? 'Error editorial')}`;
     })
     .join('<br>');

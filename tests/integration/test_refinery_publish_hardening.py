@@ -4,9 +4,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from apps.refinery.main import _load_export_articles
 from news_collector.config.sources import ALL_SOURCES
 from news_collector.contracts.collector import CollectorArticleModel
+from news_collector.logic.workflows.publication_pipeline import _load_export_articles
 from news_collector.logic.workflows.refinery_engine import RefineryEngine
 
 

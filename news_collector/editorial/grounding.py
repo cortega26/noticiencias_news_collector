@@ -263,6 +263,7 @@ class GroundingFinding:
     field: str
     snippet: str
     detail: str = ""
+    value: str = ""
 
     def as_dict(self) -> Dict[str, str]:
         return {
@@ -455,6 +456,7 @@ def _check_numbers(
                 field_name,
                 _snippet(text, pos),
                 f"la cifra «{raw}» no aparece en la fuente",
+                value=raw,
             )
         )
     return out
@@ -488,6 +490,7 @@ def _check_vague(field_name: str, text: str, source: str) -> List[GroundingFindi
                     field_name,
                     _snippet(text, m.start()),
                     f"«{m.group(0)}» sin cantidad equivalente en la fuente",
+                    value=m.group(0),
                 )
             )
     return out

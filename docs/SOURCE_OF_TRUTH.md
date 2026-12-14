@@ -22,7 +22,7 @@ This repo owns:
 - enrichment
 - scoring, validation, taxonomy, and editorial policy
 - persistence and API serving
-- Astro admin UI (`apps/admin/`), legacy Streamlit compatibility (`apps/refinery/`), and publication orchestration
+- Astro admin UI (`apps/admin/`) and publication orchestration
 - the mirrored frontend publication contract
 
 This repo does not own:
@@ -84,10 +84,6 @@ The supported source order is:
 2. `config.toml`
 3. repo-root `.env`
 4. process environment
-
-`apps/refinery/.env` is a deprecated legacy file and is not a runtime source of truth.
-If it exists, it must be treated as ignored migration debt, not as an active override
-layer.
 
 ### Typed boundaries are the norm
 

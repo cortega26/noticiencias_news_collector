@@ -45,19 +45,13 @@ import AdminLayout from '../layouts/AdminLayout.astro';
 
 <script>
   import { clearToken, getQualityRecent, showAuthGate } from '../lib/api';
+  import { escapeHtml as esc, safeHttpUrl } from '../lib/sanitize';
   import type { AdminQualityRecentEnvelope, AdminQualityRunItem } from '../lib/types';
 
   const rowsEl = document.getElementById('rows');
   const emptyEl = document.getElementById('empty');
   const metaEl = document.getElementById('meta');
   const toastEl = document.getElementById('toast');
-
-  function esc(s: unknown): string {
-    if (s == null) return '';
-    const div = document.createElement('div');
-    div.textContent = String(s);
-    return div.innerHTML;
-  }
 
   function showToast(message: string, kind: 'ok' | 'err' = 'ok') {
     if (!toastEl) return;
@@ -95,7 +89,10 @@ import AdminLayout from '../layouts/AdminLayout.astro';
 
   function outcomeCell(run: AdminQualityRunItem): string {
     if (run.pr_url) {
-      return `<a class="font-mono text-xs text-amber-400 underline" href="${esc(run.pr_url)}" target="_blank" rel="noopener">PR ↗</a>`;
+      const safePrUrl = safeHttpUrl(run.pr_url);
+      return safePrUrl
+        ? `<a class="font-mono text-xs text-amber-400 underline" href="${esc(safePrUrl)}" target="_blank" rel="noopener">PR ↗</a>`
+        : `<span class="font-mono text-xs text-ink-400">PR (URL no válida)</span>`;
     }
     if (run.failure_class || run.status === 'failed') {
       const label = run.failure_class ?? run.status;
