@@ -74,6 +74,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     showAuthGate,
     unpublishArticle,
   } from '../lib/api';
+  import { escapeHtml as esc } from '../lib/sanitize';
   import type { AdminBulkResetResult, AdminContentEnvelope } from '../lib/types';
 
   const rowsEl = document.getElementById('rows');
@@ -91,13 +92,6 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   const NO_REFINERY_ID_TITLE = 'Requiere refinery_id para despublicar desde el panel';
   let content: AdminContentEnvelope = { source_label: '', freshness_label: '', articles: [] };
   const selected = new Set<string>();
-
-  function esc(s: unknown): string {
-    if (s == null) return '';
-    const div = document.createElement('div');
-    div.textContent = String(s);
-    return div.innerHTML;
-  }
 
   function showToast(message: string, kind: 'ok' | 'err' = 'ok') {
     if (!toastEl) return;

@@ -30,18 +30,12 @@ import AdminLayout from '../layouts/AdminLayout.astro';
 
 <script>
   import { clearToken, getAnalytics, showAuthGate } from '../lib/api';
+  import { escapeHtml as esc } from '../lib/sanitize';
 
   const kpisEl = document.getElementById('kpis');
   const topEl = document.getElementById('top-sources');
   const distEl = document.getElementById('dist');
   const asOfEl = document.getElementById('as-of');
-
-  function esc(s: unknown): string {
-    if (s == null) return '';
-    const div = document.createElement('div');
-    div.textContent = String(s);
-    return div.innerHTML;
-  }
 
   async function load() {
     try {

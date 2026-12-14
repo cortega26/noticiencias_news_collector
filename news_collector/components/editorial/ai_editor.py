@@ -3186,8 +3186,25 @@ class EditorAgent:
                 return None
             return cached_translation
 
+        def _atomic_write_cache(path: Path, text: str) -> None:
+            import contextlib
+            import tempfile
+
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=f".{path.name}.", dir=str(path.parent)
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                os.replace(tmp_name, path)
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp_name)
+                raise
+
         def _persist_translation_cache(text: str) -> None:
-            cache_s1.write_text(text, encoding="utf-8")
+            _atomic_write_cache(cache_s1, text)
 
         translated_draft = run_cached_stage(
             EditorialStage.TRANSLATION,
@@ -3266,11 +3283,11 @@ class EditorAgent:
                     return  # A skipped review must never create a successful checkpoint.
                 # Persist critic pass checkpoint to avoid re-running on resume
                 try:
-                    cache_s2_5.write_text(
+                    _atomic_write_cache(
+                        cache_s2_5,
                         json.dumps(
                             {"content_sha256": editorial_text_sha256(final_content)}
                         ),
-                        encoding="utf-8",
                     )
                 except Exception as _e:
                     logger.warning(f"Failed to persist critic checkpoint: {_e}")
@@ -3377,7 +3394,8 @@ class EditorAgent:
 
             def _persist_editorial_review_artifact() -> None:
                 try:
-                    cache_s2_6.write_text(
+                    _atomic_write_cache(
+                        cache_s2_6,
                         json.dumps(
                             {
                                 "content_sha256": editorial_text_sha256(final_content),
@@ -3385,7 +3403,6 @@ class EditorAgent:
                             },
                             ensure_ascii=False,
                         ),
-                        encoding="utf-8",
                     )
                 except Exception as _e:
                     logger.warning(
@@ -3585,9 +3602,9 @@ class EditorAgent:
 
             def _persist_enrichment_cache(fields: dict) -> None:
                 try:
-                    cache_s4.write_text(
+                    _atomic_write_cache(
+                        cache_s4,
                         json.dumps(fields, ensure_ascii=False),
-                        encoding="utf-8",
                     )
                 except Exception as _e:
                     logger.warning(f"Failed to persist enrichment cache: {_e}")

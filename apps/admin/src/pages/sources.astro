@@ -131,6 +131,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
     toggleSource,
     upsertSource,
   } from '../lib/api';
+  import { escapeHtml as esc } from '../lib/sanitize';
   import type { AdminSourceListItem } from '../lib/types';
 
   const rowsEl = document.getElementById('rows');
@@ -140,13 +141,6 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   const editorEl = document.getElementById('editor');
   const editorTitleEl = document.getElementById('editor-title');
   const editorErrorEl = document.getElementById('editor-error');
-
-  function esc(s: unknown): string {
-    if (s == null) return '';
-    const div = document.createElement('div');
-    div.textContent = String(s);
-    return div.innerHTML;
-  }
 
   function showToast(message: string, kind: 'ok' | 'err' = 'ok') {
     if (!toastEl) return;

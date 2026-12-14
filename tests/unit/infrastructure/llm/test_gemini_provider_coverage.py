@@ -102,7 +102,9 @@ def test_model_resolution_and_urls():
     assert p._resolve_model("gemini-x:tag") == "gemini-x"
     # a foreign constructor model no longer sticks (it used to 404 every call)
     assert _provider(model="llama3")._resolve_model(None) == "gemini-2.5-flash"
-    assert p._endpoint_url("m").endswith("/models/m:generateContent?key=k")
+    assert p._endpoint_url("m").endswith("/models/m:generateContent")
+    assert "?key=" not in p._endpoint_url("m")
+    assert p._auth_headers() == {"x-goog-api-key": "k"}
 
 
 def test_prepare_payload_variants():
@@ -111,8 +113,13 @@ def test_prepare_payload_variants():
     assert plain["contents"][0]["parts"][0]["text"] == "hola"
     assert "responseMimeType" not in plain["generationConfig"]
     withsys = p._prepare_payload("hola", "sé breve", json_mode=True)
-    assert "System Instruction: sé breve" in withsys["contents"][0]["parts"][0]["text"]
+    assert withsys["systemInstruction"] == {"parts": [{"text": "sé breve"}]}
+    assert withsys["contents"][0]["parts"][0]["text"] == "hola"
     assert withsys["generationConfig"]["responseMimeType"] == "application/json"
+
+    gemma_sys = _provider(model="gemma-3-27b-it")._prepare_payload("hola", "sé breve")
+    assert "systemInstruction" not in gemma_sys
+    assert "System Instruction: sé breve" in gemma_sys["contents"][0]["parts"][0]["text"]
 
     configured = _provider(
         model="gemini-4-hydrogen", thinking_level="low", max_tokens=4096

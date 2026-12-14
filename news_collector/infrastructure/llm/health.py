@@ -196,6 +196,35 @@ class OpenAICompatHealthChecker(LLMHealthChecker):
         )
 
 
+class CompositeHealthChecker(LLMHealthChecker):
+    """Probe multiple configured providers; stay healthy if any provider passes."""
+
+    def __init__(self, checkers: list[LLMHealthChecker]):
+        self._checkers = list(checkers)
+
+    def check(self, config: Any, logger: Any) -> HealthResult:
+        warnings: list[str] = []
+        last_error: str | None = None
+        for checker in self._checkers:
+            result = checker.check(config, logger)
+            if result.healthy:
+                if warnings:
+                    joined = "; ".join(warnings)
+                    return HealthResult(healthy=True, warning=joined)
+                return result
+            if result.warning:
+                warnings.append(result.warning)
+            if result.error:
+                last_error = result.error
+        joined_error = "; ".join(warnings) if warnings else last_error
+        return HealthResult(
+            healthy=False,
+            disable_llm=True,
+            error=joined_error or "All configured LLM providers failed health checks",
+            warning=joined_error,
+        )
+
+
 def _has_usable_endpoint(config: Any) -> bool:
     from news_collector.infrastructure.llm.factory import resolve_secret
 
@@ -206,16 +235,26 @@ def _has_usable_endpoint(config: Any) -> bool:
 
 
 def resolve_health_checker(config: Any) -> LLMHealthChecker | None:
-    """Return the appropriate checker for the active provider configuration."""
-    nvidia_api_key = getattr(getattr(config, "nvidia", None), "api_key", None)
-    if nvidia_api_key:
-        return NvidiaHealthChecker()
+    """Return a health checker covering all configured LLM providers.
 
+    When multiple cloud/endpoint providers are configured (e.g. Gemini primary
+    plus NVIDIA fallback), probe them in priority order so an outage on a
+    fallback provider never disables the entire multi-provider chain.
+    """
+    checkers: list[LLMHealthChecker] = []
     gemini_api_key = getattr(getattr(config, "gemini", None), "api_key", None)
+    nvidia_api_key = getattr(getattr(config, "nvidia", None), "api_key", None)
+    has_endpoints = _has_usable_endpoint(config)
+
     if gemini_api_key:
-        return GeminiHealthChecker()
+        checkers.append(GeminiHealthChecker())
+    if has_endpoints:
+        checkers.append(OpenAICompatHealthChecker())
+    if nvidia_api_key:
+        checkers.append(NvidiaHealthChecker())
 
-    if _has_usable_endpoint(config):
-        return OpenAICompatHealthChecker()
-
+    if len(checkers) > 1:
+        return CompositeHealthChecker(checkers)
+    if len(checkers) == 1:
+        return checkers[0]
     return OllamaHealthChecker()

@@ -180,13 +180,27 @@ class NvidiaProvider:
         )
 
         self._endpoint_url = f"{self.base_url}{_CHAT_COMPLETIONS_PATH}"
-        self.async_client = httpx.AsyncClient(timeout=timeout)
+        self._async_client: Optional[httpx.AsyncClient] = None
         self._state = _get_degradation_state(
             f"{self.base_url}|{self.model}", self.degraded_window_size
         )
 
+    @property
+    def async_client(self) -> httpx.AsyncClient:
+        if self._async_client is None or getattr(
+            self._async_client, "is_closed", False
+        ):
+            self._async_client = httpx.AsyncClient(timeout=self.timeout)
+        return self._async_client
+
+    @async_client.setter
+    def async_client(self, value: Optional[httpx.AsyncClient]) -> None:
+        self._async_client = value
+
     async def close(self) -> None:
-        await self.async_client.aclose()
+        if self._async_client is not None:
+            await self._async_client.aclose()
+            self._async_client = None
 
     # ---- Model helpers ----
 
@@ -431,17 +445,13 @@ class NvidiaProvider:
                     self.max_retries,
                 )
                 start = time.time()
-                async_client = httpx.AsyncClient(timeout=use_timeout)
-                try:
-                    response = await async_client.post(
-                        self._endpoint_url,
-                        headers=self._auth_headers(),
-                        json=payload,
-                        timeout=use_timeout,
-                    )
-                    response.raise_for_status()
-                finally:
-                    await async_client.aclose()
+                response = await self.async_client.post(
+                    self._endpoint_url,
+                    headers=self._auth_headers(),
+                    json=payload,
+                    timeout=use_timeout,
+                )
+                response.raise_for_status()
 
                 data = response.json()
                 text = self._extract_text(data)

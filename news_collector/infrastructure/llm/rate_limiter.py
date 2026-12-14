@@ -94,6 +94,7 @@ class CircuitBreaker:
         self._lock = threading.Lock()
         self._threshold = threshold
         self._cooldown = cooldown
+        self._active_cooldown = cooldown
         self._consecutive_failures: int = 0
         self._state: str = CircuitState.CLOSED
         self._opened_at: float = 0.0
@@ -103,7 +104,7 @@ class CircuitBreaker:
         with self._lock:
             if (
                 self._state == CircuitState.OPEN
-                and time.monotonic() - self._opened_at >= self._cooldown
+                and time.monotonic() - self._opened_at >= self._active_cooldown
             ):
                 self._state = CircuitState.HALF_OPEN
                 logger.info(
@@ -118,6 +119,7 @@ class CircuitBreaker:
     def record_success(self) -> None:
         with self._lock:
             self._consecutive_failures = 0
+            self._active_cooldown = self._cooldown
             if self._state != CircuitState.CLOSED:
                 logger.info("LLM circuit breaker -> CLOSED (success recorded)")
             self._state = CircuitState.CLOSED
@@ -129,6 +131,7 @@ class CircuitBreaker:
                 cooldown = (
                     retry_after if retry_after and retry_after > 0 else self._cooldown
                 )
+                self._active_cooldown = cooldown
                 self._state = CircuitState.OPEN
                 self._opened_at = time.monotonic()
                 logger.warning(
@@ -144,6 +147,7 @@ class CircuitBreaker:
     def reset(self) -> None:
         with self._lock:
             self._consecutive_failures = 0
+            self._active_cooldown = self._cooldown
             self._state = CircuitState.CLOSED
             self._opened_at = 0.0
 
