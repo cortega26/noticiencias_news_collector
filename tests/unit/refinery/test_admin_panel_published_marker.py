@@ -13,7 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
-from apps.refinery import published_content
+from news_collector.logic.workflows import published_content
 
 
 class _FakeArticle:
@@ -38,7 +38,7 @@ def test_resolve_published_refinery_ids_returns_manifest_ids(tmp_path: Path):
     )
 
     with patch(
-        "apps.refinery.published_content.resolve_published_content_snapshot",
+        "news_collector.logic.workflows.published_content.resolve_published_content_snapshot",
         return_value=snapshot,
     ):
         result = published_content.resolve_published_refinery_ids(
@@ -65,7 +65,7 @@ def test_resolve_published_refinery_ids_empty_without_target_url(tmp_path: Path)
 
 def test_resolve_published_refinery_ids_best_effort_on_error(tmp_path: Path):
     with patch(
-        "apps.refinery.published_content.resolve_published_content_snapshot",
+        "news_collector.logic.workflows.published_content.resolve_published_content_snapshot",
         side_effect=RuntimeError("clone failed"),
     ):
         result = published_content.resolve_published_refinery_ids(

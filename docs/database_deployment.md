@@ -31,9 +31,8 @@ make migrate
 ```
 
 The revision checker reads migration state without applying migrations.
-`make migrate` applies them to the configured database. `make refinery`
-invokes migrations before the legacy UI; `make admin` and `make serve` do not
-have that Make prerequisite, so migrate explicitly during setup/deployment.
+`make migrate` applies them to the configured database. `make admin` and `make serve`
+do not run migrations automatically, so migrate explicitly during setup/deployment.
 
 `tests/test_database_migrations.py` covers disposable SQLite upgrades,
 idempotence, model/schema parity and supported downgrade roundtrips. Its

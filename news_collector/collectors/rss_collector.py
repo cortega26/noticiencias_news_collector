@@ -152,16 +152,6 @@ class RSSCollector(BaseCollector):
         """Helper to fetch using robust client."""
         return self.client.get(feed_url, headers=request_headers)
 
-    # ... (collect_from_source logic mostly remains, but we need to update the fetching parts) ...
-    # Wait, I cannot easily replace the ENTIRE logic in one go without errors.
-    # I should target the SPECIFIC blocks that do fetching.
-
-    # 1. Update _fetch_feed to use self.client.get
-    # 2. Update the full text fetch loop to use self.client.get and check fetch_mode
-
-    # Let's perform surgical edits using multi_replace first.
-    # I will cancel this Replace and use MultiReplace.
-
     def collect_from_source(  # noqa: C901
         self, source_id: str, source_config: Dict[str, Any]
     ) -> Dict[str, Any]:

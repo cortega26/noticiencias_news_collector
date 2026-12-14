@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-13T18:43:29.460935+00:00",
+  "generated_at": "2026-12-13T23:32:23.396015+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -48,8 +48,7 @@
     ],
     "alembic.ini": null,
     "apps/": [
-      "admin",
-      "refinery"
+      "admin"
     ],
     "archive/": [
       "082-pending-plans-review-handoff",
@@ -191,8 +190,7 @@
     "noticiencias/": [
       "__init__.py",
       "config_manager.py",
-      "config_schema.py",
-      "gui_config.py"
+      "config_schema.py"
     ],
     "openai_debug.html": null,
     "output/": [
@@ -353,6 +351,7 @@
       "259",
       "260",
       "261",
+      "262",
       "README.md",
       "ROADMAP.md",
       "archive",
@@ -371,7 +370,6 @@
       "ops",
       "perf"
     ],
-    "requirements-refinery.lock": null,
     "requirements-security.lock": null,
     "requirements-semgrep.lock": null,
     "requirements.lock": null,
@@ -577,7 +575,6 @@
       "test_source_reliability.py",
       "test_terminology.py",
       "test_text_cleaner.py",
-      "test_ui_contracts.py",
       "test_url_canonicalizer.py",
       "test_utils_security.py",
       "test_validation_loop.py",
@@ -587,11 +584,6 @@
       "tools",
       "unit",
       "validation"
-    ],
-    "tests_refinery/": [
-      "conftest.py",
-      "test_admin_panel_characterization.py",
-      "test_admin_panel_weights.py"
     ],
     "todo-admin-api-surface.md": null,
     "todo-admin-stack-ports.md": null,
@@ -621,7 +613,6 @@
       "audit_to_issues.sh",
       "check_makefile_tabs.py",
       "ci",
-      "config_editor.py",
       "diagnose_feeds.py",
       "diagnose_refinery_path.py",
       "editorial_eval",
@@ -646,10 +637,6 @@
       "description": "Run the collector locally"
     },
     {
-      "target": "bootstrap-refinery",
-      "description": "Provision refinery environment"
-    },
-    {
       "target": "bootstrap-security",
       "description": "Provision isolated semgrep tool environment"
     },
@@ -660,14 +647,6 @@
     {
       "target": "migrate",
       "description": "Run database migrations (up to head)"
-    },
-    {
-      "target": "refinery",
-      "description": "Launch the Refinery Admin Panel (Streamlit UI) in isolated env"
-    },
-    {
-      "target": "test-refinery",
-      "description": "Run AppTest-based characterization tests for the Refinery admin panel (isolated env)"
     },
     {
       "target": "serve",
@@ -891,7 +870,7 @@
     },
     {
       "target": "security-dev",
-      "description": "Run security audit on dev and refinery environments"
+      "description": "Run security audit on dev environment"
     },
     {
       "target": "audit-issues",
@@ -912,10 +891,6 @@
     {
       "target": "audit-todos-check",
       "description": "Run PR-scoped placeholder audit with SARIF + comment artifacts"
-    },
-    {
-      "target": "config-gui",
-      "description": "Launch the desktop configuration editor"
     },
     {
       "target": "config-set",
@@ -1000,10 +975,6 @@
     {
       "target": "audit-placeholders",
       "description": "Alias: diff-aware placeholder audit (CONTRIBUTING entry point)"
-    },
-    {
-      "target": "check-deprecated",
-      "description": "Check for deprecated Streamlit arguments"
     }
   ],
   "dependencies": {
@@ -1150,7 +1121,6 @@
     "CONTRIBUTING.md",
     "README.md",
     "SECURITY.md",
-    "apps/refinery/config/editor_formatting.md",
     "archive/082-pending-plans-review-handoff/spec.md",
     "archive/082-pending-plans-review-handoff/todo.md",
     "archive/083-codex-p1-uncertainty-overclaim/spec.md",
@@ -1668,6 +1638,8 @@
     "plans/260/todo.md",
     "plans/261/spec.md",
     "plans/261/todo.md",
+    "plans/262/spec.md",
+    "plans/262/todo.md",
     "plans/README.md",
     "plans/ROADMAP.md",
     "plans/archive/001-externalize-committed-secrets.md",

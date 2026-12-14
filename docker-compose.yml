@@ -4,35 +4,6 @@ services:
   # ----------------------------------------------------------------------------
   # Application Services
   # ----------------------------------------------------------------------------
-  refinery:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: refinery
-    container_name: noticiencias-refinery
-    # Installing in editable mode inside container entrypoint for dev experience,
-    # or rely on what's installed in the image.
-    # Since we copy source in Dockerfile, we don't strictly *need* -e . unless developing.
-    # For production-like consistency, we use the installed package.
-    command: sh -c "python -m streamlit run apps/refinery/admin_panel.py --server.port 8501 --server.address 0.0.0.0"
-    volumes:
-      - .:/app
-    ports:
-      - "127.0.0.1:8501:8501"
-    environment:
-      - PYTHONPATH=/app
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-noticiencias}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-news_db}
-      - DATABASE_DRIVER=postgresql
-      - POSTGRES_USER=${POSTGRES_USER:-noticiencias}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-      - POSTGRES_DB=${POSTGRES_DB:-news_db}
-      - POSTGRES_HOST=db
-      - POSTGRES_PORT=5432
-    depends_on:
-      db:
-        condition: service_healthy
-    profiles: ["app"]
-
   collector:
     build:
       context: .

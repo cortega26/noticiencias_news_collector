@@ -13,7 +13,7 @@ It intentionally distinguishes current behavior from desired future hardening.
 
 | Flow | Producer | Consumer | Contract / Artifact | Current behavior |
 | --- | --- | --- | --- | --- |
-| Collection export | `news_collector/system/reporting.py` and collector entrypoints | `apps/refinery/main.py` | `ExportContractV2` from `news_collector/contracts/export.py` | `schema_version: 2` is the preferred path; legacy `schema_version: 1` is still tolerated with warnings |
+| Collection export | `news_collector/system/reporting.py` and collector entrypoints | `news_collector/logic/workflows/publication_pipeline.py` | `ExportContractV2` from `news_collector/contracts/export.py` | `schema_version: 2` is the preferred path; legacy `schema_version: 1` is still tolerated with warnings |
 | Scoring boundary | workflow/system code | scoring modules | `ArticleScoringData`, `ScoringInputModel` | adapter-owned mapping in `news_collector/contracts/adapters.py` |
 | Validation boundary | workflow/system code | validation modules | `ArticleValidationPayload` | adapter-owned mapping in `news_collector/contracts/adapters.py` |
 | Editorial preparation checkpoint | `EditorAgent.prepare_article()` and Refinery workflow | durable publication recovery | `EditorialDraft`, `PublicationCheckpoint`, `PublicationItemOutcome` | backend-only draft and original source snapshot; media is resolved before creating an `AstroPost` |
@@ -31,7 +31,7 @@ It intentionally distinguishes current behavior from desired future hardening.
 
 ### Current Compatibility
 
-- `apps/refinery/main.py` still supports legacy export payloads and missing/invalid `schema_version` through compatibility handling
+- `news_collector/logic/workflows/publication_pipeline.py` still supports legacy export payloads and missing/invalid `schema_version` through compatibility handling
 - this is real compatibility surface, not a theoretical note
 
 ### Current Failure Semantics

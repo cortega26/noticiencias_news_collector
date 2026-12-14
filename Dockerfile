@@ -40,18 +40,3 @@ ENV COLLECTION_INTERVAL_SECONDS=600
 
 # Entrypoint — preferred CLI entrypoint (see README.md "Preferred Entry Points")
 CMD ["python", "scripts/run_collector.py"]
-
-# Optional legacy Refinery UI: install its pinned dependencies without
-# changing the default collector image or its dependency set.
-FROM base AS refinery
-USER root
-COPY requirements-refinery.lock ./
-COPY scripts/patch_scrapling_metadata.py /tmp/patch_scrapling_metadata.py
-RUN pip install --no-cache-dir --no-deps --require-hashes -r requirements-refinery.lock \
- && pip uninstall -y orjson \
- && python /tmp/patch_scrapling_metadata.py \
- && rm /tmp/patch_scrapling_metadata.py
-USER appuser
-
-# Preserve the historical default build target (the collector image above).
-FROM base

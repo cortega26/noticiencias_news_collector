@@ -1,7 +1,6 @@
-.PHONY: bootstrap lint lint-fix fix-makefile-tabs type typecheck coverage-full test test-all test-integration test-e2e e2e perf audit security build clean help bump-version audit-todos audit-todos-baseline audit-todos-check docs-api docs format audit-issues config-docs config-docs-check docs-config-fields bootstrap-refinery test-refinery bootstrap-security docs-check docs-review toolchain-check lock-parity-check lint-imports deps-check test-parallel test-audit weak-tests-baseline weak-tests-check editorial-eval-install editorial-eval-replay
+.PHONY: bootstrap lint lint-fix fix-makefile-tabs type typecheck coverage-full test test-all test-integration test-e2e e2e perf audit security build clean help bump-version audit-todos audit-todos-baseline audit-todos-check docs-api docs format audit-issues config-docs config-docs-check docs-config-fields bootstrap-security docs-check docs-review toolchain-check lock-parity-check lint-imports deps-check test-parallel test-audit weak-tests-baseline weak-tests-check editorial-eval-install editorial-eval-replay
 
 VENV ?= .venv
-VENV_REFINERY ?= .venv-refinery
 VENV_SECURITY ?= .venv-security
 ifeq ($(OS),Windows_NT)
 BIN_DIR := Scripts
@@ -24,10 +23,6 @@ PDOC := $(PYTHON_BIN) -m pdoc
 PIP_AUDIT := $(PYTHON_BIN) -m pip_audit
 BANDIT := $(PYTHON_BIN) -m bandit
 SEMGREP := $(VENV_SECURITY)/$(BIN_DIR)/semgrep
-
-# Refinery Environment
-PIP_REFINERY := $(VENV_REFINERY)/$(BIN_DIR)/pip
-PYTHON_REFINERY := $(VENV_REFINERY)/$(BIN_DIR)/python
 
 # Security tool Environment (semgrep is a pinned tool, not an audited dependency)
 PYTHON_SECURITY := $(VENV_SECURITY)/$(BIN_DIR)/python
@@ -56,7 +51,6 @@ BANDIT_REPORT := $(SECURITY_DIR)/bandit.json
 GITLEAKS_REPORT := $(SECURITY_DIR)/gitleaks.json
 SECURITY_STATUS := $(SECURITY_DIR)/status.json
 BOOTSTRAP_STAMP := $(VENV)/.bootstrap-complete
-BOOTSTRAP_REFINERY_STAMP := $(VENV_REFINERY)/.bootstrap-complete
 BOOTSTRAP_SECURITY_STAMP := $(VENV_SECURITY)/.bootstrap-complete
 
 CONFIG_FILE ?= $(CURDIR)/config.toml
@@ -108,21 +102,6 @@ $(BOOTSTRAP_STAMP): requirements.lock requirements-security.lock
 	@$(PYTHON_BIN) -c "import pytest, mypy, ruff, black, isort; print('[bootstrap] Key packages verified')" || { echo "[bootstrap] Package verification failed"; exit 1; }
 	@touch $(BOOTSTRAP_STAMP)
 
-$(BOOTSTRAP_REFINERY_STAMP): requirements-refinery.lock
-	@echo "[bootstrap-refinery] Creating isolated environment in $(VENV_REFINERY)"
-	@test -d $(VENV_REFINERY) || $(PYTHON) -m venv $(VENV_REFINERY)
-	@$(PYTHON_REFINERY) -m ensurepip --upgrade 2>/dev/null || true
-	@$(PYTHON_REFINERY) -m pip install --upgrade pip
-	@$(PYTHON_REFINERY) -m pip install --no-deps --require-hashes -r requirements-refinery.lock
-	@$(PYTHON_REFINERY) -m pip uninstall -y orjson
-	@$(PYTHON_REFINERY) scripts/patch_scrapling_metadata.py
-	@# Install app in editable mode, assuming refinery deps cover runtime needs
-	@$(PYTHON_REFINERY) -m pip install -e . --no-deps
-	@# Test-only tooling (unpinned, not part of the hash-pinned runtime lock —
-	@# same pattern as the main venv's ruff/mypy/black/isort dev-tools install).
-	@$(PYTHON_REFINERY) -m pip install pytest
-	@touch $(BOOTSTRAP_REFINERY_STAMP)
-
 $(BOOTSTRAP_SECURITY_STAMP): requirements-semgrep.lock
 	@echo "[bootstrap-security] Creating isolated tool environment in $(VENV_SECURITY)"
 	@# A cached env whose interpreter link points to a removed Python is rebuilt.
@@ -142,8 +121,6 @@ bootstrap: $(BOOTSTRAP_STAMP) ## Provision local environment with dependencies
 run-local: bootstrap ## Run the collector locally
 	@$(PYTHON) scripts/run_collector.py
 
-bootstrap-refinery: $(BOOTSTRAP_REFINERY_STAMP) ## Provision refinery environment
-
 bootstrap-security: $(BOOTSTRAP_SECURITY_STAMP) ## Provision isolated semgrep tool environment
 	@echo "Security tool environment ready at $(VENV_SECURITY)"
 
@@ -152,13 +129,6 @@ published-registry-sync: bootstrap ## Plan 252: sync the published-posts registr
 
 migrate: bootstrap ## Run database migrations (up to head)
 	@NEWS_COLLECTOR_PATH="$(CURDIR)" $(PYTHON_BIN) scripts/migrate.py up
-
-
-refinery: bootstrap-refinery migrate ## Launch the Refinery Admin Panel (Streamlit UI) in isolated env
-	@NEWS_COLLECTOR_PATH="$(CURDIR)" $(PYTHON_REFINERY) -m streamlit run apps/refinery/admin_panel.py
-
-test-refinery: bootstrap-refinery ## Run AppTest-based characterization tests for the Refinery admin panel (isolated env)
-	@NEWS_COLLECTOR_PATH="$(CURDIR)" REFINERY_UI_UNSAFE_ALLOW=1 PYTHONPATH=$(CURDIR) $(PYTHON_REFINERY) -m pytest -c tools/ci/pytest_refinery.toml --rootdir=.
 
 
 .PHONY: serve admin admin-install admin-dev admin-build admin-test admin-lint webhooks-pull deploy-runtime published-registry-sync
@@ -457,8 +427,8 @@ security: bootstrap $(BOOTSTRAP_SECURITY_STAMP) ## Run security and dependency s
 		exit 1; \
 	fi
 
-security-dev: bootstrap ## Run security audit on dev and refinery environments
-	@echo "[security-dev] Auditing dev and refinery dependencies..."
+security-dev: bootstrap ## Run security audit on dev environment
+	@echo "[security-dev] Auditing dev dependencies..."
 	@# Same exception source as every other pip-audit leg: PIP_AUDIT_ALLOWLIST in
 	@# scripts/security_gate.py (reason + expires_on enforced) — never as
 	@# Makefile --ignore-vuln flags. Dev-lock verdicts persist to status-dev.json
@@ -466,9 +436,7 @@ security-dev: bootstrap ## Run security audit on dev and refinery environments
 	@mkdir -p $(SECURITY_DIR)
 	@$(PIP_AUDIT) -r requirements-security.lock --disable-pip --require-hashes --format json --output $(SECURITY_DIR)/pip-audit-security.json || true
 	@$(PYTHON_BIN) scripts/security_gate.py pip-audit $(SECURITY_DIR)/pip-audit-security.json --severity HIGH --status $(SECURITY_DIR)/status-dev.json
-	@$(PIP_AUDIT) -r requirements-refinery.lock --disable-pip --require-hashes --format json --output $(SECURITY_DIR)/pip-audit-refinery.json || true
-	@$(PYTHON_BIN) scripts/security_gate.py pip-audit $(SECURITY_DIR)/pip-audit-refinery.json --severity HIGH --status $(SECURITY_DIR)/status-dev.json
-	@echo "[security-dev] All dev/refinery audits passed (no known vulnerabilities)."
+	@echo "[security-dev] All dev audits passed (no known vulnerabilities)."
 
 audit-issues: ## Create GitHub issues for each markdown audit finding (AUDIT_ISSUES_FLAGS=-n for dry-run)
 	@tools/audit_to_issues.sh $(AUDIT_ISSUES_FLAGS)
@@ -499,11 +467,6 @@ audit-todos-check: bootstrap ## Run PR-scoped placeholder audit with SARIF + com
 		--sarif $(PLACEHOLDER_SARIF) \
 		--comment $(PLACEHOLDER_COMMENT) \
 		--format table | tee $(PLACEHOLDER_REPORT_MD)
-config-gui: bootstrap ## Launch the desktop configuration editor
-	@CMD="$(PYTHON_BIN) -m noticiencias.gui_config \"$(CONFIG_FILE)\""; \
-	echo "[config-gui] $$CMD"; \
-	eval $$CMD
-
 config-set: bootstrap ## Update configuration without opening the GUI (KEY=section.name=value)
 	@if [ -z "$(KEY)" ]; then \
 	        echo "Usage: make config-set KEY=section.key=value [CONFIG_FILE=path] [EXTRA=\"other.key=value\"]"; \
@@ -538,7 +501,7 @@ test-timeshift: bootstrap ## Run tests with the clock +120 days to expose time-b
 test-audit: bootstrap ## Audit the test suite: coverage incl. noticiencias+scripts, weak tests, tests touching no code (slow: full run)
 	@mkdir -p reports/audit
 	@$(PYTHON_BIN) -m pytest tests --ignore=tests/e2e_pipeline --collect-only -q --no-cov -p no:randomly 2>/dev/null | grep "::" > reports/audit/collected.txt
-	@$(PYTHON_BIN) -m pytest tests --ignore=tests/e2e_pipeline -q -p no:randomly --cov=news_collector --cov=apps --cov=noticiencias --cov=scripts --cov-config=scripts/audit.coveragerc --cov-context=test --cov-report=json:reports/audit/cov.json --cov-report=
+	@$(PYTHON_BIN) -m pytest tests --ignore=tests/e2e_pipeline -q -p no:randomly --cov=news_collector --cov=noticiencias --cov=scripts --cov-config=scripts/audit.coveragerc --cov-context=test --cov-report=json:reports/audit/cov.json --cov-report=
 	@$(PYTHON_BIN) scripts/test_suite_audit.py --coverage reports/audit/cov.json --collected reports/audit/collected.txt
 
 weak-tests-baseline: bootstrap ## Refresh the assertion-free-test baseline (deliberate, reviewer-visible decision)
@@ -579,7 +542,7 @@ inventory-check: bootstrap ## Fail if audit/00_inventory.json is stale (inventor
 		--fail-on-drift
 
 clean: ## Remove virtual environment and caches
-	@rm -rf $(VENV) $(VENV_REFINERY) .pytest_cache .mypy_cache
+	@rm -rf $(VENV) .pytest_cache .mypy_cache
 
 help: ## Show this help message
 	@echo "Available targets:"
@@ -597,11 +560,3 @@ bump-version: ## Bump project version (PART=major|minor|patch or VERSION=X.Y.Z)
 
 .PHONY: audit-placeholders
 audit-placeholders: audit-todos-check ## Alias: diff-aware placeholder audit (CONTRIBUTING entry point)
-
-.PHONY: check-deprecated
-check-deprecated: ## Check for deprecated Streamlit arguments
-	@echo "[check-deprecated] Scanning for 'use_container_width'..."
-	@if grep -r --include="*.py" --exclude-dir=".*" "use_container_width" apps/refinery; then \
-		echo "Error: usage of deprecated 'use_container_width' found in apps/refinery."; \
-		exit 1; \
-	fi

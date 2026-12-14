@@ -5,7 +5,7 @@ caching tests in `tests_refinery/` (isolated `.venv-refinery`)."""
 
 from __future__ import annotations
 
-from apps.refinery.analytics_read_model import build_analytics_read_model
+from news_collector.serving.analytics_read_model import build_analytics_read_model
 
 
 class _FakeDB:

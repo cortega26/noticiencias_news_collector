@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parents[3]
-SCAN_ROOTS = ("news_collector", "apps/refinery", "scripts")
+SCAN_ROOTS = ("news_collector", "scripts")
 EXCLUDE_DIR_PARTS = {".venv", "__pycache__", ".git", "node_modules"}
 
 # logger.<level>( <message> ... ) — multi-line aware

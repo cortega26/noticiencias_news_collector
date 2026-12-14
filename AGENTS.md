@@ -57,15 +57,13 @@ Additional gates by change type:
 | Validate config | `make config-validate` |
 | Check/refresh the inventory baseline | `make inventory-check` / `make inventory-refresh` (weekly `inventory-autorefresh.yml` heals `main` automatically) |
 | Run collector dry-run (see runbook limits) | `python scripts/run_collector.py --dry-run` |
-| Launch Refinery admin (current, Astro) | `make admin` (runs the serving API `:8000` + GUI `:4321` together, one Ctrl+C stops both; login gate skipped in dev). Split form: `make serve` + `make admin-dev`. |
-| Launch Refinery admin (legacy, Streamlit) | `make refinery` (isolated `.venv-refinery`; runs migrations first) |
+| Launch Refinery admin (Astro) | `make admin` (runs the serving API `:8000` + GUI `:4321` together, one Ctrl+C stops both; login gate skipped in dev). Split form: `make serve` + `make admin-dev`. |
 | Run full quality gate | `make quality` |
 
 Notes:
 
 - `make quality-gate` is snapshot-first and needs no LLM; `make quality-gate-refresh` regenerates snapshots using a local LLM (overwrites committed snapshots — use deliberately).
-- Refinery (Streamlit) has its own venv (`bootstrap-refinery`); test it with `make test-refinery`.
-- `apps/admin/` (Astro, `make admin-install` once, then `make admin` to run the full stack; also `admin-dev`/`admin-build`/`admin-test`, and `make serve` for the API alone) reached feature parity with the Streamlit panel and is the app to use going forward. The Streamlit panel (`apps/refinery/`) is being kept as a fallback until the Astro app is confirmed flawless in daily use — don't remove it without asking.
+- `apps/admin/` (Astro, `make admin-install` once, then `make admin` to run the full stack; also `admin-dev`/`admin-build`/`admin-test`, and `make serve` for the API alone) is the editorial admin panel. The legacy Streamlit panel (`apps/refinery/`) was retired in plan 264.
 
 ### Key files
 
@@ -104,8 +102,7 @@ noticiencias_news_collector/
 │   ├── monitoring/      # health checks, detection, canary, reporting
 │   ├── components/      # editorial (AI editor) + publishing (GitHub publisher)
 │   └── utils/           # narrow helpers only (no mixed concerns)
-├── apps/admin/          # Astro editorial admin panel (current — use this)
-├── apps/refinery/       # Streamlit editorial admin panel (legacy fallback, kept until apps/admin/ is confirmed flawless)
+├── apps/admin/          # Astro editorial admin panel
 ├── scripts/             # CLI entrypoints
 ├── tests/               # contract, unit, integration, e2e, regression, security
 ├── docs/                # ADRs, runbooks, audits, architecture docs

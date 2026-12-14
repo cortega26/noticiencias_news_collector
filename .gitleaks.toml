@@ -11,8 +11,6 @@ paths = [
   '''^reports/''',
   '''^\.venv/''',
   '''^\.temp_venv/''',
-  '''^apps/refinery/\.env\.example$''',
-  '''^apps/refinery/admin_panel\.py$''',
   '''^tests/unit/scoring/test_cognitive_scorer\.py$''',
   '''^\.env\.example$''',
   '''^news_collector/config/sources\.yaml$''',
@@ -46,7 +44,6 @@ paths = [
   # fixtures (no real Cloudflare credentials anywhere in tests).
   '''^tests/unit/infrastructure/test_r2_client\.py$''',
   '''^tests/unit/storage/test_reader_report_repository\.py$''',
-  '''^tests_refinery/test_admin_panel_weights\.py$''',
   '''^docs/RUNBOOK_LOCAL_DEV\.md$''',
   '''^fly-tunnel\.toml$''',
   '''^plans/001-externalize-committed-secrets\.md$''',

@@ -120,7 +120,6 @@ TOP_LEVEL_FILES = {
     "pyproject.toml",
     "requirements.lock",
     "requirements-security.lock",
-    "requirements-refinery.lock",
     "alembic.ini",
     ".gitignore",
     ".python-version",

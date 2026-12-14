@@ -16,7 +16,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import apps.refinery.main as ref_main
 from news_collector.config import settings as config_settings
 from news_collector.logic.workflows import publication_pipeline as pipeline_mod
 
@@ -541,7 +540,7 @@ class TestMainPaths:
             "load_config",
             lambda: (_ for _ in ()).throw(ValueError("bad toml")),
         )
-        result = ref_main.main()
+        result = pipeline_mod.run_publication_pipeline()
         assert result["status"] == "error"
         assert "bad toml" in result["message"]
 
@@ -563,7 +562,9 @@ class TestMainPaths:
         target = tmp_path / "target"
         target.mkdir()
         monkeypatch.setattr(pipeline_mod.git, "Repo", lambda _path: _DummyRepo())
-        result = ref_main.main(export_path=str(export), process_new_content=True)
+        result = pipeline_mod.run_publication_pipeline(
+            export_path=str(export), process_new_content=True
+        )
         assert result["status"] == "success"
         assert result["processed_count"] == 1
 
@@ -583,20 +584,22 @@ class TestMainPaths:
                 }
 
         monkeypatch.setattr(pipeline_mod, "ManualUrlIngestService", _FakeIngest)
-        result = ref_main.main(article_url="https://example.org/broken")
+        result = pipeline_mod.run_publication_pipeline(
+            article_url="https://example.org/broken"
+        )
         assert result["status"] == "error"
         assert result["error_code"] == "fetch_failed"
 
     def test_clone_source_failure(self, tmp_path, monkeypatch):
         deps = _patch_main_deps(monkeypatch, tmp_path)
         deps["git_handler"].clone_repo.side_effect = RuntimeError("source clone failed")
-        result = ref_main.main()
+        result = pipeline_mod.run_publication_pipeline()
         assert result["status"] == "error"
         assert "Failed to clone source repo" in result["message"]
 
     def test_fetch_only(self, tmp_path, monkeypatch):
         deps = _patch_main_deps(monkeypatch, tmp_path)
-        result = ref_main.main(fetch_only=True)
+        result = pipeline_mod.run_publication_pipeline(fetch_only=True)
         assert result["status"] == "success"
 
     def test_dev_mode_injects_mock_when_dir_empty(self, tmp_path, monkeypatch):
@@ -606,7 +609,9 @@ class TestMainPaths:
         data_dir.mkdir(parents=True)
         deps["db"].is_processed.return_value = False
 
-        result = ref_main.main(dev=True, process_new_content=False)
+        result = pipeline_mod.run_publication_pipeline(
+            dev=True, process_new_content=False
+        )
         assert result["status"] == "success"
         assert (data_dir / "mock_article.md").exists()
 
@@ -623,13 +628,13 @@ class TestMainPaths:
         (data_dir / "normal.md").write_text("normal", encoding="utf-8")
         deps["db"].is_processed.side_effect = lambda name: name == "ready.md"
 
-        result = ref_main.main(process_new_content=False)
+        result = pipeline_mod.run_publication_pipeline(process_new_content=False)
         assert result["status"] == "success"
         assert (data_dir / "mock_article.md").exists() is False
 
     def test_no_articles_noop(self, tmp_path, monkeypatch):
         deps = _patch_main_deps(monkeypatch, tmp_path)
-        result = ref_main.main()
+        result = pipeline_mod.run_publication_pipeline()
         assert result["status"] == "noop"
 
     def test_noop_includes_export_path(self, tmp_path, monkeypatch):
@@ -639,7 +644,7 @@ class TestMainPaths:
         monkeypatch.setattr(
             pipeline_mod, "_select_export_articles", lambda *a, **k: ([], export)
         )
-        result = ref_main.main(export_path=str(export))
+        result = pipeline_mod.run_publication_pipeline(export_path=str(export))
         assert result["status"] == "noop"
         assert "Export revisado" in result["message"]
 
@@ -651,7 +656,7 @@ class TestMainPaths:
         for i in range(8):
             (data_dir / f"a{i}.md").write_text(f"content {i}", encoding="utf-8")
         deps["db"].is_processed.return_value = False
-        result = ref_main.main()
+        result = pipeline_mod.run_publication_pipeline()
         assert result["status"] == "success"
         assert "Ready for review" in result["message"]
 
@@ -670,7 +675,7 @@ class TestMainPaths:
             pipeline_mod, "_safe_clone_source_repo", lambda *_a, **_k: source
         )
 
-        result = ref_main.main(process_id="wanted")
+        result = pipeline_mod.run_publication_pipeline(process_id="wanted")
         assert result["status"] == "success"
         assert result["processed_count"] == 1
 
@@ -689,7 +694,7 @@ class TestMainPaths:
             pipeline_mod, "_safe_clone_source_repo", lambda *_a, **_k: source
         )
 
-        result = ref_main.main(process_id="x")
+        result = pipeline_mod.run_publication_pipeline(process_id="x")
         assert result["status"] == "error"
         assert "Engine failed" in result["message"]
 
@@ -708,7 +713,7 @@ class TestMainPaths:
             pipeline_mod, "_safe_clone_source_repo", lambda *_a, **_k: source
         )
 
-        result = ref_main.main(process_id="x")
+        result = pipeline_mod.run_publication_pipeline(process_id="x")
         assert result["status"] == "cancelled"
 
     def test_target_clone_failure(self, tmp_path, monkeypatch):
@@ -726,68 +731,9 @@ class TestMainPaths:
         monkeypatch.setattr(
             pipeline_mod, "_safe_clone_source_repo", lambda *_a, **_k: source
         )
-        result = ref_main.main(process_id="x")
+        result = pipeline_mod.run_publication_pipeline(process_id="x")
         assert result["status"] == "error"
         assert "Critical Git Error" in result["message"]
-
-
-# ---------------------------------------------------------------------------
-# _normalize_delete_target / delete_article
-# ---------------------------------------------------------------------------
-
-
-class TestNormalizeDeleteTarget:
-    def test_empty_string_raises(self):
-        with pytest.raises(ValueError, match="empty"):
-            ref_main._normalize_delete_target("  ")
-
-    def test_non_str_non_dict_raises(self):
-        with pytest.raises(ValueError, match="string or a dict"):
-            ref_main._normalize_delete_target(123)
-
-    def test_dict_without_keys_raises(self):
-        with pytest.raises(ValueError, match="refinery_id"):
-            ref_main._normalize_delete_target({"nope": "x"})
-
-    def test_string_target(self):
-        assert ref_main._normalize_delete_target(" abc ") == {"refinery_id": "abc"}
-
-    def test_dict_target_with_path_sanitized(self):
-        assert ref_main._normalize_delete_target(
-            {"file_name": "posts/../../evil.md"}
-        ) == {"file_name": "evil.md"}
-
-
-class TestDeleteArticle:
-    def _config(self) -> SimpleNamespace:
-        return SimpleNamespace(
-            github=SimpleNamespace(
-                token="token",
-                target_repo_url="https://github.com/org/target",
-            )
-        )
-
-    def test_not_found_returns_error(self, tmp_path, monkeypatch):
-        target = tmp_path / "target"
-        (target / "src/content/posts").mkdir(parents=True)
-        monkeypatch.setattr(ref_main, "load_config", lambda: self._config())
-        handler = MagicMock()
-        monkeypatch.setattr(ref_main, "GitHubPublisher", lambda token: handler)
-        monkeypatch.setattr(ref_main.git, "Repo", lambda _path: _DummyRepo())
-        monkeypatch.setattr(ref_main, "TARGET_DIR", target)
-        result = ref_main.delete_article({"refinery_id": "missing"})
-        assert result["status"] == "error"
-        assert "not found" in result["message"]
-
-    def test_exception_returns_error(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(ref_main, "load_config", lambda: self._config())
-        handler = MagicMock()
-        handler.clone_repo.side_effect = RuntimeError("clone boom")
-        monkeypatch.setattr(ref_main, "GitHubPublisher", lambda token: handler)
-        monkeypatch.setattr(ref_main, "TARGET_DIR", tmp_path / "target")
-        result = ref_main.delete_article({"refinery_id": "x"})
-        assert result["status"] == "error"
-        assert "clone boom" in result["message"]
 
 
 # ---------------------------------------------------------------------------
@@ -826,7 +772,7 @@ class TestPublicationFailsLoudly:
             lambda *a, **k: selected.append(a) or ([], None),
         )
 
-        result = ref_main.main(process_new_content=True)
+        result = pipeline_mod.run_publication_pipeline(process_new_content=True)
 
         assert result["status"] == "error"
         assert "collector exploded" in result["message"]
@@ -840,7 +786,9 @@ class TestPublicationFailsLoudly:
         )
         export = self._export(tmp_path / "export.json", '{"articles": [')
 
-        result = ref_main.main(export_path=str(export), process_new_content=True)
+        result = pipeline_mod.run_publication_pipeline(
+            export_path=str(export), process_new_content=True
+        )
 
         assert result["status"] == "error"
         assert "export.json" in result["message"]

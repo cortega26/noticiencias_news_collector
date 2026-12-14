@@ -20,8 +20,7 @@ npm --prefix apps/admin ci
 ```
 
 Runtime configuration comes from built-in defaults, `config.toml`, root
-`.env`, then process environment. `apps/refinery/.env` is ignored legacy
-configuration. Check `docs/config_fields.md` and `.env.example` for supported
+`.env`, then process environment. Check `docs/config_fields.md` and `.env.example` for supported
 keys. API keys, GitHub access and provider availability are needed only for
 features that use them; do not assume a blank template provides full publication.
 
@@ -86,10 +85,6 @@ image mode is `github`, selected in `data/image-delivery-mode.json` through
 `src/utils/image-delivery-mode.js`. Mode and credentials together control R2
 behavior. A production build can generate image artifacts and, in R2 mode
 with credentials, upload derivatives.
-
-`make refinery` remains the legacy Streamlit fallback at port 8501. It
-bootstraps `.venv-refinery` and migrates before launching. Use it for legacy
-compatibility work; it is not the default admin entrypoint.
 
 ## Collector entrypoints and dry-run limits
 

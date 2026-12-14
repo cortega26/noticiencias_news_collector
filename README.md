@@ -30,8 +30,7 @@ This repository is the system of record for collection, enrichment, scoring, sto
 - `news_collector/logic/workflows/`: workflow composition, publication, manual ingest, image briefs
 - `news_collector/components/editorial/` and `components/publishing/`: editorial and publishing collaborators
 - `news_collector/serving/`: FastAPI public reads and authenticated workflow dispatch
-- `apps/admin/`: Astro Refinery admin panel (current — use this)
-- `apps/refinery/`: Streamlit Refinery application (legacy fallback, kept until `apps/admin/` is confirmed flawless in daily use)
+- `apps/admin/`: Astro Refinery admin panel
 
 ## Preferred Entry Points
 
@@ -40,8 +39,7 @@ make bootstrap
 make migrate
 .venv/bin/python scripts/run_collector.py --dry-run  # network/initialization; see runbook limits
 make admin-install # once: install the Astro admin GUI deps
-make admin         # current Refinery admin: serving API + GUI together (Ctrl+C stops both)
-make refinery      # legacy Refinery admin (Streamlit) — fallback only
+make admin         # Refinery admin: serving API + GUI together (Ctrl+C stops both)
 make lint
 make type
 make test

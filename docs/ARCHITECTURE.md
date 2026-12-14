@@ -20,9 +20,7 @@ It is not a target-state manifesto.
 - `news_collector/serving/`
   - public reads, authenticated admin dispatch and frontend callbacks
 - `apps/admin/`
-  - current Astro admin UI, launched with `make admin`
-- `apps/refinery/`
-  - legacy Streamlit UI and local published-content inspection helpers
+  - Astro admin UI, launched with `make admin`
 
 ### Ingestion And External I/O
 
@@ -75,7 +73,6 @@ Specific rules:
 - `contracts/` should validate and map, not perform I/O
 - `storage/` should own writes and DB-specific behavior
 - `serving/` owns public reads and authenticated dispatch; state transitions stay in workflows/storage
-- `apps/refinery/` should not become an alternate contract-definition layer
 
 ## Current End-To-End Flow
 
@@ -89,7 +86,7 @@ Specific rules:
 
 ### Refinery And Publication
 
-1. The Astro admin dispatches publication through the API and `publication_run_workflow.py`; legacy `apps/refinery/main.py` also loads export artifacts.
+1. The Astro admin dispatches publication through the API and `publication_run_workflow.py` (which delegates to `news_collector/logic/workflows/publication_pipeline.py`).
 2. `news_collector/logic/workflows/refinery_engine.py` prepares and validates a
    media-free `EditorialDraft`, then persists it with source input, fingerprint
    and canonical identity through `storage/publication_checkpoint_repository.py`.

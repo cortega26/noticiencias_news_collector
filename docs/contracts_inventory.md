@@ -64,7 +64,7 @@ For contract shapes and failure semantics, see
 - **Contracts**: `ExportArticleModel`, `ExportContractV2`
 - **Status**: Enforced. System uses `adapt_article_to_export`. `schema_version: 2` is
   the preferred contract; the CLI `--export-json` currently writes V1, tolerated by
-  `apps/refinery/main.py` with compatibility handling. New contract work should use V2;
+  `news_collector/logic/workflows/publication_pipeline.py` with compatibility handling. New contract work should use V2;
   do not claim that every current producer emits it.
 - **Tests**: `tests/unit/contracts/test_export_contract.py`,
   `tests/unit/system/test_d1_pipeline_boundaries.py`

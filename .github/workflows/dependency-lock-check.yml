@@ -1,4 +1,4 @@
-# Lock freshness gate for all four hash-pinned lockfiles (runtime, refinery,
+# Lock freshness gate for all three hash-pinned lockfiles (runtime,
 # security, and the isolated semgrep tool env). If a lock drifts, the heal path
 # is the manual-lock-sync workflow (workflow_dispatch), which regenerates and
 # commits them with pip-tools.
@@ -10,7 +10,6 @@ on:
     paths:
       - "requirements.lock"
       - "requirements-security.lock"
-      - "requirements-refinery.lock"
       - "requirements-semgrep.lock"
       - "pyproject.toml"
       - ".github/workflows/dependency-lock-check.yml"
@@ -18,7 +17,6 @@ on:
     paths:
       - "requirements.lock"
       - "requirements-security.lock"
-      - "requirements-refinery.lock"
       - "requirements-semgrep.lock"
       - "pyproject.toml"
       - ".github/workflows/dependency-lock-check.yml"
