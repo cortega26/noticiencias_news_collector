@@ -208,20 +208,81 @@ class CodexImageTool:
 
 
 GEMINI_IMAGEN_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+DEFAULT_GEMINI_IMAGE_MODEL = "gemini-3.1-flash-image"
+
+
+_MIME_TO_FILENAME: dict[str, str] = {
+    "image/png": "hero.png",
+    "image/jpeg": "hero.jpg",
+    "image/jpg": "hero.jpg",
+    "image/webp": "hero.webp",
+}
+
+
+def _extract_imagen_predict_b64(data: dict[str, Any]) -> tuple[str, str]:
+    predictions = data.get("predictions")
+    if not isinstance(predictions, list) or not predictions:
+        raise RuntimeError("Gemini Imagen returned no predictions")
+    first = predictions[0] if isinstance(predictions[0], dict) else {}
+    encoded = first.get("bytesBase64Encoded")
+    if not isinstance(encoded, str) or not encoded.strip():
+        raise RuntimeError("Gemini Imagen prediction missing bytesBase64Encoded")
+    mime_type = str(first.get("mimeType") or "image/png").strip().lower()
+    return encoded, mime_type
+
+
+def _extract_generate_content_b64(data: dict[str, Any]) -> tuple[str, str]:
+    candidates = data.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
+        raise RuntimeError("Gemini image model returned no candidates")
+    for candidate in candidates:
+        parts = (
+            (candidate.get("content") or {}).get("parts")
+            if isinstance(candidate, dict)
+            else None
+        )
+        for part in parts if isinstance(parts, list) else ():
+            inline = (
+                part.get("inlineData") or part.get("inline_data")
+                if isinstance(part, dict)
+                else None
+            )
+            encoded = inline.get("data") if isinstance(inline, dict) else None
+            if isinstance(encoded, str) and encoded.strip():
+                mime_type = (
+                    str(
+                        inline.get("mimeType") or inline.get("mime_type") or "image/png"
+                    )
+                    .strip()
+                    .lower()
+                )
+                return encoded, mime_type
+    raise RuntimeError("Gemini image model returned no inline image data")
+
+
+def _extract_gemini_image_b64(data: Any, *, is_imagen_predict: bool) -> tuple[str, str]:
+    """Extract (base64_payload, mime_type) from Imagen :predict or Gemini :generateContent."""
+    if not isinstance(data, dict):
+        raise RuntimeError("Gemini image API returned non-object JSON payload")
+    if is_imagen_predict:
+        return _extract_imagen_predict_b64(data)
+    return _extract_generate_content_b64(data)
 
 
 class GeminiImagenTool:
-    """Unattended cloud hero-image generator backed by Gemini Imagen REST API.
+    """Unattended cloud hero-image generator backed by Gemini image REST APIs.
 
-    Satisfies the ``ImageTool`` protocol without requiring a local ChatGPT/Codex
-    CLI login, making unattended VM/container image generation viable.
+    Supports native Gemini image models (``gemini-*-image*`` via
+    ``:generateContent``) as well as legacy ``imagen-*`` models (via
+    ``:predict``), satisfying the ``ImageTool`` protocol without requiring a
+    local ChatGPT/Codex CLI login.
     """
 
     def __init__(
         self,
         *,
         api_key: str | None = None,
-        model: str = "imagen-3.0-generate-002",
+        model: str = DEFAULT_GEMINI_IMAGE_MODEL,
         timeout_seconds: int = 120,
     ):
         self.api_key = (
@@ -233,9 +294,35 @@ class GeminiImagenTool:
                 or ""
             )
         ).strip()
-        self.model = model.strip() or "imagen-3.0-generate-002"
+        self.model = model.strip() or DEFAULT_GEMINI_IMAGE_MODEL
         self.timeout_seconds = max(10, int(timeout_seconds))
         self.tool_name = f"gemini-imagen:{self.model}"
+
+    def _build_request(self, prompt: str) -> tuple[str, dict[str, Any], bool]:
+        if self.model.startswith("imagen-"):
+            return (
+                f"{GEMINI_IMAGEN_API_BASE}/{self.model}:predict",
+                {
+                    "instances": [{"prompt": prompt}],
+                    "parameters": {
+                        "sampleCount": 1,
+                        "aspectRatio": "16:9",
+                        "outputOptions": {"mimeType": "image/png"},
+                    },
+                },
+                True,
+            )
+        return (
+            f"{GEMINI_IMAGEN_API_BASE}/{self.model}:generateContent",
+            {
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": {
+                    "responseModalities": ["IMAGE"],
+                    "imageConfig": {"aspectRatio": "16:9"},
+                },
+            },
+            False,
+        )
 
     def generate(
         self, prompt: str, checklist: list[str], workdir: Path
@@ -246,15 +333,7 @@ class GeminiImagenTool:
             )
         (workdir / "prompt.txt").write_text(prompt, encoding="utf-8")
         (workdir / "checklist.txt").write_text("\n".join(checklist), encoding="utf-8")
-        url = f"{GEMINI_IMAGEN_API_BASE}/{self.model}:predict"
-        payload = {
-            "instances": [{"prompt": prompt}],
-            "parameters": {
-                "sampleCount": 1,
-                "aspectRatio": "16:9",
-                "outputOptions": {"mimeType": "image/png"},
-            },
-        }
+        url, payload, is_imagen_predict = self._build_request(prompt)
         try:
             response = requests.post(
                 url,
@@ -282,24 +361,21 @@ class GeminiImagenTool:
                 f"{response.text[:300]}"
             )
 
-        data = response.json()
-        predictions = data.get("predictions") if isinstance(data, dict) else None
-        if not isinstance(predictions, list) or not predictions:
-            raise RuntimeError("Gemini Imagen returned no predictions")
-        encoded = predictions[0].get("bytesBase64Encoded")
-        if not isinstance(encoded, str) or not encoded.strip():
-            raise RuntimeError("Gemini Imagen prediction missing bytesBase64Encoded")
+        encoded, mime_type = _extract_gemini_image_b64(
+            response.json(), is_imagen_predict=is_imagen_predict
+        )
 
         try:
             raw_bytes = base64.b64decode(encoded, validate=True)
         except Exception as err:
             raise RuntimeError("Gemini Imagen returned invalid base64 image") from err
 
-        hero = workdir / "hero.png"
+        filename = _MIME_TO_FILENAME.get(mime_type, "hero.png")
+        hero = workdir / filename
         hero.write_bytes(raw_bytes)
         return GeneratedImage(
             content=raw_bytes,
-            filename="hero.png",
+            filename=filename,
             passed_review=True,
             issues=[],
         )
@@ -311,7 +387,7 @@ def build_image_tool(cfg: Any, *, gemini_api_key: str | None = None) -> ImageToo
     if backend == "gemini_imagen":
         return GeminiImagenTool(
             api_key=gemini_api_key,
-            model=str(getattr(cfg, "imagen_model", "imagen-3.0-generate-002")),
+            model=str(getattr(cfg, "imagen_model", DEFAULT_GEMINI_IMAGE_MODEL)),
             timeout_seconds=min(int(getattr(cfg, "timeout_seconds", 120)), 300),
         )
     return CodexImageTool(

@@ -181,7 +181,7 @@
 | image_autogen | ImageAutogenConfig |  |  |  |  |
 | image_autogen.enabled | bool | false | Generate the hero image of articles parked in waiting_for_image using the art director and configured image backend. |  |  |
 | image_autogen.backend | Literal | "codex" | Image generation backend: 'codex' (local Codex CLI) or 'gemini_imagen' (unattended Gemini Imagen REST API). |  |  |
-| image_autogen.imagen_model | str | "imagen-3.0-generate-002" | Gemini Imagen model identifier used when backend='gemini_imagen'. |  |  |
+| image_autogen.imagen_model | str | "gemini-3.1-flash-image" | Gemini image model identifier used when backend='gemini_imagen'. |  |  |
 | image_autogen.codex_bin | str | "codex" | Codex CLI executable. |  |  |
 | image_autogen.timeout_seconds | int | 900 | Limit per image generation call. |  |  |
 | image_autogen.max_attempts | int | 2 | Generations per article, ever. |  |  |

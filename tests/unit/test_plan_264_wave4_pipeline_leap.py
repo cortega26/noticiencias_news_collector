@@ -122,6 +122,81 @@ def test_gemini_imagen_tool_uses_header_key_and_writes_png(tmp_path: Path, monke
     assert captured["json"]["parameters"]["aspectRatio"] == "16:9"
 
 
+def test_gemini_native_image_model_uses_generate_content_and_matches_mime(
+    tmp_path: Path, monkeypatch
+):
+    from news_collector.logic.workflows import image_autogen
+    from news_collector.logic.workflows.image_autogen import (
+        GeminiImagenTool,
+        _extract_gemini_image_b64,
+    )
+
+    jpg_bytes = b"\xff\xd8\xff\xe0fake-jpeg-payload"
+    captured: dict = {}
+
+    class _Resp:
+        status_code = 200
+        text = "ok"
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"text": "Generated illustration"},
+                                {
+                                    "inlineData": {
+                                        "mimeType": "image/jpeg",
+                                        "data": base64.b64encode(jpg_bytes).decode(
+                                            "ascii"
+                                        ),
+                                    }
+                                },
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        captured["headers"] = headers
+        captured["json"] = json
+        return _Resp()
+
+    monkeypatch.setattr(image_autogen.requests, "post", fake_post)
+
+    tool = GeminiImagenTool(
+        api_key="test-key-value", model="gemini-3.1-flash-image", timeout_seconds=45
+    )
+    result = tool.generate("Coral reef illustration", ["No text"], tmp_path)
+
+    assert result.content == jpg_bytes
+    assert result.filename == "hero.jpg"
+    assert (tmp_path / "hero.jpg").read_bytes() == jpg_bytes
+    assert captured["url"].endswith("/gemini-3.1-flash-image:generateContent")
+    assert captured["headers"]["x-goog-api-key"] == "test-key-value"
+    assert captured["json"]["generationConfig"]["responseModalities"] == ["IMAGE"]
+    assert captured["json"]["generationConfig"]["imageConfig"]["aspectRatio"] == "16:9"
+
+    with pytest.raises(RuntimeError):
+        _extract_gemini_image_b64([], is_imagen_predict=False)
+    with pytest.raises(RuntimeError):
+        _extract_gemini_image_b64({"candidates": []}, is_imagen_predict=False)
+    with pytest.raises(RuntimeError):
+        _extract_gemini_image_b64(
+            {"candidates": [{"content": {"parts": [{"text": "no image"}]}}]},
+            is_imagen_predict=False,
+        )
+    with pytest.raises(RuntimeError):
+        _extract_gemini_image_b64({"predictions": []}, is_imagen_predict=True)
+    with pytest.raises(RuntimeError):
+        _extract_gemini_image_b64(
+            {"predictions": [{"bytesBase64Encoded": ""}]}, is_imagen_predict=True
+        )
+
+
 def test_gemini_imagen_tool_raises_environment_error_on_missing_key_or_429(
     tmp_path: Path, monkeypatch
 ):

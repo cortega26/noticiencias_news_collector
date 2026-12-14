@@ -711,10 +711,12 @@ extra_headers = { "User-Agent" = "noticiencias-editorial/1.0", "x-opencode-sessi
 # End-of-run LLM health report: how much prescoring/scoring the LLM really did vs
 # heuristic fallbacks, and a warning when a stage falls back too often.
 [image_autogen]
-# Plan 202: hero images for articles in waiting_for_image, generated with the
-# art director (prompt v2) and Codex imagegen on this machine's ChatGPT login.
-# Enabled 2026-10-27 after the owner approved the 4-article comparison.
+# Plan 202 / 264: hero images for articles in waiting_for_image.
+# Switched to unattended Gemini image generation (gemini-3.1-flash-image) so
+# headless VM/container deployments never depend on a local Codex CLI login.
 enabled = true
+backend = "gemini_imagen"
+imagen_model = "gemini-3.1-flash-image"
 max_attempts = 2
 
 [daily_publish]

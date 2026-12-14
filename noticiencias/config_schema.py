@@ -1211,8 +1211,8 @@ class ImageAutogenConfig(StrictModel):
         ),
     )
     imagen_model: str = Field(
-        default="imagen-3.0-generate-002",
-        description="Gemini Imagen model identifier used when backend='gemini_imagen'.",
+        default="gemini-3.1-flash-image",
+        description="Gemini image model identifier used when backend='gemini_imagen'.",
     )
     codex_bin: str = Field(default="codex", description="Codex CLI executable.")
     timeout_seconds: int = Field(

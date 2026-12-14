@@ -1,7 +1,13 @@
-# Webhook serving layer + Cloudflare Tunnel sidecar.
+# Consolidated single-host OCI VM serving + Cloudflare Tunnel stack (Wave 5).
+# Shares the host's SQLite WAL data directory so collector cron jobs and the
+# serving/admin API operate against ONE durable system-of-record database.
+#
 # Usage:
+#   make migrate
 #   docker compose -f docker-compose.serving.yml up -d --build
-# Requires WEBHOOK_API_KEY and TUNNEL_TOKEN in the environment (backend .env works).
+#
+# Requires WEBHOOK_API_KEY and TUNNEL_TOKEN in .env (plus ADMIN_API_KEY and
+# GEMINI_API_KEY when running SERVING_ROLE=full with unattended image autogen).
 services:
   serving:
     build:
@@ -9,11 +15,33 @@ services:
       dockerfile: Dockerfile.serving
     environment:
       WEBHOOK_API_KEY: "${WEBHOOK_API_KEY:?required: set WEBHOOK_API_KEY in .env}"
+      ADMIN_API_KEY: "${ADMIN_API_KEY:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      SERVING_ROLE: "${SERVING_ROLE:-full}"
+      NOTICIENCIAS__APP__ENVIRONMENT: "production"
+    volumes:
+      - ./data:/app/data
+      - ./config.toml:/app/config.toml:ro
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=5)",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
     restart: unless-stopped
 
   tunnel:
     image: cloudflare/cloudflared:latest
     command: "tunnel run --token ${TUNNEL_TOKEN:?required: set TUNNEL_TOKEN in .env}"
+    depends_on:
+      serving:
+        condition: service_healthy
     restart: unless-stopped
