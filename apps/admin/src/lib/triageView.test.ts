@@ -59,12 +59,20 @@ describe('triageView pure helpers', () => {
     const item: AdminArticleListItem = {
       id: 42,
       title: 'Corales <script>alert(1)</script>',
+      summary: 'Resumen',
       url: 'https://example.org/a',
-      source: { name: 'Nature' },
+      source: { id: 'nature', name: 'Nature' },
       category: 'ciencia',
+      published_at: null,
+      collected_at: '2026-12-14T10:00:00Z',
       final_score: 0.875,
+      score_components: { quality: 0.9 },
       processing_status: 'validated',
+      error_message: null,
+      published_url: null,
+      refinery_id: null,
       publishable: true,
+      export_score: 0.875,
       topics: ['clima'],
       why_ranked: ['r1', 'r2', 'r3'],
     };
@@ -76,8 +84,13 @@ describe('triageView pure helpers', () => {
       ...item,
       summary: 'Resumen',
       content: 'Cuerpo del estudio',
+      cluster_id: null,
+      article_metadata: {},
+      publication: {},
+      audit: {},
       score_components: { quality: 0.9 },
       latest_score: 0.875,
+      latest_score_explanation: null,
     };
     const detailHtml = renderArticleDetailHtml(detail);
     expect(detailHtml).toContain('Cuerpo del estudio');
