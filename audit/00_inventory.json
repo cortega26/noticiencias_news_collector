@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-13T23:32:23.396015+00:00",
+  "generated_at": "2026-12-14T18:09:17.514347+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -352,6 +352,8 @@
       "260",
       "261",
       "262",
+      "263",
+      "264",
       "README.md",
       "ROADMAP.md",
       "archive",
@@ -1074,6 +1076,14 @@
         "BackfillSummary"
       ]
     },
+    "scripts/backup_sqlite.py": {
+      "functions": [
+        "backup_sqlite_db",
+        "prune_old_backups",
+        "main"
+      ],
+      "classes": []
+    },
     "scripts/bench_qwen35_json.py": {
       "functions": [
         "run_json_benchmark"
@@ -1095,17 +1105,6 @@
         "main"
       ],
       "classes": []
-    },
-    "scripts/benchmark_scoring.py": {
-      "functions": [
-        "main"
-      ],
-      "classes": [
-        "_FakeArticle",
-        "_FakeRepository",
-        "_FakeScorer",
-        "_FakeLogger"
-      ]
     }
   },
   "markdown_files": [
@@ -1640,6 +1639,10 @@
     "plans/261/todo.md",
     "plans/262/spec.md",
     "plans/262/todo.md",
+    "plans/263/spec.md",
+    "plans/263/todo.md",
+    "plans/264/spec.md",
+    "plans/264/todo.md",
     "plans/README.md",
     "plans/ROADMAP.md",
     "plans/archive/001-externalize-committed-secrets.md",

@@ -29,12 +29,9 @@ from __future__ import annotations
 
 import base64
 import contextlib
-import hmac
 import json
-import logging
 import os
 import shutil
-import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import (
@@ -61,7 +58,6 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
-    Request,
     Response,
     status,
 )
@@ -75,10 +71,8 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.engine import Row as RowType
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import aliased
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from news_collector.config import settings as config_settings
-from news_collector.config.runtime import is_explicit_development
 from news_collector.config.settings import get_runtime_config, runtime_data_path
 from news_collector.contracts.adapters import project_source
 from news_collector.contracts.admin import (
@@ -1259,201 +1253,72 @@ def _normalize_config_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     return normalized
 
 
-# Plan 142: inbound webhook bodies are bounded before validation and
-# persistence. Real frontend envelopes are a few KB (one diagnostic per
-# Content Guard check; the deploy callback is a single diagnostic), so 2 MiB
-# is generous headroom that no legitimate CI payload reaches — while a caller
-# holding the shared key can no longer grow webhook_receipts without bound.
-_WEBHOOK_MAX_BODY_BYTES = 2 * 1024 * 1024
-
-
-def _webhook_payload_too_large(size: int, limit: int) -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-        detail=f"Webhook payload too large ({size} bytes, limit {limit})",
-    )
+from news_collector.serving.auth import (
+    _WEBHOOK_MAX_BODY_BYTES,
+    _install_status_poll_access_filter,
+    _RequestIDMiddleware,
+    _webhook_payload_too_large,
+    verify_bearer_token,
+)
 
 
 def verify_webhook_token(
     authorization: Optional[str] = Header(None, alias="Authorization"),
 ) -> None:
-    """Verify Bearer token against WEBHOOK_API_KEY env var (constant-time).
-
-    Plan 021: fails closed outside the explicit "development" environment
-    tier (reusing the existing ``environment``/``is_production``/
-    ``is_staging`` runtime config, not inventing a new concept) when no key
-    is configured — the previous unconditional fail-open made the webhook
-    unauthenticated by default in any deployed environment that simply
-    forgot to set ``WEBHOOK_API_KEY``.
-    """
-    webhook_api_key = os.environ.get("WEBHOOK_API_KEY", "")
-    if not webhook_api_key:
-        runtime = get_runtime_config()
-        if not is_explicit_development(runtime.environment):
-            logger.error(
-                "WEBHOOK_API_KEY is not set outside the 'development' "
-                "environment (environment={}) — refusing unauthenticated "
-                "webhook access.",
-                runtime.environment,
-            )
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Webhook authentication is not configured for this environment",
-            )
-        logger.warning(
-            "WEBHOOK_API_KEY is not set and environment is 'development' — "
-            "serving webhook requests WITHOUT authentication. "
-            "Set the key and a non-development environment tier in production."
-        )
-        return  # explicit development-only fail-open
-
-    if not authorization:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing Authorization header",
-        )
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid Authorization header format. Use: Bearer <token>",
-        )
-    if not hmac.compare_digest(token, webhook_api_key):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Invalid webhook API key",
-        )
+    """Verify Bearer token against WEBHOOK_API_KEY env var (constant-time)."""
+    verify_bearer_token(
+        authorization=authorization,
+        env_var="WEBHOOK_API_KEY",
+        subject="webhook",
+        invalid_detail="Invalid webhook API key",
+        unconfigured_detail="Webhook authentication is not configured for this environment",
+        allow_dev_fail_open=True,
+        warn_once=False,
+        runtime_config_getter=get_runtime_config,
+    )
 
 
 # The GUI polls admin endpoints every ~2 s; warn once per process, not per request.
 _admin_open_warning_emitted = False
 
 
+def _claim_admin_open_warning() -> bool:
+    global _admin_open_warning_emitted
+    if _admin_open_warning_emitted:
+        return False
+    _admin_open_warning_emitted = True
+    return True
+
+
 def verify_admin_token(
     authorization: Optional[str] = Header(None, alias="Authorization"),
 ) -> None:
-    """Verify Bearer token against ADMIN_API_KEY env var (constant-time).
-
-    Same fail-closed semantics as ``verify_webhook_token`` (plan 021), with a
-    distinct credential so the admin surface is never reachable with the
-    frontend CI webhook key. Outside the explicit "development" environment
-    tier an unset key refuses all admin access (503).
-    """
-    admin_api_key = os.environ.get("ADMIN_API_KEY", "")
-    if not admin_api_key:
-        runtime = get_runtime_config()
-        if not is_explicit_development(runtime.environment):
-            logger.error(
-                "ADMIN_API_KEY is not set outside the 'development' "
-                "environment (environment={}) — refusing unauthenticated "
-                "admin access.",
-                runtime.environment,
-            )
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Admin authentication is not configured for this environment",
-            )
-        global _admin_open_warning_emitted
-        if not _admin_open_warning_emitted:
-            _admin_open_warning_emitted = True
-            logger.warning(
-                "ADMIN_API_KEY is not set and environment is 'development' — "
-                "serving admin requests WITHOUT authentication. "
-                "Set the key and a non-development environment tier in production."
-            )
-        return  # explicit development-only fail-open
-
-    if not authorization:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing Authorization header",
-        )
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid Authorization header format. Use: Bearer <token>",
-        )
-    if not hmac.compare_digest(token, admin_api_key):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Invalid admin API key",
-        )
+    """Verify Bearer token against ADMIN_API_KEY env var (constant-time)."""
+    verify_bearer_token(
+        authorization=authorization,
+        env_var="ADMIN_API_KEY",
+        subject="admin",
+        invalid_detail="Invalid admin API key",
+        unconfigured_detail="Admin authentication is not configured for this environment",
+        allow_dev_fail_open=True,
+        warn_once=True,
+        runtime_config_getter=get_runtime_config,
+        should_emit_warning=_claim_admin_open_warning,
+    )
 
 
 def verify_source_health_ingest_token(
     authorization: Optional[str] = Header(None, alias="Authorization"),
 ) -> None:
     """Authorize source-health replacement with its dedicated Bearer token."""
-    ingest_token = os.environ.get("SOURCE_HEALTH_INGEST_TOKEN", "")
-    if not ingest_token:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Source-health ingestion is not configured",
-        )
-    if not authorization:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing Authorization header",
-        )
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid Authorization header format. Use: Bearer <token>",
-        )
-    if not hmac.compare_digest(token, ingest_token):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Invalid source-health ingestion token",
-        )
-
-
-def _access_status(args: tuple[Any, ...]) -> int | None:
-    """First integer-looking status code in uvicorn access-record args."""
-    for candidate in args:
-        if isinstance(candidate, bool):
-            continue
-        if isinstance(candidate, int):
-            return candidate
-        if isinstance(candidate, str) and candidate.isdigit():
-            return int(candidate)
-    return None
-
-
-class _StatusPollAccessFilter(logging.Filter):
-    """Drop successful uvicorn access lines for the GUI's status polls."""
-
-    _QUIET_PATHS = (
-        "/v1/admin/publish/status",
-        "/v1/admin/collect/status",
+    verify_bearer_token(
+        authorization=authorization,
+        env_var="SOURCE_HEALTH_INGEST_TOKEN",
+        subject="source-health",
+        invalid_detail="Invalid source-health ingestion token",
+        unconfigured_detail="Source-health ingestion is not configured",
+        allow_dev_fail_open=False,
     )
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        # Uvicorn access records carry (client, method, path, version,
-        # status, ...): drop only positively-identified successful
-        # polls; errors and unknown shapes always pass through.
-        args = record.args
-        if isinstance(args, tuple) and len(args) >= 3:
-            path = str(args[2]).split("?", 1)[0]
-            if path in self._QUIET_PATHS:
-                status = _access_status(args[3:])
-                return status is None or status >= 400
-        return True
-
-
-def _install_status_poll_access_filter() -> None:
-    """Silence uvicorn access lines for the GUI's status polls.
-
-    The desk polls ``/v1/admin/*/status`` every few seconds per active run;
-    each poll is a healthy 200 that drowns real traffic in the access log.
-    Errors still surface (non-2xx pass through; the app logs failures
-    itself). Idempotent: TestClient-based suites call ``create_app`` often.
-    """
-
-    access_log = logging.getLogger("uvicorn.access")
-    if not any(isinstance(f, _StatusPollAccessFilter) for f in access_log.filters):
-        access_log.addFilter(_StatusPollAccessFilter())
 
 
 def _raise_for_source_catalog_result(result: Any) -> None:
@@ -1473,31 +1338,6 @@ def _raise_for_source_catalog_result(result: Any) -> None:
     if result.status == "catalog_locked":
         raise HTTPException(status_code=409, detail=result.detail)
     raise HTTPException(status_code=500, detail=result.detail)
-
-
-class _RequestIDMiddleware(BaseHTTPMiddleware):
-    """Accept-or-mint ``X-Request-ID`` and bind it to the log context.
-
-    The ID is stored on ``request.state`` and bound to the loguru context for
-    the request lifetime, so every log record emitted while handling the
-    request carries ``request_id``. Purely observational: it never gates
-    behavior. The CORS allowlist is unchanged, so cross-origin browser
-    callers cannot send or read the header yet.
-    """
-
-    async def dispatch(
-        self, request: Request, call_next: RequestResponseEndpoint
-    ) -> Response:
-        request_id = (request.headers.get("X-Request-ID") or "").strip()
-        if not request_id or len(request_id) > 128:
-            request_id = uuid.uuid4().hex
-        request.state.request_id = request_id
-        with logger.contextualize(request_id=request_id):
-            response = await call_next(request)
-        response.headers["X-Request-ID"] = request_id
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        return response
 
 
 def create_app(  # noqa: C901

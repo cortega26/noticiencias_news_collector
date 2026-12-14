@@ -39,19 +39,26 @@ idempotence, model/schema parity and supported downgrade roundtrips. Its
 exceptions for historical incomplete downgrades are not production rollback
 instructions.
 
-## Hosted configuration and limits
+## Hosted configuration and single-host OCI VM consolidation
 
-`Dockerfile.serving`, `fly-serving.toml` and `fly-tunnel.toml` describe a
-hosted serving/tunnel arrangement. Their existence supersedes old reports
-that no hosted configuration exists. The serving image starts uvicorn; these
-files do not declare an Alembic release step or a persistent database volume.
-They therefore do not establish shared, durable publication state with the
-collector's database. Verify the effective database, persistence and migration
-owner in the actual deployment before relying on remote callbacks.
+`Dockerfile.serving` and `docker-compose.serving.yml` define the single-host
+serving + Cloudflare Tunnel deployment. `docker-compose.serving.yml` mounts
+`./data:/app/data` and `./config.toml:/app/config.toml:ro`, binds uvicorn to
+`127.0.0.1:8000`, configures a container healthcheck on `/api/v1/health`, and
+runs `SERVING_ROLE=full` by default so scheduled host collector runs and the
+serving/admin API share **one durable SQLite WAL database** on the same VM.
+Run `make migrate` on the host before starting or updating the stack, and run
+`.venv/bin/python scripts/backup_sqlite.py --source data/news_v3.db --dest-dir data/backups --keep 14`
+on a daily timer for WAL-safe online backups with `PRAGMA quick_check`
+verification.
 
-The older `docker-compose.yml` includes PostgreSQL and Streamlit services;
-it is legacy scaffolding, not a production-parity or current Astro admin stack.
-No live deployment, backup or restoration was verified by this documentation audit.
+`fly-serving.toml` and `fly-tunnel.toml` remain as minimal stateless
+webhook-relay scaffolding (no persistent SQLite volume or Alembic release step);
+prefer the single-host `docker-compose.serving.yml` stack when durable shared
+publication state is required.
+
+The older `docker-compose.yml` is legacy local scaffolding, not a
+production-parity or current Astro admin stack.
 
 ## Single-writer assumption (source catalog)
 
