@@ -3190,6 +3190,9 @@ class EditorAgent:
             import contextlib
             import tempfile
 
+            if not isinstance(path, Path):
+                path.write_text(text, encoding="utf-8")
+                return
             path.parent.mkdir(parents=True, exist_ok=True)
             fd, tmp_name = tempfile.mkstemp(
                 prefix=f".{path.name}.", dir=str(path.parent)

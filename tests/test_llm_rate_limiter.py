@@ -395,12 +395,13 @@ class TestGeminiProviderSecretRedaction:
 
         provider = GeminiProvider(api_key="AIzaSyTOPSECRET", model="gemini-2.5-flash")
 
-        # The URL construction embeds the key
+        # Wave 0 security fix: API key is sent in x-goog-api-key header, never in URL
         url = provider._endpoint_url("gemini-2.5-flash")
-        assert "AIzaSyTOPSECRET" in url  # key IS in the real URL
+        assert "AIzaSyTOPSECRET" not in url
+        assert provider._auth_headers()["x-goog-api-key"] == "AIzaSyTOPSECRET"
 
-        # But the redact_url helper strips it
-        assert "AIzaSyTOPSECRET" not in redact_url(url)
+        # redact_url still strips query-string keys defensively
+        assert "AIzaSyTOPSECRET" not in redact_url(f"{url}?key=AIzaSyTOPSECRET")
 
     def test_check_health_does_not_leak_key(self):
         """check_health error messages should not contain the API key."""
