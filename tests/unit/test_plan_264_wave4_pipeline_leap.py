@@ -300,3 +300,18 @@ def test_auditor_requests_explicit_auditor_purpose(tmp_path: Path, monkeypatch):
 
     auditor_mod.EditorialAuditor(cfg)
     assert captured.get("purpose") == "auditor"
+
+
+def test_lazy_package_exports_dir_and_missing_attr():
+    import news_collector
+    import news_collector.utils as nc_utils
+
+    assert "get_logger" in dir(nc_utils)
+    assert callable(nc_utils.get_logger)
+    with pytest.raises(AttributeError):
+        getattr(nc_utils, "nonexistent_export_symbol")
+
+    assert "BasicScorer" in dir(news_collector)
+    assert news_collector.BasicScorer is not None
+    with pytest.raises(AttributeError):
+        getattr(news_collector, "nonexistent_export_symbol")

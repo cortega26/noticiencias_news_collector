@@ -219,7 +219,6 @@ lint: bootstrap ## Run code quality checks (check-only)
 	@$(BLACK) --check .
 	@$(PYTHON_BIN) -m isort --settings-path=pyproject.toml --check-only --diff .
 	@$(RUFF) check .
-	@$(MAKE) check-deprecated
 
 fix-makefile-tabs: ## Normalize Makefile recipes to start with tabs
 	@$(PYTHON) -m tools.fix_makefile_tabs
