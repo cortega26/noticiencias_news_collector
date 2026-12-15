@@ -83,6 +83,24 @@ def _run_progress_step(
     return result
 
 
+def _summarize_validation_failure(validation_summary: Any) -> Optional[str]:
+    """Return a concise one-line diagnostic from the first failed check."""
+    if getattr(validation_summary, "success", True):
+        return None
+    checks = getattr(validation_summary, "checks", ()) or ()
+    failed = next(
+        (check for check in checks if not getattr(check, "success", True)), None
+    )
+    if failed is None:
+        return None
+    raw = (getattr(failed, "stderr", "") or getattr(failed, "stdout", "")).strip()
+    compact = " ".join(raw.split())
+    name = str(getattr(failed, "name", "check"))
+    if not compact:
+        return name
+    return f"{name}: {compact[:240]}"
+
+
 @dataclass(frozen=True)
 class PublicationRequest:
     """One approved article ready for target-repository publication."""
@@ -665,11 +683,17 @@ class TargetRepoPublicationWorkflow:
             install_dependencies=install_dependencies,
             dependency_marker_path=marker_path,
         )
+        stage_details: dict[str, Any] = {
+            "failure_class": validation_summary.overall_failure_class,
+            "summary_path": summary_path,
+        }
+        failure_detail = _summarize_validation_failure(validation_summary)
+        if failure_detail:
+            stage_details["error"] = failure_detail
         record_stage(
             "frontend_publication_validation",
             validation_summary.success,
-            failure_class=validation_summary.overall_failure_class,
-            summary_path=summary_path,
+            **stage_details,
         )
         return _ValidationResult(
             ok=validation_summary.success,

@@ -91,3 +91,43 @@ def test_unattributed_false_without_stages_keeps_an_explicit_code(tmp_path):
 
     assert error["error_code"] == "publication_stage_unknown"
     assert "Publication pipeline failed" in error["error"]
+
+
+def test_summarize_validation_failure_extracts_failed_check_stderr():
+    from news_collector.contracts.publication_validation import (
+        FrontendCheckResult,
+        PublicationValidationSummary,
+    )
+    from news_collector.logic.workflows.target_repo_publication import (
+        _summarize_validation_failure,
+    )
+
+    summary = PublicationValidationSummary(
+        generated_at="2026-12-14T23:00:00+00:00",
+        frontend_root="/tmp/frontend",
+        post_path="/tmp/frontend/src/content/posts/a.md",
+        manifest_path="/tmp/frontend/src/content/posts/refinery_manifest.json",
+        success=False,
+        overall_failure_class="schema_mismatch",
+        checks=[
+            FrontendCheckResult(name="npm_ci", command="npm ci", success=True),
+            FrontendCheckResult(
+                name="lint",
+                command="npm run lint",
+                success=False,
+                returncode=1,
+                stderr='[check:translation-residue] 1 post(s) with residue:\n  • Portuguese residue "das"',
+                failure_class="schema_mismatch",
+            ),
+        ],
+    )
+
+    detail = _summarize_validation_failure(summary)
+    assert detail is not None
+    assert detail.startswith("lint: ")
+    assert 'Portuguese residue "das"' in detail
+
+    ok_summary = summary.model_copy(
+        update={"success": True, "overall_failure_class": None}
+    )
+    assert _summarize_validation_failure(ok_summary) is None

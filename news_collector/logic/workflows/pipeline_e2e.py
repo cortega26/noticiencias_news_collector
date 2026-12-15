@@ -637,6 +637,7 @@ def _prepare_target_repo(
             shutil.copytree(
                 source_node_modules,
                 target_dir / "node_modules",
+                symlinks=True,
                 copy_function=_copy_with_link_fallback,
                 ignore=NODE_MODULES_COPY_IGNORE,
             )

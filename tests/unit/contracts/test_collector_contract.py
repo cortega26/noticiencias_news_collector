@@ -291,6 +291,36 @@ def _db_sourced_collector_payload(**metadata_extra):
                 "blocks": False,
             }
         },
+        {
+            # Run 290 (article 8636): released after frontend validation failed,
+            # then re-screened and retried.
+            "primary_source_screen": {
+                "status": "resolved",
+                "first_party": False,
+                "link_count": 2,
+                "dois": ["10.1103/683f-3qxt"],
+                "checked_at": "2026-12-12T20:22:17+00:00",
+                "blocks": False,
+            },
+            "publication_released": {
+                "reason": "frontend_validation_failed",
+                "at": "2026-12-10T12:06:43+00:00",
+            },
+        },
+        {
+            "publishing_started_at": "2026-09-03T00:01:00+00:00",
+            "publishing_branch": "content/update-example",
+            "publication_attempt_id": "a1b2c3d4e5f6",
+            "legacy_recovery_sha256": "deadbeef" * 8,
+        },
+        {
+            "editorial_rejection": {
+                "error_code": "missing_primary_source",
+                "reason": "Sin fuente primaria",
+                "previous_status": "completed",
+                "rejected_at": "2026-12-10T12:06:43+00:00",
+            }
+        },
     ],
 )
 def test_lifecycle_metadata_stripped_before_validation(lifecycle_metadata):
@@ -349,3 +379,110 @@ def test_screened_article_passes_publication_guard():
 
     assert SCREEN_KEY not in validated["article_metadata"]
     assert payload["article_metadata"][SCREEN_KEY] == screen  # DB copy untouched
+
+
+def test_released_and_storage_lifecycle_writers_pass_publication_guard(tmp_path):
+    """Run 290 regression + Plan 104 writer round-trip invariant.
+
+    Every storage lifecycle writer that persists keys into ``article_metadata``
+    must produce payloads that pass the S1 publication guard without raising
+    ``ValidationError``, while leaving the persisted metadata untouched.
+    """
+    from news_collector.logic.workflows.publication_pipeline import (
+        validate_collector_payload,
+    )
+    from news_collector.storage.database import DatabaseManager
+    from news_collector.storage.models import Article, Base
+
+    db = DatabaseManager({"type": "sqlite", "path": tmp_path / "lifecycle.db"})
+    try:
+        Base.metadata.create_all(db.engine)
+        db.initialize_sources(
+            {
+                "test_src": {
+                    "url": "http://example.com",
+                    "name": "Test Source",
+                    "credibility_score": 0.9,
+                    "category": "science",
+                }
+            }
+        )
+
+        def _save_fresh(slug: str) -> int:
+            payload = _db_sourced_collector_payload()
+            payload["url"] = f"http://example.com/{slug}"
+            payload["title"] = f"Valid science article title for {slug}"
+            saved = db.save_article(payload)
+            assert saved is not None
+            return int(saved.id)
+
+        def _assert_db_article_passes_guard(article_id: int, expected_keys: set[str]):
+            with db.get_session() as session:
+                row = session.query(Article).filter(Article.id == article_id).first()
+                assert row is not None
+                metadata = copy.deepcopy(row.article_metadata or {})
+            assert expected_keys.issubset(metadata.keys())
+            payload = _db_sourced_collector_payload()
+            payload["article_metadata"] = copy.deepcopy(metadata)
+            validated = validate_collector_payload(payload)
+            for key in expected_keys:
+                assert key not in validated["article_metadata"]
+            assert payload["article_metadata"] == metadata
+
+        # 1. Pre-PR release (Run 290 exact path: mark_article_publishing -> release)
+        released_id = _save_fresh("released-article")
+        branch = "content/update-released-article"
+        assert db.mark_article_publishing(
+            released_id, branch, publication_attempt_id="attempt-290"
+        )
+        _assert_db_article_passes_guard(
+            released_id,
+            {"publishing_started_at", "publishing_branch", "publication_attempt_id"},
+        )
+        assert db.release_article_publishing(
+            released_id, reason="frontend_validation_failed", branch_name=branch
+        )
+        # Note: branch-only release keeps publication_attempt_id alongside
+        # publication_released — both must be stripped by S1.
+        _assert_db_article_passes_guard(
+            released_id, {"publication_released", "publication_attempt_id"}
+        )
+
+        # 2. Legacy crash-recovery adoption (writes legacy_recovery_sha256)
+        legacy_id = _save_fresh("legacy-recovery")
+        legacy_branch = "content/update-legacy-recovery"
+        assert db.mark_article_publishing(legacy_id, legacy_branch)
+        state = db.get_publishing_state(legacy_id)
+        assert state is not None
+        token = db.lifecycle.adopt_legacy_recovery(
+            legacy_id,
+            legacy_branch,
+            "a" * 64,
+            state["publishing_started_at"],
+        )
+        assert token is not None
+        _assert_db_article_passes_guard(
+            legacy_id, {"publication_attempt_id", "legacy_recovery_sha256"}
+        )
+
+        # 3. Audit + PR creation
+        published_id = _save_fresh("published-article")
+        assert db.update_article_audit_status(published_id, "passed", "ok")
+        assert db.mark_article_published(
+            published_id,
+            "https://github.com/org/repo/pull/99",
+            refinery_id=str(published_id),
+            publication_attempt_id="attempt-99",
+        )
+        _assert_db_article_passes_guard(published_id, {"audit", "publication"})
+
+        # 4. Editorial rejection
+        rejected_id = _save_fresh("rejected-article")
+        assert db.reject_article_editorially(
+            rejected_id,
+            error_code="missing_primary_source",
+            reason="Sin fuente primaria",
+        )
+        _assert_db_article_passes_guard(rejected_id, {"editorial_rejection"})
+    finally:
+        db.close()
