@@ -39,13 +39,25 @@ from news_collector.storage.models import Article
 
 # Run-scoped lifecycle keys persisted under ``article_metadata`` that are NOT
 # part of any collector content contract (``ArticleMetadataModel`` forbids
-# them with ``extra="forbid"``). Writers live in the storage layer:
+# them with ``extra="forbid"``). Writers live in storage/enrichment layers:
 # - "audit": ArticleRepository.update_article_audit_status
+# - "editorial_rejection": ArticleRepository.reject_article_editorially
+#   (Plan 205; active holds are enforced by is_article_editorially_rejected on
+#   processing_status == "rejected", not by Pydantic extra="forbid").
 # - "publication": ArticleRepository.mark_article_published /
-#   reject_publication_attempts / complete_publication_attempts
-# - "publishing_started_at" / "publishing_branch":
+#   reject_publication_attempts / complete_publication_attempts /
+#   LifecycleRepository.finish_legacy_recovery
+# - "publishing_started_at" / "publishing_branch" / "publication_attempt_id":
 #   ArticleRepository.mark_article_publishing (called on every publish attempt
-#   that passes the S1 guard, so any retried publish carries them).
+#   that passes the S1 guard, so any retried publish carries them) and
+#   LifecycleRepository.adopt_legacy_recovery (publication_attempt_id).
+# - "legacy_recovery_sha256": LifecycleRepository.adopt_legacy_recovery
+#   (persisted during pre-PR legacy crash recovery until finish_legacy_recovery
+#   or the next mark_article_publishing pops it).
+# - "publication_released": ArticleRepository.release_article_publishing
+#   (written whenever a pre-PR failure releases an article back to "completed"
+#   for retry; missing here, it broke every retried publish as
+#   contract_validation_failed — run 290, article 8636, 2026-12-14).
 # - "primary_source_screen": enrichment.primary_source_screen._store_screen
 #   (plan 241, after each collection export). Triage and the daily job read it
 #   from the DB; nothing after the S1 guard needs it. Missing here, it failed
@@ -55,10 +67,14 @@ from news_collector.storage.models import Article
 LIFECYCLE_METADATA_KEYS = frozenset(
     {
         "audit",
-        "publication",
-        "publishing_started_at",
-        "publishing_branch",
+        "editorial_rejection",
+        "legacy_recovery_sha256",
         "primary_source_screen",  # gitleaks:allow (metadata key name)
+        "publication",
+        "publication_attempt_id",
+        "publication_released",
+        "publishing_branch",
+        "publishing_started_at",
     }
 )
 

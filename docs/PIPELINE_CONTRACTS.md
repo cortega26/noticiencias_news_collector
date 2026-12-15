@@ -40,6 +40,12 @@ It intentionally distinguishes current behavior from desired future hardening.
 - Refinery code contains fallback paths, including database-backed candidate loading in the UI path
 - those fallback paths reduce operator dead-ends, but they also mean the export artifact is not the only current ingress path
 
+### S1 Contract Guard and Persisted Lifecycle Metadata
+
+- Before `RefineryEngine` validates a candidate payload against `CollectorArticleModel` (`ArticleMetadataModel` sets `extra="forbid"`), `validate_collector_payload` calls `strip_lifecycle_metadata` in `news_collector/contracts/adapters.py` without mutating the source payload.
+- `LIFECYCLE_METADATA_KEYS` enumerates run-scoped storage and enrichment keys persisted under `article_metadata` that are not part of collector content (`audit`, `editorial_rejection`, `legacy_recovery_sha256`, `primary_source_screen`, `publication`, `publication_attempt_id`, `publication_released`, `publishing_branch`, `publishing_started_at`).
+- Any new writer that persists lifecycle state under `article_metadata` must register its key in `LIFECYCLE_METADATA_KEYS` and be covered by the writer round-trip test in `tests/unit/contracts/test_collector_contract.py`; otherwise retried publication fails the S1 guard with `contract_validation_failed`.
+
 ## Frontend Publication Contract
 
 ### Authoritative Shape
