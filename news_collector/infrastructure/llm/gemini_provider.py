@@ -275,8 +275,17 @@ class GeminiProvider:
                 data = response.json()
                 text = ""
                 if "candidates" in data and len(data["candidates"]) > 0:
-                    parts = data["candidates"][0].get("content", {}).get("parts", [])
+                    candidate = data["candidates"][0]
+                    parts = candidate.get("content", {}).get("parts", [])
                     text = self._extract_parts_text(parts)
+                    self._log_truncation_if_max_tokens(
+                        candidate,
+                        data,
+                        model=use_model,
+                        max_tokens=payload.get("generationConfig", {}).get(
+                            "maxOutputTokens"
+                        ),
+                    )
 
                 logger.debug("Async Gemini complete in {:.2f}s", time.time() - start)
 
@@ -391,8 +400,17 @@ class GeminiProvider:
                 data = response.json()
                 text = ""
                 if "candidates" in data and len(data["candidates"]) > 0:
-                    parts = data["candidates"][0].get("content", {}).get("parts", [])
+                    candidate = data["candidates"][0]
+                    parts = candidate.get("content", {}).get("parts", [])
                     text = self._extract_parts_text(parts)
+                    self._log_truncation_if_max_tokens(
+                        candidate,
+                        data,
+                        model=use_model,
+                        max_tokens=payload.get("generationConfig", {}).get(
+                            "maxOutputTokens"
+                        ),
+                    )
 
                 breaker.record_success()
 
@@ -473,6 +491,27 @@ class GeminiProvider:
                     continue
 
     # --- HELPERS ---
+
+    @staticmethod
+    def _log_truncation_if_max_tokens(
+        candidate: Dict[str, Any],
+        data: Dict[str, Any],
+        *,
+        model: str,
+        max_tokens: Any,
+    ) -> None:
+        if candidate.get("finishReason") != "MAX_TOKENS":
+            return
+        usage = data.get("usageMetadata") or {}
+        logger.warning(
+            "Gemini response hit MAX_TOKENS (model={}, maxOutputTokens={}, "
+            "thoughtsTokenCount={}, candidatesTokenCount={}, totalTokenCount={})",
+            model,
+            max_tokens,
+            usage.get("thoughtsTokenCount"),
+            usage.get("candidatesTokenCount"),
+            usage.get("totalTokenCount"),
+        )
 
     @staticmethod
     def _try_parse_json_dict(candidate: str) -> tuple[bool, Dict[str, Any]]:

@@ -166,3 +166,19 @@ def test_odd_markdown_never_raises():
         decision = evaluate_evidence_gate(text, _source())
         assert isinstance(decision, EvidenceGateDecision)
         assert decision.blocked is False
+
+
+def test_source_footer_and_url_numeric_ids_do_not_trigger_unsupported_numbers():
+    """Run 304 (article 8636) regression: numeric IDs inside the source footer
+    URL (e.g. /article/2600718-...) or body links must not be flagged as
+    unsupported figures, while invented DOIs and prose numbers still block."""
+    body = (
+        "Los investigadores proponen un experimento con átomos ultrafríos.\n\n"
+        "<!-- source_identity: 8636 -->\n"
+        "---\n"
+        "Fuente: [New Scientist](https://www.newscientist.com/article/2600718-quantum/)\n"
+    )
+    decision = evaluate_evidence_gate(_article(body), _source())
+    assert decision.blocked is False
+    assert not any(u.value == "2600718" for u in decision.unsupported)
+    assert not any(u.value == "8636" for u in decision.unsupported)

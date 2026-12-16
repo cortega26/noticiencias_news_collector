@@ -393,3 +393,157 @@ def test_initial_extra_disputed_from_body_audit_triggers_correction() -> None:
     )
     assert outcome.corrected is True
     assert ("correct", ["Cura en humanos"]) in fake.calls
+
+
+# ---------------------------------------------------------------------------
+# Plan 266: ungrounded Stage-6 fact_check panel claims vs real draft errors.
+# ---------------------------------------------------------------------------
+
+
+def test_ungrounded_panel_claim_regenerates_enrichment_without_rejecting_body() -> None:
+    """Ejecución 300 / 296 regression: when the independent verifier confirms
+    the draft does NOT assert a disputed fact_check label, Stage 6 regenerates
+    without calling judge_severity or rewriting the body."""
+    fake = FakeHooks(severity=[SeverityJudgement(True, "would wrongly kill article")])
+    base = fake.hooks()
+    regenerated_avoided: list[list[str]] = []
+
+    def _regen(art: DerivedArticle, avoided: list[DisputedClaim]) -> DerivedArticle:
+        regenerated_avoided.append([c.label for c in avoided])
+        return DerivedArticle(
+            content=art.content,
+            headlines=art.headlines,
+            enrichment_fields={"fact_check": [{"label": OK, "status": "confirmed"}]},
+        )
+
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        verification_complete=lambda: (True, []),
+        draft_grounding_check=lambda art, claims: {c.label: False for c in claims},
+        regenerate_enrichment=_regen,
+    )
+
+    outcome = run_fact_check_correction(_article(), _disputed(WRONG), hooks)
+
+    assert outcome.corrected is True
+    assert outcome.record["decision"] == "corrected"
+    assert outcome.article.content == "cuerpo original"
+    assert outcome.verified_fact_check == [{"label": OK, "status": "confirmed"}]
+    assert "severity" not in fake.names()
+    assert "correct" not in fake.names()
+    assert regenerated_avoided == [[WRONG]]
+    assert outcome.record["attempts"][0]["mode"] == "enrichment_regeneration"
+    assert outcome.record["ungrounded_panel_claims"] == [
+        {"attempt": 0, "claims": [WRONG]}
+    ]
+
+
+def test_mixed_real_and_ungrounded_panel_claims_only_judge_and_correct_real() -> None:
+    """When one disputed label is in the draft and another is a Stage-6
+    strawman, judge_severity and correct receive only the real error."""
+    fake = FakeHooks()
+    base = fake.hooks()
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        draft_grounding_check=lambda art, claims: {WRONG: True, WRONG_2: False},
+    )
+
+    outcome = run_fact_check_correction(_article(), _disputed(WRONG, WRONG_2), hooks)
+
+    assert outcome.corrected is True
+    assert ("severity", [WRONG]) in fake.calls
+    assert ("correct", [WRONG]) in fake.calls
+    assert outcome.record["ungrounded_panel_claims"] == [
+        {"attempt": 0, "claims": [WRONG_2]}
+    ]
+    assert outcome.record["attempts"][0]["mode"] == "body_correction"
+
+
+@pytest.mark.parametrize(
+    "grounding_hook",
+    [
+        lambda art, claims: {c.label: None for c in claims},
+        lambda art, claims: {},
+        lambda art, claims: (_ for _ in ()).throw(RuntimeError("verifier timeout")),
+    ],
+)
+def test_draft_grounding_check_fails_closed_on_inconclusive_or_error(
+    grounding_hook,
+) -> None:
+    fake = FakeHooks(severity=[SeverityJudgement(True, "headline affected")])
+    base = fake.hooks()
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        draft_grounding_check=grounding_hook,
+    )
+
+    with pytest.raises(GeneratedArticleValidationError) as excinfo:
+        run_fact_check_correction(_article(), _disputed(WRONG), hooks)
+
+    assert excinfo.value.error_code == UNPUBLISHABLE_ERROR_CODE
+    assert "severity" in fake.names()
+
+
+def test_exhausted_ungrounded_panel_regenerations_stay_retryable() -> None:
+    """Persistent Stage-6 strawman claims must fail retryably (undecided),
+    never permanently blacklist a clean article as unpublishable."""
+    fake = FakeHooks(verdicts=[{OK: "disputed"}, {OK: "disputed"}])
+    base = fake.hooks()
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        draft_grounding_check=lambda art, claims: {c.label: False for c in claims},
+    )
+
+    with pytest.raises(GeneratedArticleValidationError) as excinfo:
+        run_fact_check_correction(_article(), _disputed(WRONG), hooks)
+
+    assert excinfo.value.error_code == UNDECIDED_ERROR_CODE
+    assert "regenerar el panel" in str(excinfo.value)
+    assert "severity" not in fake.names()
+    assert "correct" not in fake.names()
+
+
+def test_enrichment_regeneration_verification_incomplete_blocks_as_unverified() -> None:
+    from news_collector.components.editorial.fact_check_correction import (
+        UNVERIFIED_ERROR_CODE,
+    )
+
+    fake = FakeHooks()
+    base = fake.hooks()
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        verification_complete=lambda: (False, ["partial verdict"]),
+        draft_grounding_check=lambda art, claims: {c.label: False for c in claims},
+        regenerate_enrichment=lambda art, avoided: art,
+    )
+
+    with pytest.raises(GeneratedArticleValidationError) as excinfo:
+        run_fact_check_correction(_article(), _disputed(WRONG), hooks)
+
+    assert excinfo.value.error_code == UNVERIFIED_ERROR_CODE
+    assert "partial verdict" in str(excinfo.value)

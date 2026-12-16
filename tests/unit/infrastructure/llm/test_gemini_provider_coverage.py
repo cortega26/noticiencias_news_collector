@@ -154,6 +154,37 @@ def test_thought_parts_are_excluded_from_extracted_text(monkeypatch):
     assert _provider().generate_sync("p") == "respuesta final"
 
 
+def test_max_tokens_finish_reason_logs_diagnostic_warning(monkeypatch):
+    _wire(monkeypatch, _Limiter())
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        gp.logger,
+        "warning",
+        lambda msg, *args: warnings.append(msg.format(*args)),
+    )
+    truncated_payload = {
+        "candidates": [
+            {
+                "finishReason": "MAX_TOKENS",
+                "content": {"parts": [{"text": '{"overall_status": "issues_found"'}]},
+            }
+        ],
+        "usageMetadata": {
+            "thoughtsTokenCount": 3980,
+            "candidatesTokenCount": 116,
+            "totalTokenCount": 5100,
+        },
+    }
+    monkeypatch.setattr(
+        gp.requests, "post", lambda *_a, **_k: _Resp(200, truncated_payload)
+    )
+    out = _provider(model="gemini-4-neon", max_tokens=4096).generate_sync(
+        "p", json_mode=True
+    )
+    assert out == {}
+    assert any("MAX_TOKENS" in w and "thoughtsTokenCount=3980" in w for w in warnings)
+
+
 def test_backoff_and_retry_after_helpers():
     assert 2.0 <= GeminiProvider._backoff_delay(0) <= 4.0
     assert GeminiProvider._backoff_delay(10) <= 32.0

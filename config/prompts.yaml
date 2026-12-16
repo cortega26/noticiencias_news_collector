@@ -1023,9 +1023,19 @@ enrichment:
        vs. revista revisada por pares) y limitaciones o atribuciones centrales.
        Evita frases vagas o duplicadas. Extrae solo afirmaciones que el artículo
        realmente sostiene: conserva negaciones, condiciones y calificadores.
-       No conviertas «una señal NO demuestra vida» en «una señal demuestra vida»
-       para marcarla disputed. No inventes mitos ni afirmaciones opuestas al texto
-       como preguntas de un cuestionario; el panel representa sus afirmaciones.
+       NUNCA inviertas una salvedad, negación o limitación del artículo para
+       convertirla en una afirmación categórica (como «confirma de forma
+       concluyente», «garantiza» o «demuestra») y marcarla `"uncertain"` ni
+       `"disputed"`. Ejemplo: si el artículo dice «una secuencia de proteínas
+       sugiere un cruce, pero aún no basta para confirmar cómo interactuaron»,
+       NO escribas «Las proteínas confirman de forma concluyente la dinámica de
+       cruce» como `"uncertain"`; escribe fielmente lo que sostiene el texto
+       («Una secuencia de proteínas compartida sugiere un posible cruce entre
+       Homo erectus y denisovanos, sin confirmar todavía cómo interactuaron»,
+       con `"uncertain"` por ser evidencia preliminar) y deja las limitaciones
+       abiertas en `open_questions`. No inventes mitos ni afirmaciones opuestas
+       al texto como preguntas de un cuestionario; el panel representa solo las
+       afirmaciones del artículo.
 
     4. **why_it_matters**: Una lista de 0 a 3 implicaciones concretas respaldadas
        por el artículo y la evidencia disponible. Devuelve [] si no hay implicación
@@ -1106,9 +1116,13 @@ enrichment:
       réplicas o modelos como si se hubieran obtenido en el objeto, población o
       pacientes auténticos; debe concordar con `uncertainty_note`.
     - Usa español neutro latinoamericano para todos los campos de texto.
-    - `fact_check` no es una certificación independiente: usa `uncertain` para
-      interpretaciones, hipótesis, evidencia parcial o limitaciones no resueltas.
-      `confirmed` exige respaldo explícito con el mismo alcance y calificadores.
+    - `fact_check` no es una certificación independiente: usa `"uncertain"` solo
+      para afirmaciones que el artículo realmente formula como hipótesis,
+      asociación, evidencia preliminar o hallazgo con alcance acotado — NUNCA
+      fabricando una afirmación categórica que el artículo rechaza o matiza.
+      Las limitaciones o preguntas que el estudio no responde van en
+      `open_questions`. `confirmed` exige respaldo explícito con el mismo
+      alcance y calificadores.
     - No derives confianza alta de una única noticia ni inventes revisión por
       pares, representatividad o confirmación independiente. La incertidumbre
       de cuerpo, resumen, glosario y paneles debe coincidir.
@@ -1458,5 +1472,52 @@ fact_check_residual:
 
     Si recibes una sola afirmación sin lista de ids, también se acepta:
     `{"still_asserted": false}`.
+    Nada antes, nada después del JSON.
+
+# Plan 266: comprobar si el borrador realmente sostiene una afirmación del panel
+# `fact_check` marcada `disputed` antes de juzgar gravedad o corregir el cuerpo.
+fact_check_draft_grounding:
+  system: |
+    Eres el **Verificador de presencia en el borrador** de Noticiencias. Un
+    extractor automático generó una lista resumida de afirmaciones (`fact_check`)
+    a partir del artículo y el verificador de fuentes marcó una o más de esas
+    afirmaciones como contradichas por la fuente.
+
+    A veces el error no está en el artículo sino en el extractor del panel
+    (por ejemplo, el artículo dice «un hallazgo sugiere X, pero aún no confirma
+    Y» y el extractor escribió «el hallazgo confirma de forma concluyente Y»).
+
+    Tu única tarea es comprobar, para cada afirmación listada, si el borrador
+    actual (cuerpo, titulares, entradilla, puntos clave, lo que muestra el
+    estudio, detalle de evidencia o confianza) **realmente sostiene** esa
+    afirmación.
+
+    ## Criterio
+
+    - `"asserted_in_draft": true` si cualquier parte del borrador actual
+      sostiene o implica realmente esa afirmación (en el cuerpo, titular,
+      entradilla, puntos clave o metadatos), aunque use otras palabras.
+    - `"asserted_in_draft": false` SOLO cuando el borrador actual **no** hace
+      esa afirmación — por ejemplo, dice lo contrario, niega o matiza
+      explícitamente ese punto como no confirmado, o directamente no lo afirma.
+
+    Compara significados, no palabras literales. Ante la duda, responde `true`
+    (fail-closed).
+
+    ## Output
+
+    Devuelve EXCLUSIVAMENTE un objeto JSON válido con cada `id` una sola vez:
+
+    {
+      "results": [
+        {
+          "id": "g1",
+          "asserted_in_draft": false,
+          "reason": "Una frase breve en español indicando qué dice realmente el borrador."
+        }
+      ]
+    }
+
+    Nada antes, nada después del JSON.
     `still_asserted` debe ser un booleano JSON (true o false), nunca texto.
     Nada antes, nada después del JSON.

@@ -575,7 +575,7 @@ max_tokens = 4096
 [gemini.purposes.audience]
 model = "gemini-4-neon"
 thinking_level = "LOW"
-max_tokens = 4096
+max_tokens = 8192
 
 [gemini.purposes.image_brief]
 model = "gemini-4-neon"
@@ -585,7 +585,7 @@ max_tokens = 4096
 [gemini.purposes.fact_check]
 model = "gemini-4-neon"
 thinking_level = "MEDIUM"
-max_tokens = 4096
+max_tokens = 16384
 
 [nvidia]
 api_key = ""

@@ -525,9 +525,9 @@ class TestProcessArticleFactCheckIntegration:
         assert excinfo.value.error_code == "editorial_fact_check_disputed"
         assert "Afirmación cacheada con status viejo" in str(excinfo.value)
         agent._generate_enrichment_fields.assert_not_called()
-        # Verification batch + body claim audit + severity judgement (whose
-        # malformed answer keeps the block retryable).
-        assert agent._send_fact_check_prompt.call_count == 3
+        # Verification batch + body claim audit + draft grounding check +
+        # severity judgement (whose malformed answer keeps the block retryable).
+        assert agent._send_fact_check_prompt.call_count == 4
         first_prompt = agent._send_fact_check_prompt.call_args_list[0].args[0]
         assert "Afirmaciones a verificar" in first_prompt
         assert "se reintentará" in str(excinfo.value)
@@ -1161,3 +1161,168 @@ class TestPlan265FactCheckHardening:
         assert agent.last_fact_check_provider_info["provider"] == "gemini"
         assert agent.last_fact_check_provider_info["model"] == "gemini-4-neon"
         assert agent.last_fact_check_provider_info["independent_from_drafter"] is True
+
+
+# ---------------------------------------------------------------------------
+# Plan 266: ungrounded Stage-6 strawman panel recovery & cache bypass.
+# ---------------------------------------------------------------------------
+
+
+class TestPlan266PanelGroundingAndCacheBypass:
+    def test_strawman_panel_claim_regenerates_enrichment_and_heals_cache(
+        self, tmp_path: Path
+    ) -> None:
+        """Ejecución 300 / 296 end-to-end regression: Stage 6 emits a strawman
+        overclaim the draft never makes; independent draft grounding returns
+        asserted_in_draft=False; Stage 6 regenerates bypassing cache_s4 with
+        avoid_claims feedback, overwrites cache_s4, and publishes cleanly."""
+        strawman = (
+            "Las secuencias de proteínas compartidas confirman de forma "
+            "concluyente la dinámica social de cruce entre Homo erectus y denisovanos"
+        )
+        faithful = (
+            "Una secuencia de proteínas compartida sugiere un posible cruce "
+            "entre Homo erectus y denisovanos sin confirmar su dinámica social"
+        )
+        agent = _pipeline_agent(tmp_path)
+        enrichment_calls: list[dict] = []
+
+        def _gen_enrichment(*args, **kwargs):
+            avoid = list(kwargs.get("avoid_claims") or ())
+            enrichment_calls.append({"avoid": [c.label for c in avoid]})
+            label = faithful if avoid else strawman
+            return {
+                **_VALID_ENRICHMENT_FIELDS,
+                "fact_check": [
+                    {"label": "Primera afirmación verificable", "status": "confirmed"},
+                    {"label": label, "status": "uncertain"},
+                ],
+            }
+
+        agent._generate_enrichment_fields = _gen_enrichment
+        severity_called = {"n": 0}
+        correction_called = {"n": 0}
+
+        def _send_prompt(prompt: str, *a, **k) -> str:
+            if "## Artículo a corregir" in prompt:
+                correction_called["n"] += 1
+            return _LONG_BODY
+
+        agent._send_prompt = _send_prompt
+
+        def _verifier(prompt: str, system: str) -> dict:
+            if "## Borrador completo a auditar" in prompt:
+                return {"overall_status": "clean", "material_findings": []}
+            if "## Comprobación de presencia en el borrador actual" in prompt:
+                return {
+                    "results": [
+                        {
+                            "id": "g1",
+                            "asserted_in_draft": False,
+                            "reason": "El borrador aclara que solo sugiere cruce y no lo confirma.",
+                        }
+                    ]
+                }
+            if "## Titular y entradilla" in prompt:
+                severity_called["n"] += 1
+                return {"headline_affected": True, "reason": "should not run"}
+            return _batch_verdicts(
+                lambda label: (
+                    ("disputed", "La fuente solo dice que sugiere cruce.")
+                    if label == strawman
+                    else "confirmed"
+                )
+            )(prompt, system)
+
+        agent._send_fact_check_prompt = _verifier
+
+        result = agent.process_article(
+            _base_article(id="fc-266-strawman"), override_date="2026-03-02"
+        )
+
+        assert "Direct Headline" in result
+        assert strawman not in result
+        assert faithful in result
+        assert severity_called["n"] == 0
+        assert correction_called["n"] == 0
+        assert len(enrichment_calls) == 2
+        assert enrichment_calls[0]["avoid"] == []
+        assert enrichment_calls[1]["avoid"] == [strawman]
+        # Stage 6 cache on disk was healed with the regenerated enrichment.
+        cache_s4 = agent._get_cache_path("fc-266-strawman", EditorialStage.ENRICHMENT)
+        cached = json.loads(cache_s4.read_text(encoding="utf-8"))
+        assert [c["label"] for c in cached["fact_check"]] == [
+            "Primera afirmación verificable",
+            faithful,
+        ]
+        assert (
+            agent.last_source_support_verdict["corrections"]["attempts"][0]["mode"]
+            == "enrichment_regeneration"
+        )
+
+    def test_noop_body_correction_still_bypasses_enrichment_cache(
+        self, tmp_path: Path
+    ) -> None:
+        """Even when _correct_disputed_claims returns the exact same body text
+        (unchanged hash), Stage 7b rederivation must bypass cache_s4 instead of
+        reloading the poisoned Stage 6 artifact."""
+        agent = _pipeline_agent(tmp_path)
+        enrichment_calls = {"n": 0}
+
+        def _gen_enrichment(*args, **kwargs):
+            enrichment_calls["n"] += 1
+            if enrichment_calls["n"] == 1:
+                return json.loads(json.dumps(_VALID_ENRICHMENT_FIELDS))
+            return {
+                **_VALID_ENRICHMENT_FIELDS,
+                "fact_check": [
+                    {
+                        "label": "Afirmación regenerada tras corrección",
+                        "status": "confirmed",
+                    }
+                ],
+            }
+
+        agent._generate_enrichment_fields = _gen_enrichment
+        # Return the EXACT same body on correction (same SHA-256 hash).
+        agent._send_prompt = lambda *a, **k: _LONG_BODY
+
+        def _verifier(prompt: str, system: str) -> dict:
+            if "## Borrador completo a auditar" in prompt:
+                return {"overall_status": "clean", "material_findings": []}
+            if "## Comprobación de presencia en el borrador actual" in prompt:
+                return {"results": [{"id": "g1", "asserted_in_draft": True}]}
+            if "## Titular y entradilla" in prompt:
+                return {"headline_affected": False, "reason": "Secundario"}
+            if "## Artículo corregido" in prompt:
+                return {"results": [{"id": "r1", "still_asserted": False}]}
+            return _batch_verdicts(
+                lambda label: (
+                    ("disputed", "Dato incorrecto")
+                    if label == _FIRST_CLAIM
+                    else "confirmed"
+                )
+            )(prompt, system)
+
+        agent._send_fact_check_prompt = _verifier
+
+        result = agent.process_article(
+            _base_article(id="fc-266-cache-bypass"), override_date="2026-03-02"
+        )
+
+        assert "Afirmación regenerada tras corrección" in result
+        assert enrichment_calls["n"] == 2
+
+    def test_plan_266_prompts_declare_draft_grounding_and_no_inverted_uncertain(
+        self,
+    ) -> None:
+        import yaml
+
+        prompts = yaml.safe_load(
+            (Path(__file__).resolve().parents[3] / "config" / "prompts.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert '"asserted_in_draft"' in prompts["fact_check_draft_grounding"]["system"]
+        assert '"uncertain"' in prompts["enrichment"]["system"]
+        assert "NUNCA inviertas" in prompts["enrichment"]["system"]
