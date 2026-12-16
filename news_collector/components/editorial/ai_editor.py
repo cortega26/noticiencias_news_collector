@@ -87,6 +87,11 @@ from news_collector.components.editorial.markdown_validation import (  # noqa: F
     validate_generated_article_markdown,
 )
 from news_collector.contracts.editorial_draft import EditorialDraft
+from news_collector.editorial.body_claim_audit import (
+    BodyClaimAuditResult,
+    build_body_audit_draft_block,
+    parse_body_audit_response,
+)
 from news_collector.editorial.category_resolver import EditorialCategoryResolver
 from news_collector.editorial.draft_identity import editorial_text_sha256
 from news_collector.editorial.enrichment_evidence import (
@@ -98,6 +103,13 @@ from news_collector.editorial.evidence_gate import (
     GATE_ERROR_CODE as EVIDENCE_GATE_ERROR_CODE,
 )
 from news_collector.editorial.evidence_gate import UnsupportedSpecific
+from news_collector.editorial.fact_check_policy import (
+    FACT_CHECK_SOURCE_MAX_CHARS,
+    FACT_CHECK_UNVERIFIED_ERROR_CODE,
+    budget_verification_source,
+    build_fact_check_attestation,
+    effective_is_summary,
+)
 from news_collector.editorial.grounding import build_source_text
 from news_collector.editorial.health_claims import find_guarantee_language
 from news_collector.editorial.primary_sources import with_primary_evidence
@@ -141,31 +153,35 @@ _LLM_EPILOGUE_LINE_RE = re.compile(
 )
 
 
-# Plan 205: verifier reasons travel into the correction prompt and the
-# rejection message; bound them so a chatty model cannot bloat either.
+# Plan 205 / 265: verifier reasons & quotes travel internally into correction
+# prompts and review notes; bound them so a chatty model cannot bloat either.
 _FACT_CHECK_REASON_MAX_CHARS = 500
+_FACT_CHECK_EVIDENCE_QUOTE_MAX_CHARS = 220
 
+# Plan 265: Groq free tier caps at 8,000 TPM (~14k chars incl. system prompt
+# and output budget). Above this threshold, skip Groq in FallbackProvider when
+# another verifier exists so large hydrated articles avoid guaranteed 413/429s.
+GROQ_FACT_CHECK_SAFE_MAX_CHARS = 14_000
 
-# Plan 206: the verifier must see the passage it checks. 40k characters
-# covers the p99 of recent sources (32.6k); above it the source is sampled.
-FACT_CHECK_SOURCE_MAX_CHARS = 40_000
 # Claims verified per call; one call per article in practice.
 FACT_CHECK_CLAIMS_PER_CALL = 12
 _FACT_CHECK_STATUSES = ("confirmed", "uncertain", "disputed")
 
 
 def _source_for_verification(source_content: str | None) -> str:
-    """Full source for the verifier, sampled only above the hard cap."""
-    text = source_content or ""
-    if len(text) <= FACT_CHECK_SOURCE_MAX_CHARS:
-        return text
-    logger.warning(
-        "Fact-check source truncated: {} chars > {}; sampling beginning, "
-        "middle and end.",
-        len(text),
-        FACT_CHECK_SOURCE_MAX_CHARS,
+    """Hierarchy-preserving source for the verifier, budgeted at 40k chars."""
+    result = budget_verification_source(
+        source_content, max_chars=FACT_CHECK_SOURCE_MAX_CHARS
     )
-    return _sample_for_critic(text, max_chars=FACT_CHECK_SOURCE_MAX_CHARS)
+    if result.truncated:
+        logger.warning(
+            "Fact-check source budgeted: {} chars > {} (sections_dropped={}); "
+            "preserving primary/hydrated sections first.",
+            result.original_chars,
+            FACT_CHECK_SOURCE_MAX_CHARS,
+            result.sections_dropped,
+        )
+    return result.text
 
 
 def _raw_fact_check_verdicts(result: Any, ids: list[str]) -> list[Any] | str:
@@ -220,6 +236,9 @@ def _parse_fact_check_verdicts(
             "status": status,
             "reason": str(item.get("reason") or "").strip()[
                 :_FACT_CHECK_REASON_MAX_CHARS
+            ],
+            "evidence_quote": str(item.get("evidence_quote") or "").strip()[
+                :_FACT_CHECK_EVIDENCE_QUOTE_MAX_CHARS
             ],
         }
     for cid, count in seen.items():
@@ -1900,9 +1919,9 @@ class EditorAgent:
             )
             return self._empty_enrichment_fields()
 
-        # Use content sampling to stay within context window constraints.
-        # Prepend the title so the LLM has full article identity for metadata.
-        sample = _sample_for_critic(article_content, max_chars=4000)
+        # Use generous sampling so full 700-1,100-word articles (Plan 260) are
+        # analyzed intact rather than dropping the middle section (Plan 265).
+        sample = _sample_for_critic(article_content, max_chars=16000)
         context = f"## Título\n\n{article_title}\n\n## Artículo\n\n{sample}"
         # Give the model the original feed source so it never has to omit
         # ``sources``: it can always cite the article's own origin.
@@ -2000,6 +2019,39 @@ class EditorAgent:
                 dumped.pop(opt_key, None)
         return dumped
 
+    def _record_fact_check_provider_info(self) -> dict[str, Any]:
+        """Capture effective provider/model provenance for Stage 7."""
+        provider = getattr(self, "fact_check_provider", None)
+        used_provider = getattr(provider, "last_provider_name", "") or ""
+        used_model = getattr(provider, "last_model_name", "") or ""
+        failover_index = getattr(provider, "last_failover_index", None)
+        if not used_provider and provider is not None:
+            used_provider = (
+                getattr(provider, "name", "")
+                or provider.__class__.__name__.replace("Provider", "").lower()
+            )
+        if not used_model:
+            used_model = str(
+                getattr(provider, "model", None)
+                or getattr(self, "fact_check_model", "")
+                or ""
+            )
+        drafter_model = str(getattr(self, "editor_model", "") or "").strip().lower()
+        verifier_model = used_model.strip().lower()
+        independent = (
+            bool(drafter_model and verifier_model and verifier_model != drafter_model)
+            if verifier_model
+            else None
+        )
+        info = {
+            "provider": used_provider,
+            "model": used_model,
+            "failover_index": failover_index,
+            "independent_from_drafter": independent,
+        }
+        self.last_fact_check_provider_info = info
+        return info
+
     def _send_fact_check_prompt(self, prompt: str, system: str) -> dict[str, Any]:
         """Send one fact-check verification prompt to the dedicated
         (non-drafting) verifier provider and return the parsed JSON verdict.
@@ -2010,12 +2062,20 @@ class EditorAgent:
         without disabling the surrounding verification loop, overwrite rule,
         or gate logic.
         """
-        response = self.fact_check_provider.generate_sync(
-            prompt,
-            system=system,
-            json_mode=True,
-            model=self.fact_check_model,
-        )
+        from news_collector.infrastructure.llm.factory import FallbackProvider
+
+        kwargs: dict[str, Any] = {
+            "system": system,
+            "json_mode": True,
+            "model": self.fact_check_model,
+        }
+        if (
+            isinstance(self.fact_check_provider, FallbackProvider)
+            and len(prompt) + len(system) > GROQ_FACT_CHECK_SAFE_MAX_CHARS
+        ):
+            kwargs["skip_providers"] = frozenset({"groq"})
+        response = self.fact_check_provider.generate_sync(prompt, **kwargs)
+        self._record_fact_check_provider_info()
         if isinstance(response, dict):
             return response
         parsed: dict[str, Any] = self.fact_check_provider._extract_json(str(response))
@@ -2027,38 +2087,38 @@ class EditorAgent:
         source_content: str,
         article_title: str,
         content_mode: str,
+        primary_evidence: Any = None,
     ) -> list[dict]:
         """Stage 7: source-support comparison (not independent corroboration).
 
-        Compares each Stage-4-drafted ``fact_check`` claim's ``label``
-        against the article's own original-language ``source_content``,
-        using a dedicated, non-drafting Ollama model
-        (``self.fact_check_provider`` / ``self.fact_check_model``).
+        Compares each Stage-6-drafted ``fact_check`` claim's ``label``
+        against the article's own original-language ``source_content`` (plus
+        any hydrated/primary/corroborating evidence), using a dedicated,
+        non-drafting verifier chain (``self.fact_check_provider``).
 
         Every claim's ``status`` is overwritten unconditionally with the
         verifier's own three-value verdict (``confirmed`` / ``uncertain`` /
-        ``disputed``) — Stage 6's six-value self-assessment (including any
-        self-assessed ``disputed``) never survives this step, by design:
-        the verifier is the only thing allowed to produce a status that can
-        block publication.
-
-        Fails open on infrastructure errors (timeout, connection refused,
-        malformed response, missing prompt config) and on missing/empty
-        source content: the affected claim(s) become ``uncertain``, never
-        ``disputed`` and never a silent pass-through of the old value. Only
-        a verifier-returned ``disputed`` can block publication (enforced by
-        the caller in ``process_article``).
+        ``disputed``). Infrastructure errors, malformed/partial responses,
+        missing prompt config, or empty source content mark affected claims
+        ``uncertain`` and record ``verification_status = "unverified"`` so
+        downstream publication gates fail closed (Plan 209 / Plan 265).
         """
+        is_summary = effective_is_summary(content_mode, primary_evidence)
         self.last_source_support_verdict: dict[str, Any] = {
             "verification_status": "unverified",
             "claims_checked": 0,
+            "claims_total": 0,
+            "effective_is_summary": is_summary,
             "issues": [],
         }
-        # Plan 205: the verifier's short reason per claim label. Kept out of
-        # the claim dicts on purpose — `fact_check` items are a frontend
-        # contract ({label, status}) and the reason never reaches frontmatter.
+        # Plan 205 / 265: the verifier's short reason and evidence quote per
+        # claim label. Kept strictly out of the claim dicts (`{label, status}`).
         self.last_fact_check_reasons: dict[str, str] = {}
+        self.last_fact_check_evidence_quotes: dict[str, str] = {}
         if not claims:
+            self.last_source_support_verdict["issues"].append(
+                "Sin afirmaciones a verificar"
+            )
             return []
 
         system_prompt = self.prompts.get("fact_check_verification", {}).get(
@@ -2068,6 +2128,9 @@ class EditorAgent:
             logger.warning(
                 "Fact-check verification skipped: 'fact_check_verification' "
                 "prompt not configured; marking all claims 'uncertain'."
+            )
+            self.last_source_support_verdict["issues"].append(
+                "Prompt 'fact_check_verification' no configurado"
             )
             return [
                 {**claim, "status": "uncertain"}
@@ -2083,33 +2146,22 @@ class EditorAgent:
                 content_mode,
                 len(claims),
             )
+            self.last_source_support_verdict["issues"].append("Contenido fuente vacío")
             return [
                 {**claim, "status": "uncertain"}
                 for claim in claims
                 if isinstance(claim, dict)
             ]
 
-        is_summary = content_mode in ("summary_only", "summary_fallback")
         source_text = _source_for_verification(source_content)
         verdict = self.last_source_support_verdict
         verdict["verification_status"] = "reviewed"
+        verdict["source_chars"] = len(source_text)
 
-        # Plan 206: one call per batch of claims, all against the full source.
-        # Empty labels never reach the model; malformed items are dropped.
-        statuses: list[str | None] = []
-        pending: list[tuple[int, str]] = []
-        for claim in claims:
-            if not isinstance(claim, dict):
-                continue
-            label = str(claim.get("label", "")).strip()
-            statuses.append(None)
-            if label:
-                pending.append((len(statuses) - 1, label))
-            else:
-                verdict["verification_status"] = "unverified"
-                verdict["issues"].append("Afirmación vacía")
-                statuses[-1] = "uncertain"
-        valid_claims = [claim for claim in claims if isinstance(claim, dict)]
+        valid_claims, statuses, pending = self._partition_fact_check_claims(
+            claims, verdict
+        )
+        verdict["claims_total"] = len(valid_claims)
 
         for offset in range(0, len(pending), FACT_CHECK_CLAIMS_PER_CALL):
             batch = pending[offset : offset + FACT_CHECK_CLAIMS_PER_CALL]
@@ -2122,6 +2174,8 @@ class EditorAgent:
             )
             for (position, _), status in zip(batch, batch_statuses, strict=True):
                 statuses[position] = status
+
+        self._attach_fact_check_provider_verdict(verdict)
 
         if verdict["verification_status"] == "unverified":
             unverified = sum(1 for status in statuses if status == "uncertain")
@@ -2137,6 +2191,36 @@ class EditorAgent:
             for claim, status in zip(valid_claims, statuses, strict=True)
         ]
 
+    @staticmethod
+    def _partition_fact_check_claims(
+        claims: list[dict], verdict: dict[str, Any]
+    ) -> tuple[list[dict], list[str | None], list[tuple[int, str]]]:
+        valid_claims: list[dict] = []
+        statuses: list[str | None] = []
+        pending: list[tuple[int, str]] = []
+        for claim in claims:
+            if not isinstance(claim, dict):
+                continue
+            valid_claims.append(claim)
+            label = str(claim.get("label", "")).strip()
+            statuses.append(None)
+            if label:
+                pending.append((len(statuses) - 1, label))
+            else:
+                verdict["verification_status"] = "unverified"
+                verdict["issues"].append("Afirmación vacía")
+                statuses[-1] = "uncertain"
+        return valid_claims, statuses, pending
+
+    def _attach_fact_check_provider_verdict(self, verdict: dict[str, Any]) -> None:
+        provider_info = getattr(self, "last_fact_check_provider_info", None) or {}
+        if provider_info:
+            verdict["provider"] = provider_info.get("provider", "")
+            verdict["model"] = provider_info.get("model", "")
+            verdict["independent_from_drafter"] = provider_info.get(
+                "independent_from_drafter"
+            )
+
     def _verify_claim_batch(
         self,
         labels: list[str],
@@ -2148,8 +2232,8 @@ class EditorAgent:
         """Verify up to ``FACT_CHECK_CLAIMS_PER_CALL`` claims in one call.
 
         Claims travel with ids (``c1``…) and verdicts are matched by id, never
-        by label. Any verdict that cannot be matched fails open to
-        ``uncertain`` and is recorded in ``issues``.
+        by label. Any verdict that cannot be matched sets status ``uncertain``
+        and marks ``verification_status = "unverified"`` with details in ``issues``.
         """
         verdict = self.last_source_support_verdict
         ids = [f"c{i + 1}" for i in range(len(labels))]
@@ -2194,10 +2278,67 @@ class EditorAgent:
             verdict["claims_checked"] += 1
             if entry["reason"]:
                 self.last_fact_check_reasons[label] = entry["reason"]
+            if entry.get("evidence_quote"):
+                self.last_fact_check_evidence_quotes[label] = entry["evidence_quote"]
         if problems:
             verdict["verification_status"] = "unverified"
             verdict["issues"].extend(problems)
         return statuses
+
+    def _audit_body_claims(
+        self,
+        article: DerivedArticle,
+        source_content: str,
+        *,
+        content_mode: str,
+        primary_evidence: Any = None,
+    ) -> BodyClaimAuditResult:
+        """Plan 265 / 212 Phase 4: audit full draft (body + headlines + metadata)
+        against the budgeted source on the independent verifier."""
+        system_prompt = self.prompts.get("fact_check_body_audit", {}).get("system", "")
+        if not system_prompt:
+            skipped = BodyClaimAuditResult(status="skipped")
+            self.last_body_claim_audit = skipped.as_dict()
+            return skipped
+        if not (source_content or "").strip():
+            empty_res = BodyClaimAuditResult(
+                status="unverified", issues=("Contenido fuente vacío",)
+            )
+            self.last_body_claim_audit = empty_res.as_dict()
+            return empty_res
+        is_summary = effective_is_summary(content_mode, primary_evidence)
+        draft_block = build_body_audit_draft_block(
+            article.content, article.headlines, article.enrichment_fields
+        )
+        source_text = _source_for_verification(source_content)
+        context = (
+            "## Borrador completo a auditar (en español)\n\n"
+            f"{_format_untrusted_block(draft_block, 'BORRADOR_NO_CONFIABLE')}\n\n"
+            "## Evidencia fuente original"
+            f"{' (ES UN RESUMEN, no el artículo completo)' if is_summary else ''}"
+            "\n\n"
+            f"{_format_untrusted_block(source_text, 'FUENTE_NO_CONFIABLE')}"
+        )
+        try:
+            raw = self._send_fact_check_prompt(
+                context, _system_with_untrusted_data_policy(system_prompt)
+            )
+        except Exception as exc:
+            logger.error("Body claim audit failed: {}", exc)
+            failed = BodyClaimAuditResult(
+                status="unverified", issues=(type(exc).__name__,)
+            )
+            self.last_body_claim_audit = failed.as_dict()
+            return failed
+        parsed = parse_body_audit_response(raw)
+        self.last_body_claim_audit = parsed.as_dict()
+        if parsed.blocking_findings:
+            logger.warning(
+                "Body claim audit detected {} blocking contradiction(s): {}",
+                len(parsed.blocking_findings),
+                [f.claim[:80] for f in parsed.blocking_findings],
+            )
+        return parsed
 
     @staticmethod
     def _format_disputed_claims(disputed: list[DisputedClaim]) -> str:
@@ -2213,8 +2354,9 @@ class EditorAgent:
         headlines: dict[str, Any],
         source_content: str,
         content_mode: str,
+        primary_evidence: Any = None,
     ) -> SeverityJudgement:
-        """Plan 205: does a disputed claim contradict what the headline promises?
+        """Plan 205 / 265: does a disputed claim contradict what the headlines promise?
 
         Runs on the independent verifier, never on the drafter: the model that
         wrote the error must not be the one deciding it is minor. Any
@@ -2226,11 +2368,16 @@ class EditorAgent:
             return SeverityJudgement(
                 None, "prompt 'fact_check_severity' no configurado"
             )
-        is_summary = content_mode in ("summary_only", "summary_fallback")
-        headline_block = (
-            f"Titular: {headlines.get('direct') or headlines.get('title') or ''}\n"
-            f"Entradilla: {headlines.get('excerpt') or ''}"
-        )
+        is_summary = effective_is_summary(content_mode, primary_evidence)
+        headline_lines = [
+            f"Titular: {headlines.get('direct') or headlines.get('title') or ''}",
+            f"Entradilla: {headlines.get('excerpt') or ''}",
+        ]
+        if headlines.get("question"):
+            headline_lines.append(f"Variante pregunta: {headlines['question']}")
+        if headlines.get("benefit"):
+            headline_lines.append(f"Variante relevancia: {headlines['benefit']}")
+        headline_block = "\n".join(headline_lines)
         context = (
             "## Titular y entradilla del artículo\n\n"
             f"{_format_untrusted_block(headline_block, 'TITULAR_NO_CONFIABLE')}\n\n"
@@ -2379,16 +2526,23 @@ class EditorAgent:
             )
         return repaired
 
-    def _unsupported_quotes(self, body: str, evidence: str) -> list[QuoteVerdict]:
-        quotes = extract_quotes(body)
-        if not quotes:
+    def _unsupported_quotes(
+        self,
+        body: str,
+        evidence: str,
+        *,
+        quotes: list[str] | None = None,
+    ) -> list[QuoteVerdict]:
+        found_quotes = extract_quotes(body) if quotes is None else quotes
+        if not found_quotes:
             return []
         try:
+            budgeted_evidence = _source_for_verification(evidence)
             response = self._send_fact_check_prompt(
-                build_quote_prompt(quotes, evidence),
+                build_quote_prompt(found_quotes, budgeted_evidence),
                 _system_with_untrusted_data_policy(QUOTE_SYSTEM_PROMPT),
             )
-            return unsupported_quotes(parse_quote_verdicts(response, quotes))
+            return unsupported_quotes(parse_quote_verdicts(response, found_quotes))
         except Exception as exc:  # noqa: BLE001 - unverified quotes never publish
             raise GeneratedArticleValidationError(
                 f"No se pudieron verificar las citas textuales: {exc}",
@@ -2402,11 +2556,13 @@ class EditorAgent:
         context: dict | None,
         rederive: Callable[[str], DerivedArticle],
     ) -> DerivedArticle:
-        """Plan 230: every direct quote must be in the evidence it came from."""
-        check: dict[str, Any] = {"checked": 0, "repaired": False}
+        """Plan 230 / 265: every direct quote must be in the evidence it came from."""
+        quotes = extract_quotes(derived.content)
+        check: dict[str, Any] = {"checked": len(quotes), "repaired": False}
         self.last_quote_check = check
+        if not quotes:
+            return derived
         bad = self._unsupported_quotes(derived.content, evidence)
-        check["checked"] = len(extract_quotes(derived.content))
         if not bad:
             return derived
         logger.warning(
@@ -2467,6 +2623,65 @@ class EditorAgent:
             )
             return None
         return asserted
+
+    def _claims_still_asserted_batch(
+        self, article: DerivedArticle, claims: list[DisputedClaim]
+    ) -> dict[str, bool | None]:
+        """Plan 265: single batched residual check over body + headlines + metadata."""
+        if not claims:
+            return {}
+        system_prompt = self.prompts.get("fact_check_residual", {}).get("system", "")
+        if not system_prompt:
+            return {claim.label: None for claim in claims}
+        ids = [f"r{i + 1}" for i in range(len(claims))]
+        claims_block = json.dumps(
+            [
+                {"id": cid, "afirmacion": c.label, "motivo": c.reason}
+                for cid, c in zip(ids, claims, strict=True)
+            ],
+            ensure_ascii=False,
+            indent=2,
+        )
+        draft_block = build_body_audit_draft_block(
+            article.content, article.headlines, article.enrichment_fields
+        )
+        context = (
+            "## Afirmaciones contradichas por la fuente\n\n"
+            f"{_format_untrusted_block(claims_block, 'AFIRMACIONES_NO_CONFIABLES')}\n\n"
+            "## Artículo corregido\n\n"
+            f"{_format_untrusted_block(draft_block, 'ARTICULO_NO_CONFIABLE')}"
+        )
+        try:
+            result = self._send_fact_check_prompt(
+                context, _system_with_untrusted_data_policy(system_prompt)
+            )
+        except Exception as exc:
+            logger.error("Batched fact-check residual check failed: {}", exc)
+            return {claim.label: None for claim in claims}
+
+        if not isinstance(result, dict):
+            return {claim.label: None for claim in claims}
+        # Single-claim compatibility with flat {"still_asserted": bool} shape.
+        if len(claims) == 1 and "results" not in result and "still_asserted" in result:
+            val = result.get("still_asserted")
+            return {claims[0].label: val if isinstance(val, bool) else None}
+        raw_results = result.get("results")
+        if not isinstance(raw_results, list):
+            return {claim.label: None for claim in claims}
+        by_id: dict[str, bool] = {}
+        seen: dict[str, int] = {}
+        for row in raw_results:
+            if not isinstance(row, dict):
+                continue
+            cid = str(row.get("id") or "").strip()
+            val = row.get("still_asserted")
+            seen[cid] = seen.get(cid, 0) + 1
+            if cid and isinstance(val, bool):
+                by_id[cid] = val
+        return {
+            claim.label: (by_id.get(cid) if seen.get(cid) == 1 else None)
+            for cid, claim in zip(ids, claims, strict=True)
+        }
 
     def _editorial_output_repair_reason(self, markdown: str) -> str | None:
         body = _extract_publishable_body(markdown)
@@ -2771,6 +2986,10 @@ class EditorAgent:
         self.last_review_notes = ""
         self.last_evidence_repair: dict | None = None
         self.last_quote_check = {}
+        self.last_body_claim_audit = {}
+        self.last_fact_check_attestation = None
+        self.last_fact_check_provider_info = {}
+        self.last_fact_check_evidence_quotes = {}
         self.last_technical_verdict = {
             "approved": False,
             "verification_status": "unverified",
@@ -3377,38 +3596,91 @@ class EditorAgent:
         headlines = derived.headlines
         enrichment_fields = derived.enrichment_fields
 
-        # --- STAGE 7: Fact-Check Verification (Phase 2c) ---
+        # --- STAGE 7: Fact-Check Verification + Body Claim Audit (Phase 2c + Plan 265) ---
         # Runs unconditionally here, after BOTH the cache-hit and cache-miss
         # branches above have produced `enrichment_fields` — never inside
-        # either branch. This is deliberate: a Stage 6 disk cache treats any
-        # non-empty `fact_check` (including an old self-assessed value) as
-        # "usable" and skips `_generate_enrichment_fields` entirely, so
-        # placing verification anywhere upstream of this convergence point
-        # would let cached articles keep stale, never-independently-checked
-        # statuses forever. Verification itself is not cached — it is cheap
-        # (one small local-Ollama call per claim) and re-running it on a
-        # cache hit is the correct tradeoff over risking silent staleness.
-        #
-        # This unconditionally overwrites every claim's `status`; Stage 6's
-        # six-value self-assessment (including any self-assessed "disputed")
-        # never reaches the gate below.
+        # either branch. This unconditionally overwrites every claim's `status`
+        # and builds a sealed attestation enforced fail-closed before drafting.
+        primary_evidence = (
+            raw_text.get("primary_evidence") if isinstance(raw_text, dict) else None
+        )
+        evidence_for_gate = (
+            build_source_text(raw_text) if isinstance(raw_text, dict) else content
+        )
         verified_fact_check = self._verify_fact_check_claims(
             enrichment_fields.get("fact_check") or [],
             content,
             title,
             content_mode,
+            primary_evidence=primary_evidence,
         )
         enrichment_fields["fact_check"] = verified_fact_check
 
-        # --- STAGE 7b: Automatic correction (plan 205) ---
-        # A verifier-disputed claim no longer stops here waiting for a human.
-        # The policy loop either returns a corrected article (body, headlines
-        # and fact_check re-derived and re-verified) or raises a binary
-        # decision: `editorial_fact_check_unpublishable` (the error is what
-        # the headline promises, or it survives the bounded corrections) or
-        # the retryable `editorial_fact_check_disputed` when infrastructure
-        # prevented a decision. `_enforce_fact_check_gate` below stays as the
-        # last line of defense.
+        initial_verdict = getattr(self, "last_source_support_verdict", None) or {}
+        if initial_verdict.get("verification_status") == "reviewed":
+            body_audit = self._audit_body_claims(
+                DerivedArticle(final_content, headlines, enrichment_fields),
+                content,
+                content_mode=content_mode,
+                primary_evidence=primary_evidence,
+            )
+        else:
+            body_audit = BodyClaimAuditResult(status="skipped")
+            self.last_body_claim_audit = body_audit.as_dict()
+        initial_body_disputed = [
+            DisputedClaim(f.claim, f.to_disputed_reason())
+            for f in body_audit.blocking_findings
+        ]
+
+        # --- STAGE 7b: Automatic correction (plan 205 + plan 265) ---
+        # A verifier-disputed claim (or blocking body-audit finding) triggers
+        # severity judgement and bounded automatic correction. Post-correction
+        # rewrites re-run Stage 6b (evidence_repair), Stage 6c (quote_fidelity),
+        # full Stage 7 verification, body claim audit, and batched residual check.
+        def _post_correction_verify(candidate: DerivedArticle) -> DerivedArticle:
+            repaired_ev = run_evidence_repair(
+                candidate,
+                evidence_for_gate,
+                EvidenceRepairHooks(
+                    repair=lambda body, unsupported: self._repair_unsupported_specifics(
+                        body, unsupported, content, editor_context
+                    ),
+                    rederive=_derive_publishable,
+                ),
+            )
+            self.last_evidence_repair = repaired_ev.record
+            if repaired_ev.repaired:
+                candidate = repaired_ev.article
+            return self._enforce_quote_fidelity(
+                candidate, content, editor_context, _derive_publishable
+            )
+
+        def _verification_is_complete() -> tuple[bool, list[str]]:
+            verdict_now = getattr(self, "last_source_support_verdict", None) or {}
+            ok = verdict_now.get("verification_status") == "reviewed"
+            issues = [
+                str(i) for i in (verdict_now.get("issues") or []) if str(i).strip()
+            ]
+            return ok, issues
+
+        def _audit_corrected_body(candidate: DerivedArticle) -> list[DisputedClaim]:
+            audit_now = self._audit_body_claims(
+                candidate,
+                content,
+                content_mode=content_mode,
+                primary_evidence=primary_evidence,
+            )
+            if audit_now.status == "unverified":
+                detail = "; ".join(audit_now.issues) or "auditoría incompleta"
+                raise GeneratedArticleValidationError(
+                    f"Auditoría del cuerpo incompleta tras corrección: {detail}",
+                    error_code=FACT_CHECK_UNVERIFIED_ERROR_CODE,
+                )
+            return [
+                DisputedClaim(f.claim, f.to_disputed_reason())
+                for f in audit_now.blocking_findings
+            ]
+
         source_support_before_correction = dict(
             getattr(self, "last_source_support_verdict", None) or {}
         )
@@ -3418,12 +3690,20 @@ class EditorAgent:
                 verified_fact_check,
                 FactCheckCorrectionHooks(
                     verify=lambda claims: self._verify_fact_check_claims(
-                        claims, content, title, content_mode
+                        claims,
+                        content,
+                        title,
+                        content_mode,
+                        primary_evidence=primary_evidence,
                     ),
                     reasons=lambda: dict(getattr(self, "last_fact_check_reasons", {})),
                     judge_severity=lambda disputed, current_headlines: (
                         self._judge_fact_check_severity(
-                            disputed, current_headlines, content, content_mode
+                            disputed,
+                            current_headlines,
+                            content,
+                            content_mode,
+                            primary_evidence=primary_evidence,
                         )
                     ),
                     correct=lambda body, disputed: self._correct_disputed_claims(
@@ -3431,7 +3711,12 @@ class EditorAgent:
                     ),
                     rederive=_derive_publishable,
                     still_asserted=self._claim_still_asserted,
+                    verification_complete=_verification_is_complete,
+                    post_correction_verify=_post_correction_verify,
+                    audit_body=_audit_corrected_body,
+                    residual_batch=self._claims_still_asserted_batch,
                 ),
+                initial_extra_disputed=initial_body_disputed,
             )
         except GeneratedArticleValidationError as exc:
             # A8: a negative decision keeps its full trace (severity per
@@ -3480,7 +3765,34 @@ class EditorAgent:
                 "corrections": correction.record,
             }
 
-        # 3. Assemble Final Artifact (typed stage, plan 060 Phase 7c-4)
+        final_verdict = getattr(self, "last_source_support_verdict", None) or {}
+        final_body_audit = getattr(self, "last_body_claim_audit", None) or {}
+        provider_info = getattr(self, "last_fact_check_provider_info", None) or {}
+        attestation = build_fact_check_attestation(
+            verification_status=str(
+                final_verdict.get("verification_status") or "unverified"
+            ),
+            claims=verified_fact_check,
+            claims_checked=int(final_verdict.get("claims_checked") or 0),
+            body_text=final_content,
+            source_text=content,
+            issues=[
+                *(final_verdict.get("issues") or ()),
+                *(
+                    final_body_audit.get("issues") or ()
+                    if final_body_audit.get("status") == "unverified"
+                    else ()
+                ),
+            ],
+            body_audit_status=str(final_body_audit.get("status") or "skipped"),
+            body_findings_count=len(final_body_audit.get("findings") or ()),
+            provider=str(provider_info.get("provider") or ""),
+            model=str(provider_info.get("model") or ""),
+            independent_from_drafter=provider_info.get("independent_from_drafter"),
+        ).as_dict()
+        self.last_fact_check_attestation = attestation
+
+        # 3. Assemble Final Artifact (typed stage, plan 060 Phase 7c-4 + Plan 265)
         prepared = prepare_editorial_draft(
             PublicationArtifactInput(
                 final_content=final_content,
@@ -3502,6 +3814,7 @@ class EditorAgent:
                 source_url=source_url,
                 required_enrichment_fields=_V2_REQUIRED_ENRICHMENT_FIELDS,
                 evidence_text=content,
+                fact_check_attestation=attestation,
             ),
             PublicationArtifactHooks(
                 normalize_frontmatter=self._normalize_frontmatter_for_yaml,
@@ -3518,6 +3831,22 @@ class EditorAgent:
                     getattr(self, "last_source_support_verdict", None),
                     ensure_ascii=False,
                     indent=2,
+                )
+                + (
+                    "\n\nAuditoría factual del borrador completo (plan 265):\n\n"
+                    + json.dumps(final_body_audit, ensure_ascii=False, indent=2)
+                    if final_body_audit.get("status") not in (None, "", "skipped")
+                    else ""
+                )
+                + (
+                    "\n\nCitas de evidencia del verificador (uso interno):\n\n"
+                    + json.dumps(
+                        self.last_fact_check_evidence_quotes,
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                    if self.last_fact_check_evidence_quotes
+                    else ""
                 )
                 + (
                     "\n\nCorrecciones automáticas por verificación de respaldo:\n\n"

@@ -50,7 +50,7 @@ def test_model_resolution_without_network(monkeypatch):
     )
     monkeypatch.setattr(
         "news_collector.components.editorial.ai_editor.EditorAgent._load_prompts",
-        lambda self: {},
+        lambda self: {"fact_check_verification": {"system": "Verify claims."}},
     )
 
     agent = EditorAgent(
@@ -80,7 +80,7 @@ def test_invalid_stage_override_fails_fast(monkeypatch):
     )
     monkeypatch.setattr(
         "news_collector.components.editorial.ai_editor.EditorAgent._load_prompts",
-        lambda self: {},
+        lambda self: {"fact_check_verification": {"system": "Verify claims."}},
     )
 
     with pytest.raises(InvalidModelIdError) as excinfo:
@@ -110,7 +110,7 @@ def test_translation_pipeline_preserves_payload_shape_and_provenance(
     )
     monkeypatch.setattr(
         "news_collector.components.editorial.ai_editor.EditorAgent._load_prompts",
-        lambda self: {},
+        lambda self: {"fact_check_verification": {"system": "Verify claims."}},
     )
 
     agent = EditorAgent(
@@ -218,7 +218,7 @@ def test_provenance_comment_is_single_and_idempotent(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(
         "news_collector.components.editorial.ai_editor.EditorAgent._load_prompts",
-        lambda self: {},
+        lambda self: {"fact_check_verification": {"system": "Verify claims."}},
     )
 
     agent = EditorAgent(

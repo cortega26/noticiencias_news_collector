@@ -134,6 +134,10 @@ class FallbackProvider:
         self.purpose = purpose
         # Expose self.model from the first/primary provider
         self.model = getattr(providers[0], "model", None)
+        # Plan 265: provenance of the provider that actually served the last call.
+        self.last_provider_name: str = ""
+        self.last_model_name: str = ""
+        self.last_failover_index: Optional[int] = None
 
     # ---- shared per-attempt logic (sync and async paths) ----
 
@@ -191,6 +195,10 @@ class FallbackProvider:
     def _record_success(
         self, provider: Any, index: int, started: float, empty: bool = False
     ) -> None:
+        if not empty:
+            self.last_provider_name = provider_name(provider)
+            self.last_model_name = str(getattr(provider, "model", "") or "")
+            self.last_failover_index = index
         emit_attempt(
             provider,
             purpose=self.purpose,
@@ -310,6 +318,7 @@ class FallbackProvider:
         model: Optional[str] = None,
         timeout: Optional[int] = None,
         log_errors_as_warning: bool = False,
+        skip_providers: Optional[frozenset[str]] = None,
     ) -> Union[str, Dict[str, Any], Generator[str, None, None]]:
         last_error: Optional[BaseException] = None
         kinds: list[str] = []
@@ -320,7 +329,15 @@ class FallbackProvider:
             "model": model,
             "log_errors_as_warning": log_errors_as_warning,
         }
+        active_skip: frozenset[str] = frozenset()
+        if skip_providers and any(
+            provider_name(p) not in skip_providers for p in self.providers
+        ):
+            active_skip = skip_providers
         for i, provider in enumerate(self.providers):
+            if active_skip and provider_name(provider) in active_skip:
+                kinds.append(self._record_skip(provider, i, "payload_budget"))
+                continue
             skipped = self._skip_reason(provider, "generate_sync")
             if skipped:
                 kinds.append(self._record_skip(provider, i, skipped))
@@ -489,8 +506,14 @@ class FallbackProvider:
         return True
 
     def _extract_json(self, text: str) -> Dict[str, Any]:
-        """Robust JSON extraction from mixed text."""
-        return cast(Dict[str, Any], self.providers[0]._extract_json(text))
+        """Robust JSON extraction from mixed text using the responding provider."""
+        idx = self.last_failover_index
+        target = (
+            self.providers[idx]
+            if isinstance(idx, int) and 0 <= idx < len(self.providers)
+            else self.providers[0]
+        )
+        return cast(Dict[str, Any], target._extract_json(text))
 
     async def close(self) -> None:
         for provider in self.providers:

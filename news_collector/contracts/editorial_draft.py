@@ -54,6 +54,7 @@ class EditorialDraft(BaseModel):
     source_name: str | None = None
     source_url: str | None = None
     critic_verdict: dict[str, JsonValue] | None = None
+    fact_check_attestation: dict[str, JsonValue] | None = None
     grounding_notes: str = ""
     seal: str = ""
 

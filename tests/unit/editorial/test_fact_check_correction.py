@@ -308,3 +308,88 @@ def test_undecided_severity_on_last_round_stays_retryable() -> None:
 
     assert excinfo.value.error_code == UNDECIDED_ERROR_CODE
     assert fake.corrections == 2
+
+
+def test_post_correction_unverified_verify_blocks_as_unverified() -> None:
+    """Plan 265 / 209: if re-verification after correction fails or is partial,
+    the loop must never declare 'corrected'."""
+    from news_collector.components.editorial.fact_check_correction import (
+        UNVERIFIED_ERROR_CODE,
+    )
+
+    fake = FakeHooks()
+    base = fake.hooks()
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        verification_complete=lambda: (False, ["TimeoutError"]),
+    )
+
+    with pytest.raises(GeneratedArticleValidationError) as excinfo:
+        run_fact_check_correction(_article(), _disputed(WRONG), hooks)
+
+    assert excinfo.value.error_code == UNVERIFIED_ERROR_CODE
+    assert "TimeoutError" in str(excinfo.value)
+
+
+def test_post_correction_verify_and_batched_residual_and_body_audit_hooks() -> None:
+    """Plan 265: post_correction_verify, audit_body, and residual_batch hooks
+    run in order and use a single batched residual call."""
+    fake = FakeHooks()
+    base = fake.hooks()
+    order: list[str] = []
+
+    def _post_verify(art: DerivedArticle) -> DerivedArticle:
+        order.append("post_verify")
+        return DerivedArticle(
+            content=art.content + " [verified-quotes]",
+            headlines=art.headlines,
+            enrichment_fields=art.enrichment_fields,
+        )
+
+    def _audit_body(art: DerivedArticle) -> list[DisputedClaim]:
+        order.append("audit_body")
+        return []
+
+    def _residual_batch(
+        art: DerivedArticle, claims: list[DisputedClaim]
+    ) -> dict[str, bool | None]:
+        order.append(f"residual_batch:{len(claims)}")
+        assert "[verified-quotes]" in art.content
+        return {c.label: False for c in claims}
+
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        verification_complete=lambda: (True, []),
+        post_correction_verify=_post_verify,
+        audit_body=_audit_body,
+        residual_batch=_residual_batch,
+    )
+
+    outcome = run_fact_check_correction(_article(), _disputed(WRONG, WRONG_2), hooks)
+    assert outcome.corrected is True
+    assert "[verified-quotes]" in outcome.article.content
+    assert order == ["post_verify", "audit_body", "residual_batch:2"]
+    assert "residual" not in fake.names()
+
+
+def test_initial_extra_disputed_from_body_audit_triggers_correction() -> None:
+    fake = FakeHooks()
+    extra = [DisputedClaim("Cura en humanos", "[species_scope/body] Solo en ratones")]
+    outcome = run_fact_check_correction(
+        _article(),
+        [{"label": OK, "status": "confirmed"}],
+        fake.hooks(),
+        initial_extra_disputed=extra,
+    )
+    assert outcome.corrected is True
+    assert ("correct", ["Cura en humanos"]) in fake.calls

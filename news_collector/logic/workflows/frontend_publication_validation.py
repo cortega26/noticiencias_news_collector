@@ -275,10 +275,33 @@ def _build_fixture_editor_agent(*, enrichment_omit_field: str | None = None):
             return enrichment_response
         return _FIXTURE_ARTICLE_BODY
 
+    def _stub_fact_check_prompt(prompt: str, system: str) -> dict[str, object]:
+        if "## Borrador completo a auditar" in prompt:
+            return {"overall_status": "clean", "material_findings": []}
+        import re as _re
+
+        match = _re.search(
+            r"<<AFIRMACIONES_NO_CONFIABLES>>\n(.*?)\n<<FIN_AFIRMACIONES_NO_CONFIABLES>>",
+            prompt,
+            _re.DOTALL,
+        )
+        if match:
+            claims = json.loads(match.group(1))
+            return {
+                "verdicts": [
+                    {
+                        "id": c["id"],
+                        "status": "confirmed",
+                        "reason": "Respaldado en el fixture determinista.",
+                        "evidence_quote": "",
+                    }
+                    for c in claims
+                ]
+            }
+        return {"status": "confirmed"}
+
     agent._send_prompt = _stub_send_prompt  # type: ignore[method-assign]
-    agent._send_fact_check_prompt = (  # type: ignore[method-assign]
-        lambda prompt, system: {"status": "confirmed"}
-    )
+    agent._send_fact_check_prompt = _stub_fact_check_prompt  # type: ignore[method-assign]
     return agent
 
 

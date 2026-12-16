@@ -241,7 +241,13 @@ class TestEnrichmentEvidencePipelineWiring:
             "excerpt": "Un preprint del MIT evaluó un compuesto en 40 ratones durante 8 semanas sin ensayos clínicos.",
         }
         agent._generate_enrichment_fields = MagicMock(return_value=enrichment)
-        agent._send_fact_check_prompt = MagicMock(return_value={"status": "confirmed"})
+        agent._send_fact_check_prompt = MagicMock(
+            side_effect=lambda prompt, *a, **k: (
+                {"overall_status": "clean", "material_findings": []}
+                if "## Borrador completo a auditar" in prompt
+                else {"status": "confirmed"}
+            )
+        )
 
         source_content = (
             "Researchers at MIT evaluated an experimental compound in 40 mice over 8 weeks "

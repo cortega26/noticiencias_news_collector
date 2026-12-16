@@ -76,6 +76,7 @@ These are manual tooling named by the active docs or a Makefile target.
 |---|---|
 | `scripts/evaluate_enrichment_registry.py` | `make enrichment-eval`: production registry vs. the reviewed corpus (plan 048) |
 | `scripts/editorial_critic_canary.py` | Bounded, sanitized Stage-4 editorial critic canary |
+| `scripts/fact_check_canary.py` | Real bounded Stage-7 fact-check & body-audit canary over `tests/data/fact_check_eval/cases.jsonl` (plan 265) |
 | `scripts/llm_canary.py` | `make llm-canary`: real bounded LLM chain canary |
 | `scripts/llm_health_report.py` | `make llm-report`: persisted provider behaviour report |
 | `scripts/adversarial_review.py` | `make adversarial-review`: local self-review checklist over a diff |

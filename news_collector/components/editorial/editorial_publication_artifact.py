@@ -30,6 +30,11 @@ from news_collector.contracts.frontend_schema import AstroPost
 from news_collector.editorial.enrichment_evidence import (
     OPTIONAL_EVIDENCE_ENRICHMENT_KEYS,
 )
+from news_collector.editorial.fact_check_policy import (
+    build_manual_override_attestation,
+    evaluate_fact_check_attestation,
+    rebind_attestation_after_seal,
+)
 from news_collector.editorial.health_scope import is_health_scope
 from news_collector.editorial.hero_alt import resolve_hero_alt_text
 from news_collector.editorial.primary_sources import assign_source_roles
@@ -124,6 +129,9 @@ class PublicationArtifactInput:
     # Ingested source text the generated sources and claims are checked against
     # (plan 211). Empty means "no evidence supplied": source grounding is skipped.
     evidence_text: str = ""
+    # Plan 265 / 209: Stage 7 verification attestation bound to final_content and
+    # verified_fact_check. Missing or unverified attestations fail closed.
+    fact_check_attestation: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -561,20 +569,23 @@ def _enforce_v2_completeness_gate(
             )
 
 
-def _enforce_fact_check_gate(verified_fact_check: list[Any]) -> None:
-    # Fact-check gate (Phase 2c): block publication only on a claim
-    # the independent verifier (Stage 7, above) actually returned
-    # as "disputed" — i.e. the verifier compared the claim against
-    # the article's own source content and found a contradiction.
-    # Deliberately reads `verified_fact_check` (the verifier's own
-    # output), not `model_dict["fact_check"]`: the latter can be
-    # replaced by an upstream `raw_text["fact_check"]` manual
-    # override (see the "Upstream raw_text overrides" loop above),
-    # which never goes through verification — gating on model_dict
-    # would let an un-verified self-assessed "disputed" (or an
-    # operator's manual override) trigger this block, exactly the
-    # false-positive Design §2's overwrite-all rule exists to
-    # prevent. "uncertain" is advisory only and never blocks.
+def _enforce_fact_check_gate(
+    verified_fact_check: list[Any],
+    *,
+    model_dict: dict[str, Any],
+    data: PublicationArtifactInput,
+) -> dict[str, Any]:
+    """Fail-closed Stage 7 gate (Phase 2c + Plan 209 / Plan 265).
+
+    1. Blocks immediately if the independent verifier returned any ``disputed``
+       claim (``editorial_fact_check_disputed``).
+    2. Handles explicit upstream ``raw_text["fact_check"]`` manual overrides by
+       building a typed ``manual_override`` attestation (invalid/empty overrides
+       fail closed instead of bypassing verification).
+    3. Otherwise requires an explicit, complete ``reviewed`` attestation whose
+       ``claims_hash`` and ``body_sha256`` match the final verified claims and
+       body (``editorial_fact_check_unverified``, retryable).
+    """
     disputed_labels = [
         str(item.get("label", "")).strip() or "(sin descripción)"
         for item in verified_fact_check
@@ -587,6 +598,41 @@ def _enforce_fact_check_gate(verified_fact_check: list[Any]) -> None:
             "Publication blocked pending correction.",
             error_code="editorial_fact_check_disputed",
         )
+
+    attestation: dict[str, Any] | None
+    if isinstance(data.raw_text, dict) and "fact_check" in data.raw_text:
+        override_claims = data.raw_text.get("fact_check")
+        model_dict["fact_check"] = (
+            override_claims if isinstance(override_claims, list) else []
+        )
+        attestation = build_manual_override_attestation(
+            claims=model_dict["fact_check"],
+            body_text=data.final_content,
+            source_text=data.evidence_text,
+        ).as_dict()
+        decision = evaluate_fact_check_attestation(
+            attestation,
+            final_claims=model_dict["fact_check"],
+            body_text=data.final_content,
+        )
+    else:
+        attestation = (
+            dict(data.fact_check_attestation)
+            if isinstance(data.fact_check_attestation, dict)
+            else None
+        )
+        decision = evaluate_fact_check_attestation(
+            attestation,
+            final_claims=model_dict.get("fact_check"),
+            body_text=data.final_content,
+        )
+    if not decision.ok:
+        raise GeneratedArticleValidationError(
+            decision.reason,
+            error_code=decision.error_code,
+        )
+    assert attestation is not None  # guaranteed when decision.ok is True
+    return attestation
 
 
 def _serialize_article(
@@ -661,6 +707,13 @@ def prepare_editorial_draft(
         requires_uncertainty_note, uncertainty_note = _apply_uncertainty_counterweight(
             model_dict, data.headlines
         )
+        # Snapshot fact_check before deterministic Plan 211 downgrade so Stage 7's
+        # claims_hash matches the exact pre-downgrade verified list.
+        pre_downgrade_claims = (
+            list(model_dict["fact_check"])
+            if isinstance(model_dict.get("fact_check"), list)
+            else None
+        )
 
         body, integrity_notes = _apply_source_integrity(
             model_dict,
@@ -682,11 +735,24 @@ def prepare_editorial_draft(
             uncertainty_note=uncertainty_note,
         )
         _enforce_v2_completeness_gate(model_dict, data.required_enrichment_fields)
-        _enforce_fact_check_gate(data.verified_fact_check)
+        verified_attestation = _enforce_fact_check_gate(
+            data.verified_fact_check,
+            model_dict=(
+                {**model_dict, "fact_check": pre_downgrade_claims}
+                if pre_downgrade_claims is not None
+                else model_dict
+            ),
+            data=data,
+        )
 
         model_dict = hooks.normalize_frontmatter(model_dict)
         content = hooks.strip_emojis(
             hooks.upsert_source_identity(body, data.source_id, data.source_name)
+        )
+        sealed_attestation = rebind_attestation_after_seal(
+            verified_attestation,
+            final_claims=model_dict.get("fact_check") or [],
+            sealed_body=content,
         )
         return EditorialDraft(
             article_id=data.article_id,
@@ -696,6 +762,7 @@ def prepare_editorial_draft(
             source_name=data.source_name,
             source_url=data.source_url,
             critic_verdict=critic_verdict,
+            fact_check_attestation=sealed_attestation,
             grounding_notes=grounding_notes,
         )
     except ValidationError as ve:
@@ -718,6 +785,19 @@ def assemble_editorial_draft(
 ) -> PublicationArtifact:
     """Apply actual media to sealed work and validate the public contract."""
     draft.assert_sealed()
+    schema_ver = draft.frontmatter.get("schema_version", 1)
+    raw_fact_check = draft.frontmatter.get("fact_check")
+    if (isinstance(schema_ver, int) and schema_ver >= 2) or raw_fact_check:
+        fc_decision = evaluate_fact_check_attestation(
+            draft.fact_check_attestation,
+            final_claims=raw_fact_check if isinstance(raw_fact_check, list) else None,
+            body_text=draft.content,
+        )
+        if not fc_decision.ok:
+            raise GeneratedArticleValidationError(
+                fc_decision.reason,
+                error_code=fc_decision.error_code,
+            )
     if not isinstance(image_url, str) or not image_url.strip():
         raise GeneratedArticleValidationError(
             "A resolved image is required before publication",

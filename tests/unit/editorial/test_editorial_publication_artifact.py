@@ -18,6 +18,7 @@ from news_collector.components.editorial.editorial_publication_artifact import (
     PublicationArtifactInput,
     run_publication_artifact_stage,
 )
+from news_collector.editorial.fact_check_policy import build_fact_check_attestation
 
 _REQUIRED_ENRICHMENT_FIELDS = (
     "summary_points",
@@ -104,6 +105,23 @@ def _input(**overrides) -> PublicationArtifactInput:
         "required_enrichment_fields": _REQUIRED_ENRICHMENT_FIELDS,
     }
     values.update(overrides)
+    if "fact_check_attestation" not in overrides:
+        enr = values.get("enrichment_fields") or {}
+        claims = (
+            enr.get("fact_check")
+            if isinstance(enr, dict) and enr.get("fact_check")
+            else values.get("verified_fact_check") or []
+        )
+        values["fact_check_attestation"] = build_fact_check_attestation(
+            verification_status="reviewed",
+            claims=claims,
+            claims_checked=len(claims) if isinstance(claims, list) else 0,
+            body_text=str(values.get("final_content") or ""),
+            source_text=str(values.get("evidence_text") or ""),
+            provider="groq",
+            model="openai/gpt-oss-120b",
+            independent_from_drafter=True,
+        ).as_dict()
     return PublicationArtifactInput(**values)
 
 
@@ -496,3 +514,66 @@ def test_body_is_sanitized_before_it_is_sealed() -> None:
     assert "#etiqueta" not in result.markdown
     assert "Primer párrafo con etiqueta suelta." in result.markdown
     assert "## Sección" in result.markdown
+
+
+def test_missing_or_unverified_attestation_fails_closed() -> None:
+    with pytest.raises(GeneratedArticleValidationError) as excinfo:
+        run_publication_artifact_stage(_input(fact_check_attestation=None), _hooks())
+    assert excinfo.value.error_code == "editorial_fact_check_unverified"
+
+    partial = build_fact_check_attestation(
+        verification_status="unverified",
+        claims=[{"label": "Afirmación", "status": "uncertain"}],
+        claims_checked=0,
+        body_text="## Cuerpo\n\nTexto del artículo.",
+        source_text="",
+        issues=("TimeoutError",),
+    ).as_dict()
+    with pytest.raises(GeneratedArticleValidationError) as excinfo2:
+        run_publication_artifact_stage(_input(fact_check_attestation=partial), _hooks())
+    assert excinfo2.value.error_code == "editorial_fact_check_unverified"
+
+
+def test_assemble_editorial_draft_rejects_draft_without_attestation() -> None:
+    from news_collector.components.editorial.editorial_publication_artifact import (
+        assemble_editorial_draft,
+        prepare_editorial_draft,
+    )
+    from news_collector.contracts.editorial_draft import EditorialDraft
+
+    draft = prepare_editorial_draft(_input(image_url=None), _hooks())
+    assert draft.fact_check_attestation is not None
+    unattested = EditorialDraft.model_validate(
+        {**draft.model_dump(), "fact_check_attestation": None, "seal": ""}
+    )
+    with pytest.raises(GeneratedArticleValidationError) as excinfo:
+        assemble_editorial_draft(
+            unattested,
+            image_url="https://example.com/hero.jpg",
+            image_alt="Descripción",
+            image_origin=None,
+            hooks=_hooks(),
+        )
+    assert excinfo.value.error_code == "editorial_fact_check_unverified"
+
+
+def test_manual_fact_check_override_valid_passes_and_empty_blocks() -> None:
+    override_claims = [{"label": "Verificado por editor", "status": "confirmed"}]
+    result = run_publication_artifact_stage(
+        _input(
+            raw_text={"id": "article-1", "fact_check": override_claims},
+            fact_check_attestation=None,
+        ),
+        _hooks(),
+    )
+    assert result.frontmatter["fact_check"] == override_claims
+
+    with pytest.raises(GeneratedArticleValidationError) as excinfo:
+        run_publication_artifact_stage(
+            _input(
+                raw_text={"id": "article-1", "fact_check": []},
+                fact_check_attestation=None,
+            ),
+            _hooks(),
+        )
+    assert excinfo.value.error_code == "editorial_fact_check_unverified"

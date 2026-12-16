@@ -121,14 +121,20 @@ def _claims_in(prompt: str) -> list[dict] | None:
     return json.loads(match.group(1)) if match else None
 
 
-def _batch_verdicts(decide):
-    """Verifier-seam stub for the plan-206 batch format.
+def _batch_verdicts(decide, *, body_audit=None):
+    """Verifier-seam stub for the plan-206/265 batch + body-audit formats.
 
-    ``decide(label)`` returns a status or ``(status, reason)``. Prompts that
-    are not a verification batch (severity, residual) get ``{}``.
+    ``decide(label)`` returns a status or ``(status, reason)``. Body-audit
+    prompts get ``body_audit`` (default clean); severity/residual prompts get ``{}``.
     """
 
     def _stub(prompt: str, system: str) -> dict:
+        if "## Borrador completo a auditar" in prompt:
+            return (
+                body_audit
+                if body_audit is not None
+                else {"overall_status": "clean", "material_findings": []}
+            )
         claims = _claims_in(prompt)
         if claims is None:
             return {}
@@ -435,9 +441,12 @@ class TestProcessArticleFactCheckIntegration:
         self, tmp_path: Path
     ) -> None:
         agent = _pipeline_agent(tmp_path)
-        responses = iter([{"status": "confirmed"}, {"status": "uncertain"}])
+        statuses = {
+            "Primera afirmación verificable": "confirmed",
+            "Segunda afirmación verificable": "uncertain",
+        }
         agent._send_fact_check_prompt = MagicMock(
-            side_effect=lambda *a, **k: next(responses)
+            side_effect=_batch_verdicts(statuses.__getitem__)
         )
 
         result = agent.process_article(
@@ -464,7 +473,9 @@ class TestProcessArticleFactCheckIntegration:
                 }
             ],
         }
-        agent._send_fact_check_prompt = MagicMock(return_value={"status": "confirmed"})
+        agent._send_fact_check_prompt = MagicMock(
+            side_effect=_batch_verdicts(lambda label: "confirmed")
+        )
 
         result = agent.process_article(
             _base_article(id="fc-3"), override_date="2026-03-02"
@@ -483,7 +494,9 @@ class TestProcessArticleFactCheckIntegration:
         agent = _pipeline_agent(tmp_path)
         article_id = "fc-cache-hit"
 
-        agent._send_fact_check_prompt = MagicMock(return_value={"status": "confirmed"})
+        agent._send_fact_check_prompt = MagicMock(
+            side_effect=_batch_verdicts(lambda label: "confirmed")
+        )
         agent.process_article(_base_article(id=article_id), override_date="2026-03-02")
         cache_path = agent._get_cache_path(article_id, EditorialStage.ENRICHMENT)
         cached_enrichment = {
@@ -512,9 +525,9 @@ class TestProcessArticleFactCheckIntegration:
         assert excinfo.value.error_code == "editorial_fact_check_disputed"
         assert "Afirmación cacheada con status viejo" in str(excinfo.value)
         agent._generate_enrichment_fields.assert_not_called()
-        # One verification of the single cached claim, then (plan 205) one
-        # severity judgement, whose malformed answer keeps the block retryable.
-        assert agent._send_fact_check_prompt.call_count == 2
+        # Verification batch + body claim audit + severity judgement (whose
+        # malformed answer keeps the block retryable).
+        assert agent._send_fact_check_prompt.call_count == 3
         first_prompt = agent._send_fact_check_prompt.call_args_list[0].args[0]
         assert "Afirmaciones a verificar" in first_prompt
         assert "se reintentará" in str(excinfo.value)
@@ -528,7 +541,9 @@ class TestProcessArticleFactCheckIntegration:
         agent = _pipeline_agent(tmp_path)
         article_id = "fc-cache-hit-ok"
 
-        agent._send_fact_check_prompt = MagicMock(return_value={"status": "confirmed"})
+        agent._send_fact_check_prompt = MagicMock(
+            side_effect=_batch_verdicts(lambda label: "confirmed")
+        )
         agent.process_article(_base_article(id=article_id), override_date="2026-03-02")
         cache_path = agent._get_cache_path(article_id, EditorialStage.ENRICHMENT)
         cached_enrichment = {
@@ -540,7 +555,9 @@ class TestProcessArticleFactCheckIntegration:
         agent._generate_enrichment_fields = MagicMock(
             side_effect=AssertionError("Stage 6 must not run again on a cache hit")
         )
-        agent._send_fact_check_prompt = MagicMock(return_value={"status": "confirmed"})
+        agent._send_fact_check_prompt = MagicMock(
+            side_effect=_batch_verdicts(lambda label: "confirmed")
+        )
 
         result = agent.process_article(
             _base_article(id=article_id), override_date="2026-03-02"
@@ -550,17 +567,18 @@ class TestProcessArticleFactCheckIntegration:
         fm_marker = "fact_check"
         assert fm_marker in result
         agent._generate_enrichment_fields.assert_not_called()
-        agent._send_fact_check_prompt.assert_called_once()
+        # Stage 7 claim batch + Stage 7 body claim audit
+        assert agent._send_fact_check_prompt.call_count == 2
 
     def test_summary_only_content_mode_reaches_verification(
         self, tmp_path: Path
     ) -> None:
         agent = _pipeline_agent(tmp_path)
-        captured: dict[str, str] = {}
+        captured: list[str] = []
 
         def _capture(prompt: str, system: str) -> dict:
-            captured["prompt"] = prompt
-            return {"status": "confirmed"}
+            captured.append(prompt)
+            return _batch_verdicts(lambda label: "confirmed")(prompt, system)
 
         agent._send_fact_check_prompt = _capture
 
@@ -569,7 +587,7 @@ class TestProcessArticleFactCheckIntegration:
             override_date="2026-03-02",
         )
 
-        assert "RESUMEN" in captured["prompt"]
+        assert any("RESUMEN" in p for p in captured)
 
 
 # ---------------------------------------------------------------------------
@@ -590,6 +608,8 @@ def _routing_fact_check_stub(
     state = {"verifications": 0}
 
     def _stub(prompt: str, system: str) -> dict:
+        if "## Borrador completo a auditar" in prompt:
+            return {"overall_status": "clean", "material_findings": []}
         if "## Artículo corregido" in prompt:
             return {"still_asserted": still_asserted}
         if "## Titular y entradilla" in prompt:
@@ -943,3 +963,201 @@ class TestFullSourceBatchVerification:
 
         assert len(seen) == 2
         assert all(_KEY_SENTENCE in prompt for prompt in seen)
+
+
+# ---------------------------------------------------------------------------
+# Plan 265 / Plan 209 / Plan 212 Phase 4: fail-closed verification, body
+# claim audit, post-correction hardening, hydration awareness, and routing.
+# ---------------------------------------------------------------------------
+
+
+class TestPlan265FactCheckHardening:
+    def test_provider_failure_blocks_publication_as_unverified(
+        self, tmp_path: Path
+    ) -> None:
+        agent = _pipeline_agent(tmp_path)
+        agent._send_fact_check_prompt = MagicMock(
+            side_effect=ConnectionError("verifier offline")
+        )
+        with pytest.raises(GeneratedArticleValidationError) as excinfo:
+            agent.process_article(
+                _base_article(id="fc-unverified-infra"), override_date="2026-03-02"
+            )
+        assert excinfo.value.error_code == "editorial_fact_check_unverified"
+
+    def test_partial_verdict_response_blocks_publication_as_unverified(
+        self, tmp_path: Path
+    ) -> None:
+        agent = _pipeline_agent(tmp_path)
+        agent._send_fact_check_prompt = MagicMock(
+            return_value={"verdicts": [{"id": "c1", "status": "confirmed"}]}
+        )
+        with pytest.raises(GeneratedArticleValidationError) as excinfo:
+            agent.process_article(
+                _base_article(id="fc-unverified-partial"), override_date="2026-03-02"
+            )
+        assert excinfo.value.error_code == "editorial_fact_check_unverified"
+        assert "Sin veredicto para: c2" in str(excinfo.value)
+
+    def test_body_claim_audit_catches_body_only_contradiction_and_corrects(
+        self, tmp_path: Path
+    ) -> None:
+        agent = _pipeline_agent(tmp_path)
+        correction_prompts: list[str] = []
+
+        def _send_prompt(prompt: str, *a, **k) -> str:
+            if "## Artículo a corregir" in prompt:
+                correction_prompts.append(prompt)
+                return _CORRECTED_BODY
+            return _LONG_BODY
+
+        agent._send_prompt = _send_prompt
+        body_audit_calls = {"n": 0}
+
+        def _stub(prompt: str, system: str) -> dict:
+            if "## Borrador completo a auditar" in prompt:
+                body_audit_calls["n"] += 1
+                if body_audit_calls["n"] == 1:
+                    return {
+                        "overall_status": "issues_found",
+                        "material_findings": [
+                            {
+                                "category": "species_scope",
+                                "field": "body",
+                                "claim": "El tratamiento funcionó en pacientes humanos",
+                                "source_says": "Solo se evaluó en laboratorio, no en vehículos ni humanos",
+                                "evidence_quote": "only been tested under laboratory conditions",
+                                "severity": "major",
+                            }
+                        ],
+                    }
+                return {"overall_status": "clean", "material_findings": []}
+            if "## Artículo corregido" in prompt:
+                return {"results": [{"id": "r1", "still_asserted": False}]}
+            if "## Titular y entradilla" in prompt:
+                return {"headline_affected": False, "reason": "Detalle en el cuerpo"}
+            return _batch_verdicts(lambda label: "confirmed")(prompt, system)
+
+        agent._send_fact_check_prompt = _stub
+        result = agent.process_article(
+            _base_article(id="fc-body-audit-fix"), override_date="2026-03-02"
+        )
+        assert len(correction_prompts) == 1
+        assert "pacientes humanos" in correction_prompts[0]
+        assert "La fuente precisa el dato corregido." in result
+
+    def test_post_correction_verify_failure_never_publishes(
+        self, tmp_path: Path
+    ) -> None:
+        agent = _pipeline_agent(tmp_path)
+
+        def _send_prompt(prompt: str, *a, **k) -> str:
+            return _CORRECTED_BODY if "## Artículo a corregir" in prompt else _LONG_BODY
+
+        agent._send_prompt = _send_prompt
+        calls = {"verify": 0}
+
+        def _stub(prompt: str, system: str) -> dict:
+            if "## Borrador completo a auditar" in prompt:
+                return {"overall_status": "clean", "material_findings": []}
+            if "## Titular y entradilla" in prompt:
+                return {"headline_affected": False, "reason": "Secundario"}
+            calls["verify"] += 1
+            if calls["verify"] == 1:
+                return _batch_verdicts(
+                    lambda label: (
+                        ("disputed", "Cifra incorrecta")
+                        if label == _FIRST_CLAIM
+                        else "confirmed"
+                    )
+                )(prompt, system)
+            raise TimeoutError("verifier timed out after correction")
+
+        agent._send_fact_check_prompt = _stub
+        with pytest.raises(GeneratedArticleValidationError) as excinfo:
+            agent.process_article(
+                _base_article(id="fc-post-fix-fail"), override_date="2026-03-02"
+            )
+        assert excinfo.value.error_code == "editorial_fact_check_unverified"
+
+    def test_hydrated_summary_only_article_does_not_mark_prompt_as_summary(
+        self, tmp_path: Path
+    ) -> None:
+        agent = _pipeline_agent(tmp_path)
+        prompts_seen: list[str] = []
+
+        def _stub(prompt: str, system: str) -> dict:
+            prompts_seen.append(prompt)
+            return _batch_verdicts(lambda label: "confirmed")(prompt, system)
+
+        agent._send_fact_check_prompt = _stub
+        article = _base_article(
+            id="fc-hydrated",
+            content_mode="summary_only",
+            primary_evidence=[
+                {
+                    "kind": "source_full_text",
+                    "url": "https://example.com/source",
+                    "title": "Full paper",
+                    "text": _ENGLISH_SOURCE_CONTENT * 8,
+                }
+            ],
+        )
+        agent.process_article(article, override_date="2026-03-02")
+        assert prompts_seen
+        assert all("ES UN RESUMEN" not in p for p in prompts_seen)
+
+    def test_evidence_quote_recorded_internally_never_leaks_to_frontmatter(
+        self, tmp_path: Path
+    ) -> None:
+        agent = _pipeline_agent(tmp_path)
+
+        def _stub(prompt: str, system: str) -> dict:
+            if "## Borrador completo a auditar" in prompt:
+                return {"overall_status": "clean", "material_findings": []}
+            claims = _claims_in(prompt) or []
+            return {
+                "verdicts": [
+                    {
+                        "id": c["id"],
+                        "status": "confirmed",
+                        "reason": "Dato exacto",
+                        "evidence_quote": "retained 92 percent of its original capacity",
+                    }
+                    for c in claims
+                ]
+            }
+
+        agent._send_fact_check_prompt = _stub
+        markdown = agent.process_article(
+            _base_article(id="fc-quote-trace"), override_date="2026-03-02"
+        )
+        frontmatter = markdown.split("---")[1]
+        assert "evidence_quote" not in frontmatter
+        assert "retained 92 percent" not in frontmatter
+        assert "retained 92 percent" in agent.last_review_notes
+
+    def test_large_prompt_skips_groq_when_independent_fallback_exists(self) -> None:
+        from news_collector.infrastructure.llm.factory import FallbackProvider
+
+        groq = MagicMock()
+        groq.name = "groq"
+        groq.model = "openai/gpt-oss-120b"
+        gemini = MagicMock()
+        gemini.name = "gemini"
+        gemini.model = "gemini-4-neon"
+        gemini.generate_sync.return_value = '{"status": "confirmed"}'
+        gemini._extract_json.return_value = {"status": "confirmed"}
+
+        chain = FallbackProvider([groq, gemini], purpose="fact_check")
+        agent = EditorAgent("http://example", "model")
+        agent.editor_model = "gemini-4-hydrogen"
+        agent.fact_check_provider = chain
+
+        res = agent._send_fact_check_prompt("X" * 16_000, "system")
+        assert res == {"status": "confirmed"}
+        groq.generate_sync.assert_not_called()
+        gemini.generate_sync.assert_called_once()
+        assert agent.last_fact_check_provider_info["provider"] == "gemini"
+        assert agent.last_fact_check_provider_info["model"] == "gemini-4-neon"
+        assert agent.last_fact_check_provider_info["independent_from_drafter"] is True

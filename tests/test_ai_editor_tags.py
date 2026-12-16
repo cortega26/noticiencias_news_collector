@@ -56,7 +56,11 @@ class TestEditorAgentTags(unittest.TestCase):
         # real _verify_fact_check_claims loop/overwrite/gate logic still
         # runs, without hitting a real Ollama instance in this unit test.
         self.agent._send_fact_check_prompt = MagicMock(
-            return_value={"status": "confirmed"}
+            side_effect=lambda prompt, *a, **k: (
+                {"overall_status": "clean", "material_findings": []}
+                if "## Borrador completo a auditar" in prompt
+                else {"status": "confirmed"}
+            )
         )
         # Prevent real LLM calls from the category classifier (uses its own provider)
         self.agent.category_resolver._classifier = MagicMock(

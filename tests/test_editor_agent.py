@@ -77,7 +77,11 @@ def test_prepare_without_image_preserves_editorial_work_and_source(tmp_path) -> 
     # real _verify_fact_check_claims loop/overwrite/gate logic still runs,
     # without hitting a real Ollama instance in this unit test.
     agent._send_fact_check_prompt = (  # type: ignore[method-assign]
-        lambda *args, **kwargs: {"status": "confirmed"}
+        lambda prompt, *args, **kwargs: (
+            {"overall_status": "clean", "material_findings": []}
+            if "## Borrador completo a auditar" in prompt
+            else {"status": "confirmed"}
+        )
     )
     agent._generate_headlines = lambda *args, **kwargs: {
         "direct": "Direct Headline",
@@ -144,7 +148,11 @@ def test_process_article_keeps_sections_with_image(tmp_path) -> None:
     # real _verify_fact_check_claims loop/overwrite/gate logic still runs,
     # without hitting a real Ollama instance in this unit test.
     agent._send_fact_check_prompt = (  # type: ignore[method-assign]
-        lambda *args, **kwargs: {"status": "confirmed"}
+        lambda prompt, *args, **kwargs: (
+            {"overall_status": "clean", "material_findings": []}
+            if "## Borrador completo a auditar" in prompt
+            else {"status": "confirmed"}
+        )
     )
     agent._generate_headlines = lambda *args, **kwargs: {
         "direct": "Direct Headline",
@@ -200,7 +208,11 @@ def test_frontmatter_date_is_emitted_as_unquoted_yaml_date(tmp_path) -> None:
     # real _verify_fact_check_claims loop/overwrite/gate logic still runs,
     # without hitting a real Ollama instance in this unit test.
     agent._send_fact_check_prompt = (  # type: ignore[method-assign]
-        lambda *args, **kwargs: {"status": "confirmed"}
+        lambda prompt, *args, **kwargs: (
+            {"overall_status": "clean", "material_findings": []}
+            if "## Borrador completo a auditar" in prompt
+            else {"status": "confirmed"}
+        )
     )
     agent._generate_headlines = lambda *args, **kwargs: {
         "direct": "Direct Headline",
@@ -254,7 +266,11 @@ def test_frontmatter_datetime_remains_datetime_token(tmp_path) -> None:
     # real _verify_fact_check_claims loop/overwrite/gate logic still runs,
     # without hitting a real Ollama instance in this unit test.
     agent._send_fact_check_prompt = (  # type: ignore[method-assign]
-        lambda *args, **kwargs: {"status": "confirmed"}
+        lambda prompt, *args, **kwargs: (
+            {"overall_status": "clean", "material_findings": []}
+            if "## Borrador completo a auditar" in prompt
+            else {"status": "confirmed"}
+        )
     )
     agent._generate_headlines = lambda *args, **kwargs: {
         "direct": "Direct Headline",
@@ -308,7 +324,11 @@ def test_top_level_export_category_drives_frontmatter_category(
     # real _verify_fact_check_claims loop/overwrite/gate logic still runs,
     # without hitting a real Ollama instance in this unit test.
     agent._send_fact_check_prompt = (  # type: ignore[method-assign]
-        lambda *args, **kwargs: {"status": "confirmed"}
+        lambda prompt, *args, **kwargs: (
+            {"overall_status": "clean", "material_findings": []}
+            if "## Borrador completo a auditar" in prompt
+            else {"status": "confirmed"}
+        )
     )
     agent._generate_headlines = lambda *args, **kwargs: {
         "direct": "Direct Headline",

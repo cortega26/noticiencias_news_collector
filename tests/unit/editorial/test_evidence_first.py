@@ -229,11 +229,12 @@ def test_enrichment_and_source_review_preserve_negation_and_expose_transport_fai
     )
     assert claims == [{"label": label, "status": "uncertain"}]
     assert label in calls[0]
-    assert agent.last_source_support_verdict == {
-        "verification_status": "unverified",
-        "claims_checked": 0,
-        "issues": ["TimeoutError"],
-    }
+    verdict = agent.last_source_support_verdict
+    assert verdict["verification_status"] == "unverified"
+    assert verdict["claims_checked"] == 0
+    assert verdict["claims_total"] == 1
+    assert verdict["effective_is_summary"] is True
+    assert verdict["issues"] == ["TimeoutError"]
 
 
 @pytest.mark.parametrize(
