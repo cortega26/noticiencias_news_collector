@@ -249,3 +249,70 @@ def test_rejects_body_ending_abruptly_without_punctuation() -> None:
     with pytest.raises(GeneratedArticleValidationError) as excinfo:
         validate_generated_article_markdown(ART_BODY_MIN_LENGTH.rstrip().rstrip("."))
     assert excinfo.value.error_code == "editorial_body_truncated"
+
+
+@pytest.mark.parametrize(
+    "footer",
+    [
+        "---\nFuente: [New Scientist](https://example.com/quantum)",
+        "---\n\n**Fuente:** [The Conversation](https://example.com/evolution)",
+        "---\n**Fuente original:** https://example.com/paper",
+    ],
+)
+def test_trailing_thematic_break_before_source_footer_is_not_truncated(
+    footer: str,
+) -> None:
+    """Run 301 (article 8636) regression: stripping 'Fuente: [...]' must also
+    strip a preceding '---' divider so it is never mistaken for truncated prose."""
+    markdown = f"{ART_BODY_MIN_LENGTH.rstrip()}\n\n{footer}\n"
+    validate_generated_article_markdown(markdown)
+
+    from news_collector.editorial.substance_gate import evaluate_article_substance
+
+    para = " ".join(["evidencia"] * 90) + "."
+    body_with_h2 = (
+        f"{para}\n\n"
+        f"## Primera sección\n\n{para}\n\n"
+        f"{para}\n\n"
+        f"## Segunda sección\n\n{para}\n\n"
+        f"{para}\n\n"
+        f"{para}\n\n"
+        f"{footer}\n"
+    )
+    decision = evaluate_article_substance(body_with_h2)
+    assert decision.ok is True
+    assert decision.ends_cleanly is True
+
+
+def test_truncated_prose_before_source_footer_still_rejected() -> None:
+    truncated = (
+        ART_BODY_MIN_LENGTH.rstrip().rstrip(".")
+        + "\n\n---\nFuente: [New Scientist](https://example.com/quantum)\n"
+    )
+    with pytest.raises(GeneratedArticleValidationError) as excinfo:
+        validate_generated_article_markdown(truncated)
+    assert excinfo.value.error_code == "editorial_body_truncated"
+
+
+@pytest.mark.parametrize(
+    "footer",
+    [
+        "---\nFuente: [New Scientist](https://www.newscientist.com/article/2600718-quantum/)",
+        "---\n\n**Fuente:** [The Conversation](https://theconversation.com/demo-295613)",
+        "Fuente original: https://example.com/paper",
+    ],
+)
+def test_repair_output_strips_markdown_and_bold_source_footers_with_divider(
+    footer: str,
+) -> None:
+    """Run 301/305 regression: deterministic repair must remove LLM-appended
+    Markdown/bold source footers and their preceding horizontal rule so they
+    neither leak into published posts nor trigger frontend truncation checks."""
+    from news_collector.components.editorial.ai_editor import EditorAgent
+
+    agent = EditorAgent("http://example", "model")
+    raw = f"{ART_BODY_MIN_LENGTH.rstrip()}\n\n{footer}\n"
+    repaired, _ = agent._repair_output(raw, {"direct": "Titular de prueba"}, len(raw))
+    assert "Fuente" not in repaired
+    assert not repaired.endswith("---")
+    assert repaired.endswith(".")

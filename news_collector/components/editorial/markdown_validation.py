@@ -19,8 +19,10 @@ SOURCE_IDENTITY_COMMENT_RE = re.compile(
 )
 FRONTMATTER_BLOCK_RE = re.compile(r"\A---\s*\n.*?\n---\s*\n*", flags=re.DOTALL)
 SOURCE_FOOTER_RE = re.compile(
-    r"(?mi)^\s*Fuente(?:\s+original)?:\s*(?:\[[^\]]+\]\([^)]+\)|https?://\S+)\s*$"
+    r"(?mi)^\s*(?:\*{1,2}|_{1,2})?Fuente(?:\s+original)?(?:\*{1,2}|_{1,2})?:"
+    r"(?:\*{1,2}|_{1,2})?\s*(?:\[[^\]]+\]\([^)]+\)|https?://\S+)\s*$"
 )
+_TRAILING_THEMATIC_BREAK_RE = re.compile(r"(?:\n\s*(?:---+|\*\*\*+|___+)\s*)+\Z")
 _FENCE_DELIMITER_RE = re.compile(r"^\s*(```+|~~~+)")
 _HEADING_LINE_RE = re.compile(r"^(\s{0,3})(#{1,6})\s+(.*\S)\s*$")
 _NARRATIVE_WORD_RE = re.compile(r"\b[\wÁÉÍÓÚáéíóúÑñ'-]+\b", flags=re.UNICODE)
@@ -68,6 +70,7 @@ def _extract_publishable_body(markdown: str) -> str:
     body = FRONTMATTER_BLOCK_RE.sub("", markdown.strip())
     body = SOURCE_IDENTITY_COMMENT_RE.sub("", body)
     body = SOURCE_FOOTER_RE.sub("", body)
+    body = _TRAILING_THEMATIC_BREAK_RE.sub("", body.rstrip())
     return body.strip()
 
 

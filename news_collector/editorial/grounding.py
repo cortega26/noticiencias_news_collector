@@ -426,6 +426,14 @@ def _field_texts(value: Any) -> List[str]:
     return texts
 
 
+_URL_IN_TEXT_RE = re.compile(r"https?://[^\s)\]>\"']+")
+_HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
+_SOURCE_FOOTER_RE = re.compile(
+    r"(?mi)^\s*(?:\*{1,2}|_{1,2})?Fuente(?:\s+original)?(?:\*{1,2}|_{1,2})?:"
+    r"(?:\*{1,2}|_{1,2})?\s*(?:\[[^\]]+\]\([^)]+\)|https?://\S+)\s*$"
+)
+
+
 def extract_claim_segments(markdown: str) -> List[Tuple[str, str]]:
     """``(field, text)`` pairs of the article's own claims (frontmatter fields
     plus body). Tolerates missing/invalid frontmatter (body only)."""
@@ -434,6 +442,8 @@ def extract_claim_segments(markdown: str) -> List[Tuple[str, str]]:
         (key, text) for key in _CLAIM_FIELDS for text in _field_texts(meta.get(key))
     ]
     body = re.sub(r"```.*?```", " ", body, flags=re.DOTALL)
+    body = _HTML_COMMENT_RE.sub(" ", body)
+    body = _SOURCE_FOOTER_RE.sub("", body)
     if body.strip():
         segments.append(("body", body))
     return segments
@@ -446,7 +456,11 @@ def _check_numbers(
     field_name: str, text: str, source_numbers: set[str]
 ) -> List[GroundingFinding]:
     out = []
-    for raw, forms, pos in _numbers_in(text):
+    # Mask URLs with equal-length spaces so numeric article IDs/dates inside
+    # links never trigger false-positive unsupported-number blocks while
+    # preserving snippet offsets and keeping DOI checks intact elsewhere.
+    scrubbed = _URL_IN_TEXT_RE.sub(lambda m: " " * len(m.group(0)), text)
+    for raw, forms, pos in _numbers_in(scrubbed):
         if forms & source_numbers:
             continue
         out.append(

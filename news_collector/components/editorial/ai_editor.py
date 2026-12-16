@@ -5,7 +5,7 @@ import time
 from datetime import date as dt_date
 from datetime import datetime as dt_datetime
 from pathlib import Path
-from typing import Any, Callable, Mapping, TypeGuard, cast
+from typing import Any, Callable, Mapping, Sequence, TypeGuard, cast
 
 from news_collector.infrastructure.llm.factory import get_provider
 from news_collector.infrastructure.llm.model_registry import resolve_ollama_model_map
@@ -1896,6 +1896,7 @@ class EditorAgent:
         article_title: str = "",
         source_url: str = "",
         source_name: str = "",
+        avoid_claims: Sequence[DisputedClaim] = (),
     ) -> dict[str, list | str]:
         """Stage 6: Editorial Enrichment Field Generation.
 
@@ -1934,6 +1935,23 @@ class EditorAgent:
                 "\n\n## Fuente original del artículo\n"
                 f"Nombre: {source_name or 'n/a'}\n"
                 f"URL: {source_url or 'n/a'}"
+            )
+        if avoid_claims:
+            avoid_lines = "\n".join(
+                f"- {claim.label}"
+                + (f" (motivo del verificador: {claim.reason})" if claim.reason else "")
+                for claim in avoid_claims
+            )
+            context += (
+                "\n\n## Afirmaciones descartadas en el intento anterior (NO las repitas ni reformules)\n"
+                "El verificador independiente comprobó que el artículo NO sostiene las "
+                "siguientes etiquetas (por ejemplo, invierten una salvedad o limitación "
+                "del texto en una afirmación categórica). NO las parafrasees ni las "
+                "vuelvas a incluir bajo otra redacción: omítelas por completo del panel "
+                "`fact_check` (las limitaciones abiertas van en `open_questions`) y "
+                "extrae únicamente afirmaciones concretas distintas que el artículo "
+                "realmente afirma de forma explícita:\n"
+                f"{avoid_lines}"
             )
         context += "\n\n" + getattr(self, "_evidence_context", "")
         context = _format_untrusted_block(
@@ -2687,6 +2705,91 @@ class EditorAgent:
             for cid, claim in zip(ids, claims, strict=True)
         }
 
+    @staticmethod
+    def _parse_batch_bool_verdicts(
+        result: Any,
+        ids: list[str],
+        claims: list[DisputedClaim],
+        bool_key: str,
+    ) -> dict[str, bool | None]:
+        """Parse a batched ``{"results": [{"id", <bool_key>}]}`` verifier response."""
+        if not isinstance(result, dict):
+            return {claim.label: None for claim in claims}
+        if len(claims) == 1 and "results" not in result and bool_key in result:
+            val = result.get(bool_key)
+            return {claims[0].label: val if isinstance(val, bool) else None}
+        raw_results = result.get("results")
+        if not isinstance(raw_results, list):
+            return {claim.label: None for claim in claims}
+        by_id: dict[str, bool] = {}
+        seen: dict[str, int] = {}
+        for row in raw_results:
+            if not isinstance(row, dict):
+                continue
+            cid = str(row.get("id") or "").strip()
+            val = row.get(bool_key)
+            seen[cid] = seen.get(cid, 0) + 1
+            if cid and isinstance(val, bool):
+                by_id[cid] = val
+        return {
+            claim.label: (by_id.get(cid) if seen.get(cid) == 1 else None)
+            for cid, claim in zip(ids, claims, strict=True)
+        }
+
+    def _claims_asserted_in_draft_batch(
+        self, article: DerivedArticle, claims: list[DisputedClaim]
+    ) -> dict[str, bool | None]:
+        """Plan 266: check on the independent verifier whether the current draft
+        (body + headlines + metadata excluding ``fact_check``) actually asserts
+        each disputed ``fact_check`` panel label.
+
+        Fail-closed: missing prompt, transport error, or malformed/partial JSON
+        returns ``None`` per claim so the caller treats it as draft-asserted.
+        """
+        if not claims:
+            return {}
+        system_prompt = self.prompts.get("fact_check_draft_grounding", {}).get(
+            "system", ""
+        )
+        if not system_prompt:
+            return {claim.label: None for claim in claims}
+        ids = [f"g{i + 1}" for i in range(len(claims))]
+        claims_block = json.dumps(
+            [
+                {"id": cid, "afirmacion": c.label, "motivo": c.reason}
+                for cid, c in zip(ids, claims, strict=True)
+            ],
+            ensure_ascii=False,
+            indent=2,
+        )
+        draft_block = build_body_audit_draft_block(
+            article.content, article.headlines, article.enrichment_fields
+        )
+        context = (
+            "## Comprobación de presencia en el borrador actual\n\n"
+            f"{_format_untrusted_block(claims_block, 'AFIRMACIONES_PANEL_NO_CONFIABLES')}\n\n"
+            "## Borrador actual\n\n"
+            f"{_format_untrusted_block(draft_block, 'BORRADOR_ACTUAL_NO_CONFIABLE')}"
+        )
+        try:
+            result = self._send_fact_check_prompt(
+                context, _system_with_untrusted_data_policy(system_prompt)
+            )
+        except Exception as exc:
+            logger.error("Draft grounding check failed: {}", exc)
+            return {claim.label: None for claim in claims}
+
+        out = self._parse_batch_bool_verdicts(result, ids, claims, "asserted_in_draft")
+        ungrounded = [label for label, flag in out.items() if flag is False]
+        if ungrounded:
+            logger.warning(
+                "Stage 6 fact_check panel emitted {} claim(s) NOT asserted by "
+                "the draft; will regenerate Stage 6 instead of rejecting body: {}",
+                len(ungrounded),
+                [label[:100] for label in ungrounded],
+            )
+        return out
+
     def _editorial_output_repair_reason(self, markdown: str) -> str | None:
         body = _extract_publishable_body(markdown)
         if not body:
@@ -2925,9 +3028,13 @@ class EditorAgent:
             content = content.replace(old, new)
 
         content = _normalize_article_body_heading_levels(content)
-        # Strip bare LLM-appended `Fuente: https://...` footers (sources live in frontmatter).
+        # Strip LLM-appended `Fuente: ...` footers (bare URL, Markdown link, or
+        # bold variant, plus any preceding thematic break) since sources live in
+        # structured frontmatter.
         content = re.sub(
-            r"(?mi)\n+\s*Fuente(?:\s+original)?:\s*https?://\S+\s*$",
+            r"(?mi)(?:\n+\s*(?:---+|\*\*\*+|___+))?"
+            r"\n+\s*(?:\*{1,2}|_{1,2})?Fuente(?:\s+original)?(?:\*{1,2}|_{1,2})?:"
+            r"(?:\*{1,2}|_{1,2})?\s*(?:\[[^\]]+\]\([^)]+\)|https?://\S+)\s*\Z",
             "",
             content,
         ).strip()
@@ -2976,6 +3083,40 @@ class EditorAgent:
             callback(str(step_key))
         except Exception as exc:  # noqa: BLE001 - progress is advisory
             logger.warning("Editor progress callback failed on {}: {}", step_key, exc)
+
+    @staticmethod
+    def _enrichment_cache_is_usable(cached: Any) -> TypeGuard[dict]:
+        """A Stage 6 cache artifact is usable only when it carries every
+        V2-required enrichment field."""
+        if not isinstance(cached, dict):
+            return False
+        return all(cached.get(key) for key in _V2_REQUIRED_ENRICHMENT_FIELDS)
+
+    @classmethod
+    def _load_stage6_enrichment_cache(cls, cache_path: Path) -> dict | None:
+        print(f"(Loaded from cache: {cache_path})")
+        try:
+            cached_enrichment = json.loads(cache_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, Exception) as e:
+            logger.warning(f"Invalid enrichment cache, regenerating: {e}")
+            return None
+        if not cls._enrichment_cache_is_usable(cached_enrichment):
+            if cached_enrichment is not None:
+                logger.warning(
+                    "Incomplete enrichment cache ignored (missing required V2 "
+                    "fields); regenerating."
+                )
+            return None
+        return cached_enrichment
+
+    @staticmethod
+    def _persist_stage6_enrichment_cache(
+        cache_path: Path, fields: dict, writer: Callable[[Path, str], None]
+    ) -> None:
+        try:
+            writer(cache_path, json.dumps(fields, ensure_ascii=False))
+        except Exception as _e:
+            logger.warning(f"Failed to persist enrichment cache: {_e}")
 
     def _get_cache_path(self, article_id: str, stage: str) -> Path:
         """Returns the path for a cached stage artifact."""
@@ -3444,11 +3585,55 @@ class EditorAgent:
                     editorial_outcome.failure_reason,
                 )
 
+        def _run_stage6_enrichment(
+            body_text: str,
+            *,
+            bypass_cache: bool = False,
+            avoid_claims: Sequence[DisputedClaim] = (),
+        ) -> dict[str, Any]:
+            # --- STAGE 6: Editorial Enrichment Fields ---
+            self._emit_editor_progress(EditorProgressStep.ENRICHMENT)
+            print("\n--- STAGE 6: Editorial Enrichment Fields ---")
+            self._enrichment_body_revision = editorial_text_sha256(body_text)[:24]
+            cache_s4 = self._get_cache_path(article_id, EditorialStage.ENRICHMENT)
+
+            def _generate_enrichment() -> dict[str, Any]:
+                if avoid_claims:
+                    return self._generate_enrichment_fields(
+                        body_text,
+                        title,
+                        source_url=source_url or "",
+                        source_name=source_name or "",
+                        avoid_claims=avoid_claims,
+                    )
+                return self._generate_enrichment_fields(
+                    body_text,
+                    title,
+                    source_url=source_url or "",
+                    source_name=source_name or "",
+                )
+
+            enrichment_result = run_cached_stage(
+                EditorialStage.ENRICHMENT,
+                CachedStageHooks(
+                    load_cached=lambda: self._load_stage6_enrichment_cache(cache_s4),
+                    generate=_generate_enrichment,
+                    persist=lambda fields: self._persist_stage6_enrichment_cache(
+                        cache_s4, fields, _atomic_write_cache
+                    ),
+                ),
+                cache_present=(not bypass_cache) and cache_s4.exists(),
+            )
+            return enrichment_result.value
+
         # Stages 5 and 6 derive headlines and enrichment from the body. They
         # live in a closure because the plan-205 fact-check correction loop
         # re-runs them on every corrected body.
         def _derive_publishable(  # noqa: C901
             final_content: str,
+            *,
+            bypass_enrichment_cache: bool = False,
+            avoid_claims: Sequence[DisputedClaim] = (),
         ) -> DerivedArticle:
             # --- STAGE 5: Metadata & Headlines (+ Headline Critic gate) ---
             self._emit_editor_progress(EditorProgressStep.HEADLINES)
@@ -3509,63 +3694,11 @@ class EditorAgent:
             )
             validate_generated_article_markdown(final_content)
 
-            # --- STAGE 6: Editorial Enrichment Fields ---
-            self._emit_editor_progress(EditorProgressStep.ENRICHMENT)
-            print("\n--- STAGE 6: Editorial Enrichment Fields ---")
-            self._enrichment_body_revision = editorial_text_sha256(final_content)[:24]
-            cache_s4 = self._get_cache_path(article_id, EditorialStage.ENRICHMENT)
-
-            def _enrichment_cache_is_usable(cached: Any) -> TypeGuard[dict]:
-                """A Stage 6 cache artifact is usable only when it carries every
-                V2-required enrichment field. A cache with an empty ``sources``
-                list (LLM omitted it, per prompt) would otherwise fail the V2
-                frontmatter gate on every run, blocking publication forever
-                without ever regenerating the artifact."""
-                if not isinstance(cached, dict):
-                    return False
-                return all(cached.get(key) for key in _V2_REQUIRED_ENRICHMENT_FIELDS)
-
-            def _load_enrichment_cache() -> dict | None:
-                print(f"(Loaded from cache: {cache_s4})")
-                try:
-                    cached_enrichment = json.loads(cache_s4.read_text(encoding="utf-8"))
-                except (json.JSONDecodeError, Exception) as e:
-                    logger.warning(f"Invalid enrichment cache, regenerating: {e}")
-                    return None
-                if cached_enrichment is None:
-                    return None
-                if not _enrichment_cache_is_usable(cached_enrichment):
-                    logger.warning(
-                        "Incomplete enrichment cache ignored (missing required V2 "
-                        "fields); regenerating."
-                    )
-                    return None
-                return cached_enrichment
-
-            def _persist_enrichment_cache(fields: dict) -> None:
-                try:
-                    _atomic_write_cache(
-                        cache_s4,
-                        json.dumps(fields, ensure_ascii=False),
-                    )
-                except Exception as _e:
-                    logger.warning(f"Failed to persist enrichment cache: {_e}")
-
-            enrichment_result = run_cached_stage(
-                EditorialStage.ENRICHMENT,
-                CachedStageHooks(
-                    load_cached=_load_enrichment_cache,
-                    generate=lambda: self._generate_enrichment_fields(
-                        final_content,
-                        title,
-                        source_url=source_url or "",
-                        source_name=source_name or "",
-                    ),
-                    persist=_persist_enrichment_cache,
-                ),
-                cache_present=cache_s4.exists(),
+            enrichment_fields = _run_stage6_enrichment(
+                final_content,
+                bypass_cache=bypass_enrichment_cache,
+                avoid_claims=avoid_claims,
             )
-            enrichment_fields = enrichment_result.value
             return DerivedArticle(
                 content=final_content,
                 headlines=headlines,
@@ -3732,6 +3865,42 @@ class EditorAgent:
                 body, disputed, content, editor_context
             )
 
+        avoided_panel_claims: list[DisputedClaim] = []
+
+        def _check_draft_grounding(
+            candidate: DerivedArticle, panel_claims: list[DisputedClaim]
+        ) -> dict[str, bool | None]:
+            grounded = self._claims_asserted_in_draft_batch(candidate, panel_claims)
+            seen_avoid = {c.label for c in avoided_panel_claims}
+            for claim in panel_claims:
+                if grounded.get(claim.label) is False and claim.label not in seen_avoid:
+                    avoided_panel_claims.append(claim)
+                    seen_avoid.add(claim.label)
+            return grounded
+
+        def _regenerate_enrichment_only(
+            candidate: DerivedArticle, avoided: list[DisputedClaim]
+        ) -> DerivedArticle:
+            fresh_enrichment = _run_stage6_enrichment(
+                candidate.content,
+                bypass_cache=True,
+                avoid_claims=avoided,
+            )
+            return DerivedArticle(
+                content=candidate.content,
+                headlines=candidate.headlines,
+                enrichment_fields=fresh_enrichment,
+            )
+
+        def _rederive_after_correction(corrected_body: str) -> DerivedArticle:
+            # Plan 266: never reuse a stale Stage 6 cache entry during
+            # fact-check correction even if the body hash is unchanged.
+            return _derive_publishable(
+                corrected_body,
+                bypass_enrichment_cache=True,
+                avoid_claims=avoided_panel_claims,
+            )
+
         source_support_before_correction = dict(
             getattr(self, "last_source_support_verdict", None) or {}
         )
@@ -3756,12 +3925,14 @@ class EditorAgent:
                         )
                     ),
                     correct=_correct_claims_with_progress,
-                    rederive=_derive_publishable,
+                    rederive=_rederive_after_correction,
                     still_asserted=self._claim_still_asserted,
                     verification_complete=_verification_is_complete,
                     post_correction_verify=_post_correction_verify,
                     audit_body=_audit_corrected_body,
                     residual_batch=self._claims_still_asserted_batch,
+                    draft_grounding_check=_check_draft_grounding,
+                    regenerate_enrichment=_regenerate_enrichment_only,
                 ),
                 initial_extra_disputed=initial_body_disputed,
             )

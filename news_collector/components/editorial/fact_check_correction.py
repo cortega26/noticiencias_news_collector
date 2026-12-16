@@ -96,6 +96,18 @@ class FactCheckCorrectionHooks:
     residual_batch: (
         Callable[[DerivedArticle, list[DisputedClaim]], dict[str, bool | None]] | None
     ) = None
+    # Plan 266: comprueba en el verificador independiente si el borrador actual
+    # realmente sostiene cada afirmación ``disputed`` del panel ``fact_check``.
+    # ``False`` explícito indica artefacto de extracción del panel; ``True`` o
+    # ``None`` se tratan fail-closed como afirmaciones del borrador.
+    draft_grounding_check: (
+        Callable[[DerivedArticle, list[DisputedClaim]], dict[str, bool | None]] | None
+    ) = None
+    # Plan 266: regenera solo Stage 6 (sin caché) cuando únicamente el panel
+    # ``fact_check`` contiene afirmaciones que el borrador no sostiene.
+    regenerate_enrichment: (
+        Callable[[DerivedArticle, list[DisputedClaim]], DerivedArticle] | None
+    ) = None
 
 
 @dataclass(frozen=True)
@@ -278,6 +290,77 @@ def _audit_corrected_body(
         )
 
 
+def _split_panel_grounding(
+    hooks: FactCheckCorrectionHooks,
+    article: DerivedArticle,
+    panel_disputed: list[DisputedClaim],
+    body_disputed: Sequence[DisputedClaim],
+    history: dict[str, DisputedClaim],
+) -> tuple[list[DisputedClaim], list[DisputedClaim]]:
+    """Separa errores presentes en el borrador de artefactos del panel ``fact_check``.
+
+    Fail-closed: toda afirmación reportada por ``audit_body`` o vista en
+    ``history``, o cuyo resultado en ``draft_grounding_check`` sea ``True``,
+    ``None`` o lance excepción, se trata como afirmación real del borrador.
+    Solo un ``False`` explícito del verificador independiente clasifica una
+    etiqueta del panel como no sostenida por el borrador.
+    """
+    body_labels = {claim.label for claim in body_disputed}
+    panel_only = [
+        claim
+        for claim in panel_disputed
+        if claim.label not in body_labels and claim.label not in history
+    ]
+    if hooks.draft_grounding_check is None or not panel_only:
+        return _merge_disputed(panel_disputed, body_disputed), []
+    try:
+        grounded = hooks.draft_grounding_check(article, panel_only)
+    except Exception:  # noqa: BLE001 - fail closed when grounding check fails
+        return _merge_disputed(panel_disputed, body_disputed), []
+    phantom: list[DisputedClaim] = []
+    real_panel: list[DisputedClaim] = []
+    for claim in panel_disputed:
+        if claim.label in body_labels or claim.label in history:
+            real_panel.append(claim)
+        elif isinstance(grounded, dict) and grounded.get(claim.label) is False:
+            phantom.append(claim)
+        else:
+            real_panel.append(claim)
+    return _merge_disputed(real_panel, body_disputed), phantom
+
+
+def _regenerate_enrichment_and_verify(
+    hooks: FactCheckCorrectionHooks,
+    article: DerivedArticle,
+    avoided: list[DisputedClaim],
+    record: dict[str, Any],
+) -> tuple[DerivedArticle, list[dict]]:
+    try:
+        if hooks.regenerate_enrichment is not None:
+            current = hooks.regenerate_enrichment(article, avoided)
+        else:
+            current = hooks.rederive(article.content)
+        current_verified = hooks.verify(
+            list(current.enrichment_fields.get("fact_check") or [])
+        )
+    except GeneratedArticleValidationError as exc:
+        record["decision"] = "undecided"
+        exc.correction_record = record  # type: ignore[attr-defined]
+        raise
+    except Exception as exc:
+        _undecided(
+            "falló la regeneración del panel de fact_check "
+            f"({type(exc).__name__}: {exc})",
+            record,
+        )
+    if hooks.verification_complete is not None:
+        ok, issues = hooks.verification_complete()
+        if not ok:
+            detail = "; ".join(issues) or "el verificador no completó la revisión"
+            _unverified(detail, record)
+    return current, current_verified
+
+
 def _residual_check(
     hooks: FactCheckCorrectionHooks,
     article: DerivedArticle,
@@ -316,6 +399,68 @@ def _residual_check(
     return inconclusive
 
 
+def _merge_residual_into_body(
+    panel_pending: list[DisputedClaim],
+    body_pending: list[DisputedClaim],
+    residual_pending: list[DisputedClaim],
+) -> None:
+    """Promueve a ``body_pending`` toda afirmación reintroducida por el control residual."""
+    seen_known = {claim.label for claim in panel_pending} | {
+        claim.label for claim in body_pending
+    }
+    for claim in residual_pending:
+        if claim.label not in seen_known:
+            body_pending.append(claim)
+            seen_known.add(claim.label)
+
+
+def _apply_correction_step(
+    hooks: FactCheckCorrectionHooks,
+    current: DerivedArticle,
+    *,
+    real_pending: list[DisputedClaim],
+    phantom_pending: list[DisputedClaim],
+    history: dict[str, DisputedClaim],
+    phantom_history: dict[str, DisputedClaim],
+    attempt: int,
+    max_corrections: int,
+    record: dict[str, Any],
+) -> tuple[DerivedArticle, list[dict], str, list[str]]:
+    """Ejecuta una ronda de corrección del cuerpo o regeneración del panel Stage 6."""
+    if real_pending:
+        for claim in real_pending:
+            history.setdefault(claim.label, claim)
+        severity = hooks.judge_severity(real_pending, current.headlines)
+        _decide_before_correcting(
+            real_pending, severity, attempt, max_corrections, record
+        )
+        corrected_body = _correct_or_undecided(
+            hooks, current.content, real_pending, record
+        )
+        next_article, next_verified = _rederive_and_verify(
+            hooks, corrected_body, record
+        )
+        return next_article, next_verified, "body_correction", list(history)
+
+    if attempt >= max_corrections:
+        described = "; ".join(claim.describe() for claim in phantom_pending)
+        _undecided(
+            f"tras {max_corrections} intento(s) de regenerar el panel "
+            "de fact_check persisten afirmaciones que el borrador no "
+            f"sostiene: {described}",
+            record,
+        )
+    next_article, next_verified = _regenerate_enrichment_and_verify(
+        hooks, current, list(phantom_history.values()), record
+    )
+    return (
+        next_article,
+        next_verified,
+        "enrichment_regeneration",
+        _labels(phantom_pending),
+    )
+
+
 def run_fact_check_correction(
     article: DerivedArticle,
     verified_fact_check: list[dict],
@@ -332,43 +477,64 @@ def run_fact_check_correction(
     ``UNDECIDED_ERROR_CODE`` (infraestructura; reintentable) o
     ``UNVERIFIED_ERROR_CODE`` (re-verificación incompleta; reintentable).
     """
-    pending = _merge_disputed(
-        disputed_claims(verified_fact_check, hooks.reasons()), initial_extra_disputed
-    )
+    panel_pending = disputed_claims(verified_fact_check, hooks.reasons())
+    body_pending = list(initial_extra_disputed)
+    initial_pending = _merge_disputed(panel_pending, body_pending)
     record: dict[str, Any] = {"decision": "clean", "attempts": []}
-    if not pending:
+    if not initial_pending:
         return FactCheckCorrectionOutcome(article, verified_fact_check, record)
 
-    # Todas las afirmaciones contradichas vistas: el control residual exige
-    # que ninguna siga presente en el artículo final.
-    history: dict[str, DisputedClaim] = {claim.label: claim for claim in pending}
+    # Todas las afirmaciones contradichas realmente sostenidas por el borrador:
+    # el control residual exige que ninguna siga presente en el artículo final.
+    history: dict[str, DisputedClaim] = {}
+    phantom_history: dict[str, DisputedClaim] = {}
     current = article
     record["initial_disputed"] = [
-        {"label": claim.label, "reason": claim.reason} for claim in pending
+        {"label": claim.label, "reason": claim.reason} for claim in initial_pending
     ]
 
     for attempt in range(max_corrections + 1):
-        severity = hooks.judge_severity(pending, current.headlines)
-        _decide_before_correcting(pending, severity, attempt, max_corrections, record)
+        real_pending, phantom_pending = _split_panel_grounding(
+            hooks, current, panel_pending, body_pending, history
+        )
+        for claim in phantom_pending:
+            phantom_history.setdefault(claim.label, claim)
+        if phantom_pending:
+            record.setdefault("ungrounded_panel_claims", []).append(
+                {"attempt": attempt, "claims": _labels(phantom_pending)}
+            )
 
-        corrected_body = _correct_or_undecided(hooks, current.content, pending, record)
-        current, current_verified = _rederive_and_verify(hooks, corrected_body, record)
-        pending = disputed_claims(current_verified, hooks.reasons())
-        body_disputed = _audit_corrected_body(hooks, current, record)
-        pending = _merge_disputed(pending, body_disputed)
-        for claim in pending:
+        current, current_verified, mode, addressed = _apply_correction_step(
+            hooks,
+            current,
+            real_pending=real_pending,
+            phantom_pending=phantom_pending,
+            history=history,
+            phantom_history=phantom_history,
+            attempt=attempt,
+            max_corrections=max_corrections,
+            record=record,
+        )
+
+        panel_pending = disputed_claims(current_verified, hooks.reasons())
+        body_pending = _audit_corrected_body(hooks, current, record)
+        for claim in body_pending:
             history.setdefault(claim.label, claim)
-        inconclusive = _residual_check(hooks, current, pending, history)
+        residual_pending = _merge_disputed(panel_pending, body_pending)
+        inconclusive = _residual_check(hooks, current, residual_pending, history)
+        _merge_residual_into_body(panel_pending, body_pending, residual_pending)
 
+        remaining = _merge_disputed(panel_pending, body_pending)
         record["attempts"].append(
             {
                 "attempt": attempt + 1,
-                "addressed": list(history),
-                "remaining_disputed": _labels(pending),
+                "mode": mode,
+                "addressed": addressed,
+                "remaining_disputed": _labels(remaining),
                 "residual_inconclusive": inconclusive,
             }
         )
-        if pending:
+        if remaining:
             continue
         if inconclusive:
             _undecided(

@@ -29,8 +29,10 @@ _THIN_CONTENT_MODES = frozenset({"summary_only", "summary_fallback"})
 _FRONTMATTER_RE = re.compile(r"\A\s*---\s*\n.*?\n---\s*\n*", re.DOTALL)
 _COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
 _SOURCE_FOOTER_RE = re.compile(
-    r"(?mi)^\s*Fuente(?:\s+original)?:\s*(?:\[[^\]]+\]\([^)]+\)|https?://\S+)\s*$"
+    r"(?mi)^\s*(?:\*{1,2}|_{1,2})?Fuente(?:\s+original)?(?:\*{1,2}|_{1,2})?:"
+    r"(?:\*{1,2}|_{1,2})?\s*(?:\[[^\]]+\]\([^)]+\)|https?://\S+)\s*$"
 )
+_TRAILING_THEMATIC_BREAK_RE = re.compile(r"(?:\n\s*(?:---+|\*\*\*+|___+)\s*)+\Z")
 _FENCE_RE = re.compile(r"^\s*(```+|~~~+)")
 _H2_RE = re.compile(r"^\s{0,3}##\s+(.*\S)\s*$")
 _ANY_HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+")
@@ -96,6 +98,7 @@ def _strip_scaffolding(markdown: str) -> str:
     body = _FRONTMATTER_RE.sub("", (markdown or "").strip())
     body = _COMMENT_RE.sub("", body)
     body = _SOURCE_FOOTER_RE.sub("", body)
+    body = _TRAILING_THEMATIC_BREAK_RE.sub("", body.rstrip())
     return body.strip()
 
 
