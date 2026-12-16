@@ -1211,8 +1211,9 @@ class RefineryEngine:
             f"Enforcing Critic Threshold: {self.policy.critic_threshold} (Mode: {self.policy.mode})"
         )
 
+        progress_listener = getattr(self, "progress_listener", None)
         previous_progress_callback = getattr(self.editor, "progress_callback", None)
-        if self.progress_listener is not None:
+        if progress_listener is not None:
             self.editor.progress_callback = lambda step_key: self._notify_progress(
                 "editor", step_key, "running"
             )
@@ -1256,7 +1257,7 @@ class RefineryEngine:
                 return None
             raise ve
         finally:
-            if self.progress_listener is not None:
+            if progress_listener is not None:
                 self.editor.progress_callback = previous_progress_callback
 
         # A source-aware critic may prove close paragraph-level replication even
