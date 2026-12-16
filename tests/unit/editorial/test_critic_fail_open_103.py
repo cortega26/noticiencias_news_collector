@@ -159,7 +159,11 @@ class TestIncident1181Replay:
         agent._generate_enrichment_fields = lambda *a, **k: dict(
             _VALID_ENRICHMENT_FIELDS
         )
-        agent._send_fact_check_prompt = lambda *a, **k: {"status": "confirmed"}
+        agent._send_fact_check_prompt = lambda prompt, *a, **k: (
+            {"overall_status": "clean", "material_findings": []}
+            if "## Borrador completo a auditar" in prompt
+            else {"status": "confirmed"}
+        )
         agent._generate_headlines = lambda *a, **k: {
             "direct": "Direct Headline",
             "question": "Question Headline?",
@@ -197,7 +201,11 @@ class TestEditorialRepairProviderFailure:
         agent._generate_enrichment_fields = lambda *a, **k: dict(
             _VALID_ENRICHMENT_FIELDS
         )
-        agent._send_fact_check_prompt = lambda *a, **k: {"status": "confirmed"}
+        agent._send_fact_check_prompt = lambda prompt, *a, **k: (
+            {"overall_status": "clean", "material_findings": []}
+            if "## Borrador completo a auditar" in prompt
+            else {"status": "confirmed"}
+        )
         agent._generate_headlines = lambda *a, **k: {
             "direct": "Direct Headline",
             "question": "Question Headline?",

@@ -199,7 +199,9 @@ show_missing = true
 # Pilot scope = pure, critical policy modules; widen as scores are established.
 source_paths = [
     "news_collector/collectors/admission.py",
+    "news_collector/editorial/body_claim_audit.py",
     "news_collector/editorial/categories.py",
+    "news_collector/editorial/fact_check_policy.py",
     "news_collector/editorial/grounding.py",
     "news_collector/editorial/health_scope.py",
     "news_collector/infrastructure/llm/failure_kinds.py",
@@ -218,9 +220,11 @@ pytest_add_cli_args_test_selection = [
     "tests/unit/collectors/test_admission_defaults_and_details.py",
     "tests/unit/collectors/test_rss_collector.py",
     "tests/unit/collectors/test_rss_collector_coverage_101.py",
+    "tests/unit/editorial/test_body_claim_audit.py",
     "tests/unit/editorial/test_category_resolver.py",
     "tests/unit/editorial/test_classifier.py",
     "tests/unit/editorial/test_editorial_publication_artifact.py",
+    "tests/unit/editorial/test_fact_check_policy.py",
     "tests/unit/editorial/test_grounding.py",
     "tests/unit/editorial/test_grounding_shapes.py",
     "tests/unit/editorial/test_health_claims.py",
@@ -246,7 +250,9 @@ also_copy = ["news_collector", "noticiencias", "tests", "scripts", "config.toml"
 # raise it when survivors are killed. admission is deterministic and pinned at 100.
 [tool.mutation.floors]
 "news_collector/collectors/admission.py" = 100
+"news_collector/editorial/body_claim_audit.py" = 87
 "news_collector/editorial/categories.py" = 66
+"news_collector/editorial/fact_check_policy.py" = 82
 "news_collector/editorial/grounding.py" = 85
 "news_collector/editorial/health_scope.py" = 82
 "news_collector/infrastructure/llm/failure_kinds.py" = 88

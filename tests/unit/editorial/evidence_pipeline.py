@@ -104,7 +104,11 @@ def pipeline_with_provider_responses(
         return ARTICLE_BODY
 
     agent._send_prompt = send
-    agent._send_fact_check_prompt = lambda *args, **kwargs: {"status": "uncertain"}
+    agent._send_fact_check_prompt = lambda prompt, *args, **kwargs: (
+        {"overall_status": "clean", "material_findings": []}
+        if "## Borrador completo a auditar" in prompt
+        else {"status": "uncertain"}
+    )
     article = {
         "id": "hold-one",
         "title": "Una observación limitada",

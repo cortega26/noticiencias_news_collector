@@ -201,6 +201,20 @@ _CATEGORICAL_RE = re.compile(
 )
 
 
+# Explicit attribution or methodological scope qualifiers (Plan 265): a claim
+# that already states its attribution or preclinical/preliminary scope is not
+# unattributed certainty, so we avoid over-downgrading well-caveated facts.
+_SCOPED_OR_ATTRIBUTED_RE = re.compile(
+    r"\b(seg[uú]n\s+(?:los\s+autores|el\s+estudio|el\s+equipo|la\s+investigaci[oó]n|"
+    r"el\s+informe|el\s+comunicado)|"
+    r"en\s+(?:ratones|roedores|ratas|modelos?\s+animales?|c[eé]lulas|cultivos?|"
+    r"laboratorio|simulaci[oó]n|r[eé]plicas?|vitro|silico)|"
+    r"preprint|sin\s+revisi[oó]n\s+por\s+pares|preliminar\w*|"
+    r"falta\s+validaci[oó]n|a[uú]n\s+no\s+se\s+ha\s+probado)\b",
+    re.IGNORECASE,
+)
+
+
 def downgrade_unattributed_certainty(
     fact_check: Sequence[Mapping[str, Any]],
     *,
@@ -208,9 +222,10 @@ def downgrade_unattributed_certainty(
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Lower ``confirmed`` to ``uncertain`` for categorical claims under a caveat.
 
-    Only applies when the article declares an uncertainty note. ``uncertain`` is
-    advisory and never blocks, so this cannot mask a ``disputed`` verdict; the
-    disputed gate reads the verifier's own output, not this list.
+    Only applies when the article declares an uncertainty note and the claim
+    lacks explicit attribution or methodological scope qualifiers. ``uncertain``
+    is advisory and never blocks, so this cannot mask a ``disputed`` verdict;
+    the disputed gate reads the verifier's own output, not this list.
     """
     items = [dict(item) for item in fact_check]
     if not requires_uncertainty_note:
@@ -218,7 +233,11 @@ def downgrade_unattributed_certainty(
     downgraded: list[str] = []
     for item in items:
         label = str(item.get("label") or "")
-        if item.get("status") == "confirmed" and _CATEGORICAL_RE.search(label):
+        if (
+            item.get("status") == "confirmed"
+            and _CATEGORICAL_RE.search(label)
+            and not _SCOPED_OR_ATTRIBUTED_RE.search(label)
+        ):
             item["status"] = "uncertain"
             downgraded.append(label)
     return items, downgraded

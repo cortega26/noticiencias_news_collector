@@ -303,7 +303,18 @@ class TestEnrichmentInProcessArticle:
         # Stub only the Phase 2c network seam (dedicated Ollama call) so the
         # real _verify_fact_check_claims loop/overwrite/gate logic still
         # runs, without hitting a real Ollama instance in this unit test.
-        agent._send_fact_check_prompt = MagicMock(return_value={"status": "confirmed"})
+        agent._send_fact_check_prompt = MagicMock(
+            side_effect=lambda prompt, *a, **k: (
+                {"overall_status": "clean", "material_findings": []}
+                if "## Borrador completo a auditar" in prompt
+                else {
+                    "verdicts": [
+                        {"id": "c1", "status": "confirmed", "reason": ""},
+                        {"id": "c2", "status": "confirmed", "reason": ""},
+                    ]
+                }
+            )
+        )
 
         result = agent.process_article(
             {
@@ -356,7 +367,18 @@ class TestEnrichmentInProcessArticle:
         # Stub only the Phase 2c network seam (dedicated Ollama call) so the
         # real _verify_fact_check_claims loop/overwrite/gate logic still
         # runs, without hitting a real Ollama instance in this unit test.
-        agent._send_fact_check_prompt = MagicMock(return_value={"status": "confirmed"})
+        agent._send_fact_check_prompt = MagicMock(
+            side_effect=lambda prompt, *a, **k: (
+                {"overall_status": "clean", "material_findings": []}
+                if "## Borrador completo a auditar" in prompt
+                else {
+                    "verdicts": [
+                        {"id": "c1", "status": "confirmed", "reason": ""},
+                        {"id": "c2", "status": "confirmed", "reason": ""},
+                    ]
+                }
+            )
+        )
 
         # Provide upstream summary_points that should override LLM output
         upstream_summary = ["Punto upstream manual", "Segundo punto manual"]
@@ -444,7 +466,18 @@ class TestEnrichmentInProcessArticle:
         # Stub only the Phase 2c network seam (dedicated Ollama call) so the
         # real _verify_fact_check_claims loop/overwrite/gate logic still
         # runs, without hitting a real Ollama instance in this unit test.
-        agent._send_fact_check_prompt = MagicMock(return_value={"status": "confirmed"})
+        agent._send_fact_check_prompt = MagicMock(
+            side_effect=lambda prompt, *a, **k: (
+                {"overall_status": "clean", "material_findings": []}
+                if "## Borrador completo a auditar" in prompt
+                else {
+                    "verdicts": [
+                        {"id": "c1", "status": "confirmed", "reason": ""},
+                        {"id": "c2", "status": "confirmed", "reason": ""},
+                    ]
+                }
+            )
+        )
 
         result = agent.process_article(
             {
@@ -534,7 +567,18 @@ class TestPoisonedStage4Cache:
         # Stub only the Phase 2c network seam (dedicated Ollama call) so the
         # real _verify_fact_check_claims loop/overwrite/gate logic still
         # runs, without hitting a real Ollama instance in this unit test.
-        agent._send_fact_check_prompt = MagicMock(return_value={"status": "confirmed"})
+        agent._send_fact_check_prompt = MagicMock(
+            side_effect=lambda prompt, *a, **k: (
+                {"overall_status": "clean", "material_findings": []}
+                if "## Borrador completo a auditar" in prompt
+                else {
+                    "verdicts": [
+                        {"id": "c1", "status": "confirmed", "reason": ""},
+                        {"id": "c2", "status": "confirmed", "reason": ""},
+                    ]
+                }
+            )
+        )
 
         result = agent.process_article(
             {

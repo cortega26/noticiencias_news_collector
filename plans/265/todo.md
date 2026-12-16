@@ -1,0 +1,10 @@
+# Plan 265 — Checklist
+
+- [x] Author `plans/265/spec.md`, `plans/265/todo.md`, `plans/265/tests/README.md`, and register Plan 265 in `plans/README.md`.
+- [x] Phase 1: Implement pure policy module `news_collector/editorial/fact_check_policy.py` + unit tests (`96.31%` branch coverage, `85.5%` mutmut score).
+- [x] Phase 1: Harden Stage 7 / Stage 7b (`fact_check_correction.py`, `ai_editor.py`), `EditorialDraft`, `editorial_publication_artifact.py`, and `RefineryEngine` fail-closed (`editorial_fact_check_unverified`) across fresh, post-correction, override, and checkpoint-resume paths; re-run Stage 6b/6c after Stage 7b corrections.
+- [x] Phase 2: Implement pure module `news_collector/editorial/body_claim_audit.py` + unit tests (`94.48%` branch coverage, `90.1%` mutmut score), widen Stage 6 article sample to 16k chars, wire `effective_is_summary` and hierarchical `budget_verification_source`, and upgrade `config/prompts.yaml` (`fact_check_*` + `enrichment`).
+- [x] Phase 3: Fix `quote_fidelity.py` (40k cap, escaped delimiters, `100%` branch coverage), batch residual check over body + frontmatter, expose provider/model provenance in `FallbackProvider`, add Groq large-payload bypass + full `fact_check` chain in `_draft_settings()`, record `fact_check` and `quote_fidelity` stages in `RefineryEngine`, and calibrate `downgrade_unattributed_certainty`.
+- [x] Phase 4: Add golden corpus `tests/data/fact_check_eval/cases.jsonl` and `scripts/fact_check_canary.py`, update active docs (`PRODUCT_FLOW.md`, `PIPELINE_CONTRACTS.md`, `scripts/README.md`), and reconcile `plans/209` and `plans/212`.
+- [x] Run full backend & cross-repo gates (`black`, `isort`, `ruff`, `mypy`, `lint-imports`, `check_doc_drift`, `validate_plans_ledger`, `weak-tests-check`, unit/contract/boundary/quality-gate suites, `mutmut`, `npm run check:contract-sync`).
+- [x] Run real-run evidence (`scripts/llm_canary.py --items 3 --require-keys` + `scripts/fact_check_canary.py --require-keys`: 10/10 exact claim matches, 1.0 disputed recall, 0 false disputed, 3/3 body audit accuracy) and record results in `plans/265/tests/results.md`.

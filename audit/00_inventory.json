@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-14T18:09:17.514347+00:00",
+  "generated_at": "2026-12-16T19:34:27.148189+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -354,6 +354,7 @@
       "262",
       "263",
       "264",
+      "265",
       "README.md",
       "ROADMAP.md",
       "archive",
@@ -387,6 +388,7 @@
       "audit_published_categories.py",
       "audit_sources.py",
       "backfill_lifecycle_tables.py",
+      "backup_sqlite.py",
       "bench_qwen35_json.py",
       "benchmark_bulk_persistence.py",
       "benchmark_metrics.py",
@@ -407,6 +409,7 @@
       "enrichment_candidate.py",
       "evaluate_enrichment_registry.py",
       "export_admin_openapi.py",
+      "fact_check_canary.py",
       "generate_api_docs.py",
       "generate_autonomous_report.py",
       "generate_fixture_post.py",
@@ -1643,6 +1646,10 @@
     "plans/263/todo.md",
     "plans/264/spec.md",
     "plans/264/todo.md",
+    "plans/265/spec.md",
+    "plans/265/tests/README.md",
+    "plans/265/tests/results.md",
+    "plans/265/todo.md",
     "plans/README.md",
     "plans/ROADMAP.md",
     "plans/archive/001-externalize-committed-secrets.md",

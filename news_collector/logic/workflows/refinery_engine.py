@@ -56,6 +56,7 @@ from news_collector.editorial.evidence_gate import (
     GATE_ERROR_CODE as EVIDENCE_GATE_ERROR_CODE,
 )
 from news_collector.editorial.evidence_gate import evaluate_evidence_gate
+from news_collector.editorial.fact_check_policy import evaluate_fact_check_attestation
 from news_collector.editorial.grounding import (
     build_source_text,
     check_grounding,
@@ -685,6 +686,33 @@ class RefineryEngine:
             run=run,
         )
 
+    def _fact_check_chain_signature(self) -> list[dict[str, str]]:
+        """Non-secret provider/model identities of the effective fact-check chain."""
+        provider = getattr(self.editor, "fact_check_provider", None)
+        members = getattr(provider, "providers", None)
+        if isinstance(members, list) and members:
+            return [
+                {
+                    "provider": str(
+                        getattr(member, "name", "")
+                        or member.__class__.__name__.replace("Provider", "").lower()
+                    ),
+                    "model": str(getattr(member, "model", "") or ""),
+                }
+                for member in members
+            ]
+        if provider is None:
+            return []
+        return [
+            {
+                "provider": str(
+                    getattr(provider, "name", "")
+                    or provider.__class__.__name__.replace("Provider", "").lower()
+                ),
+                "model": str(getattr(provider, "model", "") or ""),
+            }
+        ]
+
     def _draft_settings(self) -> dict:
         # Only explicit editorial inputs enter the fingerprint: never credentials.
         return {
@@ -704,6 +732,7 @@ class RefineryEngine:
                     "fact_check_model",
                 )
             },
+            "fact_check_chain": self._fact_check_chain_signature(),
             "prompts": getattr(self.editor, "prompts", {}),
         }
 
@@ -1290,6 +1319,10 @@ class RefineryEngine:
                 average=float(critic_verdict["average"]),
             )
 
+        # Plan 265: record structured fact_check and quote_fidelity stages so
+        # publication_attempts/*.json and Admin /quality surface verification health.
+        self._record_fact_check_and_quote_stages(run)
+
         # Editorial grounding (advisory, never blocks): compares figures, vague
         # quantities and scope claims of the refined file with the source text the
         # editor wrote from. Findings persist in the attempt summary for review.
@@ -1333,6 +1366,65 @@ class RefineryEngine:
         if isinstance(packet, str) and packet:
             grounding_notes = packet + "\n\n" + grounding_notes
         return refined_content, grounding_notes
+
+    def _record_fact_check_and_quote_stages(self, run: "_PublicationRun") -> None:
+        """Record structured fact_check and quote_fidelity stage snapshots (Plan 265)."""
+        draft = getattr(self, "_prepared_draft", None)
+        att = (
+            draft.fact_check_attestation
+            if isinstance(draft, EditorialDraft) and draft.fact_check_attestation
+            else getattr(self.editor, "last_fact_check_attestation", None)
+        )
+        verdict = getattr(self.editor, "last_source_support_verdict", None)
+        if isinstance(att, dict):
+            corrections = (
+                verdict.get("corrections") if isinstance(verdict, dict) else None
+            )
+            attempts = (
+                len(corrections.get("attempts") or [])
+                if isinstance(corrections, dict)
+                else 0
+            )
+            disputed_raw = att.get("disputed_count")
+            disputed_count = (
+                disputed_raw
+                if isinstance(disputed_raw, int) and not isinstance(disputed_raw, bool)
+                else 0
+            )
+            run.record_stage(
+                "fact_check",
+                att.get("status") in ("reviewed", "manual_override")
+                and disputed_count == 0,
+                status=att.get("status"),
+                claims_total=att.get("claims_total"),
+                claims_checked=att.get("claims_checked"),
+                confirmed=att.get("confirmed_count"),
+                uncertain=att.get("uncertain_count"),
+                disputed=att.get("disputed_count"),
+                body_audit_status=att.get("body_audit_status"),
+                body_findings=att.get("body_findings_count"),
+                corrected=attempts > 0,
+                correction_attempts=attempts,
+                provider=att.get("provider"),
+                model=att.get("model"),
+                independent=att.get("independent_from_drafter"),
+            )
+        elif isinstance(verdict, dict) and verdict.get("verification_status"):
+            run.record_stage(
+                "fact_check",
+                verdict.get("verification_status") == "reviewed",
+                status=verdict.get("verification_status"),
+                claims_checked=verdict.get("claims_checked"),
+            )
+        quote_check = getattr(self.editor, "last_quote_check", None)
+        if isinstance(quote_check, dict) and quote_check.get("checked"):
+            run.record_stage(
+                "quote_fidelity",
+                not quote_check.get("remaining"),
+                checked=quote_check.get("checked"),
+                repaired=bool(quote_check.get("repaired")),
+                removed_count=len(quote_check.get("removed") or ()),
+            )
 
     @staticmethod
     def _record_prose_hygiene_stages(
@@ -1425,6 +1517,10 @@ class RefineryEngine:
             return False
         run.record_stage("frontmatter_guard", True)
 
+        # Plan 265 / 209: enforce sealed fact-check attestation on BOTH fresh and
+        # resumed checkpointed drafts before image work, branch, commit or PR.
+        if not self._enforce_fact_check_attestation_gate(article_id, run):
+            return False
         # Plan 212: every path to the frontend (fresh draft or resumed
         # checkpoint) passes here, before any branch, commit or PR exists.
         if not self._enforce_evidence_gate(article, refined_content, run):
@@ -1642,6 +1738,43 @@ class RefineryEngine:
         }
         self._record_editorial_rejection(article_id, "missing_primary_source", message)
         run.persist_attempt(False)
+
+    def _enforce_fact_check_attestation_gate(
+        self, article_id: str, run: "_PublicationRun"
+    ) -> bool:
+        """Fail-closed check of the sealed draft's Stage 7 attestation (Plan 265 / 209)."""
+        draft = getattr(self, "_prepared_draft", None)
+        if not isinstance(draft, EditorialDraft):
+            return True
+        schema_ver = draft.frontmatter.get("schema_version", 1)
+        raw_fc = draft.frontmatter.get("fact_check")
+        if not ((isinstance(schema_ver, int) and schema_ver >= 2) or raw_fc):
+            return True
+        decision = evaluate_fact_check_attestation(
+            draft.fact_check_attestation,
+            final_claims=raw_fc if isinstance(raw_fc, list) else None,
+            body_text=draft.content,
+        )
+        if decision.ok:
+            return True
+        logger.warning(
+            f"Blocked before publish ({decision.error_code}) for {article_id}: "
+            f"{decision.reason}"
+        )
+        self._last_blocked_error = {
+            "error": decision.reason,
+            "message": decision.reason,
+            "error_code": decision.error_code,
+        }
+        run.record_stage(
+            "fact_check",
+            False,
+            error_code=decision.error_code,
+            reason=decision.reason,
+            issues=list(decision.issues),
+        )
+        run.persist_attempt(False)
+        return False
 
     def _enforce_evidence_gate(
         self, article: Dict[str, Any], refined_content: Any, run: "_PublicationRun"

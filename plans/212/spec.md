@@ -88,7 +88,7 @@ Esas clases requieren verificación a nivel de afirmación (plan 209 y fase 2).
 3. **Evidencia suficiente.** Para preprints (bioRxiv), recuperar el texto completo
    (PDF/HTML) en la ingesta cuando solo hay resumen, y registrar la completitud de la
    evidencia por artículo.
-4. **Verificación de afirmaciones del cuerpo** (con el plan 209).
+4. **Verificación de afirmaciones del cuerpo** (con el plan 209) — **entregada por el Plan 265 (2026-12-16)**: `news_collector/editorial/body_claim_audit.py` + `fact_check_body_audit` en `config/prompts.yaml` auditan cuerpo completo, titulares, `summary_points`, `known_points`, `open_questions` y `evidence_detail` contra la fuente con jerarquía primaria>secundaria y alimentan Stage 7b; ver `plans/265/tests/results.md`.
 
 ## Pruebas y validación
 

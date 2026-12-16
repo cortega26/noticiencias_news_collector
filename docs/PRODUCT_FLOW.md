@@ -234,3 +234,25 @@ and `RefineryEngine._enforce_publication_gates` runs `evaluate_article_substance
 fail-closed to block drafts under 480 narrative words, fewer than two `##`
 sections, any `##` section under 45 words, or abrupt endings without terminal
 punctuation.
+
+### Fail-closed fact-checking, body claim audit, and observability (plan 265)
+
+Stage 7 (`EditorAgent._verify_fact_check_claims` + `_audit_body_claims`) verifies
+both the `fact_check` panel claims (with internal `evidence_quote` traceability)
+and the full drafted article (`body`, headlines, `summary_points`, `known_points`,
+`evidence_detail`, `open_questions`) against hierarchy-budgeted evidence
+(`Fuente primaria` and hydrated `Texto completo del artículo fuente` preserved
+ahead of corroborating secondary coverage, with `effective_is_summary` accounting
+for hydrated full text). Any verifier infrastructure error, partial/malformed
+response, or incomplete post-correction verification fails closed with retryable
+`editorial_fact_check_unverified` instead of publishing with downgraded
+`uncertain` statuses (closing plan 209); completed verification with genuine
+`uncertain` verdicts still publishes normally. Blocking body-audit contradictions
+(`critical`/`major`) feed into Stage 7b (`run_fact_check_correction`), which
+re-runs Stage 6b (`evidence_repair`), Stage 6c (`quote_fidelity`), full Stage 7
+re-verification, body audit, and a single batched residual check over body +
+frontmatter. `EditorialDraft` seals a typed `fact_check_attestation` bound to
+the final claims and body SHA-256; both `assemble_editorial_draft` and
+`RefineryEngine._enforce_publication_gates` enforce it on fresh and resumed
+`waiting_for_image` paths, and `RefineryEngine` records structured `fact_check`
+and `quote_fidelity` stages in `publication_attempts/*.json`.

@@ -87,7 +87,14 @@ def pipeline_agent(tmp_path, monkeypatch):
     agent = EditorAgent("http://example.invalid", "test-model", config=config)
     agent.prompts = {
         name: {"system": f"STAGE_{name}"}
-        for name in ("translator", "editor", "editor_critic", "headline", "enrichment")
+        for name in (
+            "translator",
+            "editor",
+            "editor_critic",
+            "headline",
+            "enrichment",
+            "fact_check_verification",
+        )
     }
     calls = []
 
