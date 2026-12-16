@@ -22,6 +22,18 @@ describe('server-reported phase and step labels', () => {
 
   it('renders the active publication backend step', () => {
     expect(publicationStepLabel('frontend_publication_validation')).toBe('Validando el sitio');
+    expect(publicationStepLabel('editor_stage_1_translation')).toBe(
+      'Etapa 1/7 · Traducción científica'
+    );
+    expect(publicationStepLabel('editor_stage_6_enrichment')).toBe(
+      'Etapa 6/7 · Enriquecimiento editorial'
+    );
+    expect(publicationStepLabel('editor_stage_7_fact_check')).toBe(
+      'Etapa 7/7 · Verificación factual'
+    );
+    expect(publicationStepLabel('editor_stage_7b_fact_check_correction')).toBe(
+      'Etapa 7b/7 · Corrección automática'
+    );
     expect(publicationStepLabel('unknown_backend_step')).toBe('unknown_backend_step');
   });
 

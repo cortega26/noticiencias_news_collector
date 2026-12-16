@@ -43,7 +43,10 @@ from news_collector.components.editorial.editorial_publication_artifact import (
     assemble_editorial_draft,
     prepare_editorial_draft,
 )
-from news_collector.components.editorial.editorial_stages import EditorialStage
+from news_collector.components.editorial.editorial_stages import (
+    EditorialStage,
+    EditorProgressStep,
+)
 from news_collector.components.editorial.evidence_repair import (
     EvidenceRepairHooks,
     run_evidence_repair,
@@ -678,6 +681,7 @@ class EditorAgent:
         self._headlines_model_cfg = headlines_model
         self._enrichment_model_cfg = enrichment_model
         self._fact_check_model_cfg = fact_check_model
+        self.progress_callback: Callable[[str], None] | None = None
 
         # Configure regex early; cache directory will be resolved after config
         self._emoji_re = re.compile(
@@ -2959,6 +2963,20 @@ class EditorAgent:
 
         return content, headlines
 
+    def _emit_editor_progress(self, step_key: str) -> None:
+        """Report the active editorial sub-stage to an optional listener.
+
+        Strictly advisory: a failing listener is logged and never interrupts
+        editorial processing.
+        """
+        callback = getattr(self, "progress_callback", None)
+        if callback is None:
+            return
+        try:
+            callback(str(step_key))
+        except Exception as exc:  # noqa: BLE001 - progress is advisory
+            logger.warning("Editor progress callback failed on {}: {}", step_key, exc)
+
     def _get_cache_path(self, article_id: str, stage: str) -> Path:
         """Returns the path for a cached stage artifact."""
         safe_id = re.sub(r"[^a-zA-Z0-9_-]", "", str(article_id))
@@ -3083,6 +3101,7 @@ class EditorAgent:
         # 2. Pipeline Execution
 
         # --- STAGE 1: Scientific Translation ---
+        self._emit_editor_progress(EditorProgressStep.TRANSLATION)
         print("\n--- STAGE 1: Scientific Translation ---")
         cache_s1 = self._get_cache_path(article_id, EditorialStage.TRANSLATION)
 
@@ -3136,6 +3155,7 @@ class EditorAgent:
         translated_text = translated_draft.value
 
         # --- STAGE 2: Editorial Adaptation ---
+        self._emit_editor_progress(EditorProgressStep.ADAPTATION)
         print("\n--- STAGE 2: Editorial Adaptation ---")
         cache_s2 = self._get_cache_path(article_id, EditorialStage.EDITORIAL)
         if cache_s2.exists():
@@ -3159,6 +3179,7 @@ class EditorAgent:
         # Narrow translation/integrity guardrail. Blocks for: residual
         # English fragments, off-topic content, untranslated canonical
         # entities, truncation. Not a quality gate.
+        self._emit_editor_progress(EditorProgressStep.TECHNICAL_CRITIC)
         print("\n--- STAGE 3: Critic Pass (Validation & Repair) ---")
 
         # Checkpoint: If we already passed the critic gate for this article, skip re-evaluation
@@ -3269,6 +3290,7 @@ class EditorAgent:
         # failures hold publication; infrastructure is explicitly unverified.
         # Independiente del critic técnico anterior: ese verifica integridad
         # de traducción, este verifica calidad editorial.
+        self._emit_editor_progress(EditorProgressStep.EDITORIAL_CRITIC)
         cache_s2_6 = self._get_cache_path(
             article_id, EditorialStage.EDITORIAL_CRITIC_OK
         )
@@ -3429,6 +3451,7 @@ class EditorAgent:
             final_content: str,
         ) -> DerivedArticle:
             # --- STAGE 5: Metadata & Headlines (+ Headline Critic gate) ---
+            self._emit_editor_progress(EditorProgressStep.HEADLINES)
             print("\n--- STAGE 5: Metadata & Headlines ---")
             # Stage 5 is fast enough relative to others, and depends on final content structure.
             # We could cache it, but usually we want to regenerate headlines if we tweak code.
@@ -3487,6 +3510,7 @@ class EditorAgent:
             validate_generated_article_markdown(final_content)
 
             # --- STAGE 6: Editorial Enrichment Fields ---
+            self._emit_editor_progress(EditorProgressStep.ENRICHMENT)
             print("\n--- STAGE 6: Editorial Enrichment Fields ---")
             self._enrichment_body_revision = editorial_text_sha256(final_content)[:24]
             cache_s4 = self._get_cache_path(article_id, EditorialStage.ENRICHMENT)
@@ -3555,6 +3579,7 @@ class EditorAgent:
         # source lacks. Run it here first and give the drafting model one
         # bounded chance to remove them, so a fixable draft does not cost the
         # day. The engine gate still runs later and still fails closed.
+        self._emit_editor_progress(EditorProgressStep.EVIDENCE_REPAIR)
         evidence_repair = run_evidence_repair(
             derived,
             build_source_text(raw_text) if isinstance(raw_text, dict) else content,
@@ -3586,6 +3611,7 @@ class EditorAgent:
         # The lexical gate cannot see an invented sentence put in a person's
         # mouth; the independent verifier compares every direct quote with the
         # evidence. One bounded repair, then the draft is held.
+        self._emit_editor_progress(EditorProgressStep.QUOTE_FIDELITY)
         derived = self._enforce_quote_fidelity(
             derived, content, editor_context, _derive_publishable
         )
@@ -3601,6 +3627,7 @@ class EditorAgent:
         # branches above have produced `enrichment_fields` — never inside
         # either branch. This unconditionally overwrites every claim's `status`
         # and builds a sealed attestation enforced fail-closed before drafting.
+        self._emit_editor_progress(EditorProgressStep.FACT_CHECK)
         primary_evidence = (
             raw_text.get("primary_evidence") if isinstance(raw_text, dict) else None
         )
@@ -3618,6 +3645,7 @@ class EditorAgent:
 
         initial_verdict = getattr(self, "last_source_support_verdict", None) or {}
         if initial_verdict.get("verification_status") == "reviewed":
+            self._emit_editor_progress(EditorProgressStep.BODY_AUDIT)
             body_audit = self._audit_body_claims(
                 DerivedArticle(final_content, headlines, enrichment_fields),
                 content,
@@ -3638,6 +3666,7 @@ class EditorAgent:
         # rewrites re-run Stage 6b (evidence_repair), Stage 6c (quote_fidelity),
         # full Stage 7 verification, body claim audit, and batched residual check.
         def _post_correction_verify(candidate: DerivedArticle) -> DerivedArticle:
+            self._emit_editor_progress(EditorProgressStep.EVIDENCE_REPAIR)
             repaired_ev = run_evidence_repair(
                 candidate,
                 evidence_for_gate,
@@ -3651,6 +3680,7 @@ class EditorAgent:
             self.last_evidence_repair = repaired_ev.record
             if repaired_ev.repaired:
                 candidate = repaired_ev.article
+            self._emit_editor_progress(EditorProgressStep.QUOTE_FIDELITY)
             return self._enforce_quote_fidelity(
                 candidate, content, editor_context, _derive_publishable
             )
@@ -3664,6 +3694,7 @@ class EditorAgent:
             return ok, issues
 
         def _audit_corrected_body(candidate: DerivedArticle) -> list[DisputedClaim]:
+            self._emit_editor_progress(EditorProgressStep.BODY_AUDIT)
             audit_now = self._audit_body_claims(
                 candidate,
                 content,
@@ -3681,21 +3712,39 @@ class EditorAgent:
                 for f in audit_now.blocking_findings
             ]
 
+        def _verify_after_correction(
+            claims: list[dict[str, Any]],
+        ) -> list[dict[str, Any]]:
+            self._emit_editor_progress(EditorProgressStep.FACT_CHECK)
+            return self._verify_fact_check_claims(
+                claims,
+                content,
+                title,
+                content_mode,
+                primary_evidence=primary_evidence,
+            )
+
+        def _correct_claims_with_progress(
+            body: str, disputed: list[DisputedClaim]
+        ) -> str:
+            self._emit_editor_progress(EditorProgressStep.FACT_CHECK_CORRECTION)
+            return self._correct_disputed_claims(
+                body, disputed, content, editor_context
+            )
+
         source_support_before_correction = dict(
             getattr(self, "last_source_support_verdict", None) or {}
         )
+        if initial_body_disputed or any(
+            c.get("status") == "disputed" for c in verified_fact_check
+        ):
+            self._emit_editor_progress(EditorProgressStep.FACT_CHECK_CORRECTION)
         try:
             correction = run_fact_check_correction(
                 DerivedArticle(final_content, headlines, enrichment_fields),
                 verified_fact_check,
                 FactCheckCorrectionHooks(
-                    verify=lambda claims: self._verify_fact_check_claims(
-                        claims,
-                        content,
-                        title,
-                        content_mode,
-                        primary_evidence=primary_evidence,
-                    ),
+                    verify=_verify_after_correction,
                     reasons=lambda: dict(getattr(self, "last_fact_check_reasons", {})),
                     judge_severity=lambda disputed, current_headlines: (
                         self._judge_fact_check_severity(
@@ -3706,9 +3755,7 @@ class EditorAgent:
                             primary_evidence=primary_evidence,
                         )
                     ),
-                    correct=lambda body, disputed: self._correct_disputed_claims(
-                        body, disputed, content, editor_context
-                    ),
+                    correct=_correct_claims_with_progress,
                     rederive=_derive_publishable,
                     still_asserted=self._claim_still_asserted,
                     verification_complete=_verification_is_complete,

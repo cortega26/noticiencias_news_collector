@@ -1211,6 +1211,12 @@ class RefineryEngine:
             f"Enforcing Critic Threshold: {self.policy.critic_threshold} (Mode: {self.policy.mode})"
         )
 
+        progress_listener = getattr(self, "progress_listener", None)
+        previous_progress_callback = getattr(self.editor, "progress_callback", None)
+        if progress_listener is not None:
+            self.editor.progress_callback = lambda step_key: self._notify_progress(
+                "editor", step_key, "running"
+            )
         try:
             if getattr(self, "checkpoint_repository", None) is not None:
                 self._prepared_draft = self.editor.prepare_article(
@@ -1250,6 +1256,9 @@ class RefineryEngine:
                 run.persist_attempt(False)
                 return None
             raise ve
+        finally:
+            if progress_listener is not None:
+                self.editor.progress_callback = previous_progress_callback
 
         # A source-aware critic may prove close paragraph-level replication even
         # after its bounded repair cycle. Unlike stylistic scores, that specific
