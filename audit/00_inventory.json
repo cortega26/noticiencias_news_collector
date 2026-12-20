@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-20T14:28:52.982841+00:00",
+  "generated_at": "2026-12-20T16:59:13.952251+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -358,6 +358,7 @@
       "266",
       "267",
       "268",
+      "269-admin-dev-proxy-readyz-healthz.md",
       "README.md",
       "ROADMAP.md",
       "archive",
@@ -1662,6 +1663,7 @@
     "plans/268/spec.md",
     "plans/268/tests/results.md",
     "plans/268/todo.md",
+    "plans/269-admin-dev-proxy-readyz-healthz.md",
     "plans/README.md",
     "plans/ROADMAP.md",
     "plans/archive/001-externalize-committed-secrets.md",
