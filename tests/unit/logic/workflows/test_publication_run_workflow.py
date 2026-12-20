@@ -629,3 +629,22 @@ def test_typical_seconds_ignores_a_batch_dominated_recent_window(
     status = workflow.get_status(None)
     assert status.run_status == "running"
     assert status.typical_seconds == 200
+
+
+def test_start_stamps_runtime_commit_in_workflow_run_metadata(
+    db_manager, workflow, monkeypatch
+) -> None:
+    """Plan 268: publication runs stamp the running checkout's commit SHA into
+    WorkflowRun.run_metadata so deploy drift is immediately visible."""
+    monkeypatch.setattr(
+        "news_collector.logic.workflows.publication_run_workflow.get_runtime_commit",
+        lambda: "a" * 40,
+    )
+    monkeypatch.setattr(workflow, "_dispatch", lambda *a, **k: None)
+
+    started = workflow.start(article_id=11383)
+    assert started.status == "started"
+    with db_manager.get_session() as session:
+        row = session.get(WorkflowRun, started.run_id)
+        assert row is not None
+        assert row.run_metadata["runtime_commit"] == "a" * 40

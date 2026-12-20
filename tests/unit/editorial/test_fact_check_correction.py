@@ -547,3 +547,295 @@ def test_enrichment_regeneration_verification_incomplete_blocks_as_unverified() 
 
     assert excinfo.value.error_code == UNVERIFIED_ERROR_CODE
     assert "partial verdict" in str(excinfo.value)
+
+
+# ---------------------------------------------------------------------------
+# Plan 268: fail-closed deterministic pruning of verified-phantom panel claims.
+# ---------------------------------------------------------------------------
+
+
+def test_ungrounded_panel_claims_pruned_deterministically_when_two_verified_remain() -> (
+    None
+):
+    """Run-321 shape: 2 confirmed claims + 2 Stage-6 strawman claims with clean
+    body audit and complete Stage 7 verification -> prune phantom entries
+    without re-running Stage 6, Stage 7, severity, or body correction."""
+    ok_2 = "DES, DESI y el CMB combinan datos observacionales a tres sigma"
+    initial_verified = [
+        {"label": OK, "status": "confirmed"},
+        {"label": ok_2, "status": "confirmed"},
+        {"label": WRONG, "status": "disputed"},
+        {"label": WRONG_2, "status": "disputed"},
+    ]
+    fake = FakeHooks()
+    base = fake.hooks()
+    regen_calls = {"n": 0}
+
+    def _regen(art: DerivedArticle, avoided: list[DisputedClaim]) -> DerivedArticle:
+        regen_calls["n"] += 1
+        return art
+
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        verification_complete=lambda: (True, []),
+        draft_grounding_check=lambda art, claims: {c.label: False for c in claims},
+        regenerate_enrichment=_regen,
+    )
+
+    outcome = run_fact_check_correction(
+        _article(claims=initial_verified), initial_verified, hooks
+    )
+
+    assert outcome.corrected is True
+    assert outcome.record["decision"] == "corrected"
+    assert outcome.record["pruned_panel_claims"] == [WRONG, WRONG_2]
+    assert outcome.record["attempts"] == [
+        {
+            "attempt": 1,
+            "mode": "panel_prune",
+            "addressed": [WRONG, WRONG_2],
+            "remaining_disputed": [],
+            "residual_inconclusive": [],
+        }
+    ]
+    assert outcome.verified_fact_check == [
+        {"label": OK, "status": "confirmed"},
+        {"label": ok_2, "status": "confirmed"},
+    ]
+    assert (
+        outcome.article.enrichment_fields["fact_check"] == outcome.verified_fact_check
+    )
+    assert regen_calls["n"] == 0
+    assert fake.calls == []
+
+
+def test_panel_prune_refused_when_verification_incomplete_fails_closed() -> None:
+    """Even with >= 2 surviving confirmed claims, an incomplete Stage 7
+    verification must never be pruned into a passing outcome."""
+    from news_collector.components.editorial.fact_check_correction import (
+        UNVERIFIED_ERROR_CODE,
+    )
+
+    ok_2 = "Segunda afirmación confirmada"
+    initial_verified = [
+        {"label": OK, "status": "confirmed"},
+        {"label": ok_2, "status": "confirmed"},
+        {"label": WRONG, "status": "disputed"},
+    ]
+    fake = FakeHooks()
+    base = fake.hooks()
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        verification_complete=lambda: (False, ["missing verdict"]),
+        draft_grounding_check=lambda art, claims: {c.label: False for c in claims},
+        regenerate_enrichment=lambda art, avoided: art,
+    )
+
+    with pytest.raises(GeneratedArticleValidationError) as excinfo:
+        run_fact_check_correction(
+            _article(claims=initial_verified), initial_verified, hooks
+        )
+
+    assert excinfo.value.error_code == UNVERIFIED_ERROR_CODE
+    assert "missing verdict" in str(excinfo.value)
+
+
+def test_panel_prune_never_runs_when_body_audit_flagged_real_error() -> None:
+    """A blocking body-audit finding must trigger body correction, never panel
+    pruning, even when >= 2 panel claims are confirmed."""
+    ok_2 = "Segunda afirmación confirmada"
+    initial_verified = [
+        {"label": OK, "status": "confirmed"},
+        {"label": ok_2, "status": "confirmed"},
+        {"label": WRONG, "status": "disputed"},
+    ]
+    fake = FakeHooks()
+    base = fake.hooks()
+    body_finding = DisputedClaim("Cifra errónea en el cuerpo", "[figure/body] 35 000")
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        verification_complete=lambda: (True, []),
+        draft_grounding_check=lambda art, claims: {c.label: False for c in claims},
+    )
+
+    outcome = run_fact_check_correction(
+        _article(claims=initial_verified),
+        initial_verified,
+        hooks,
+        initial_extra_disputed=[body_finding],
+    )
+
+    assert outcome.record["attempts"][0]["mode"] == "body_correction"
+    assert "pruned_panel_claims" not in outcome.record
+    assert ("correct", [body_finding.label]) in fake.calls
+
+
+def test_panel_prune_recovers_on_second_round_after_enrichment_regeneration() -> None:
+    """When round 0 has only 1 surviving claim (< 2), Stage 6 regenerates; if
+    round 1 yields 2 confirmed + 1 new phantom claim, round 1 prunes cleanly."""
+    ok_2 = "Segunda afirmación regenerada"
+    fake = FakeHooks(
+        verdicts=[{OK: "confirmed", ok_2: "confirmed", WRONG_2: "disputed"}]
+    )
+    base = fake.hooks()
+
+    def _regen(art: DerivedArticle, avoided: list[DisputedClaim]) -> DerivedArticle:
+        return _article(
+            art.content,
+            [
+                {"label": OK, "status": "confirmed"},
+                {"label": ok_2, "status": "confirmed"},
+                {"label": WRONG_2, "status": "uncertain"},
+            ],
+        )
+
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        verification_complete=lambda: (True, []),
+        draft_grounding_check=lambda art, claims: {c.label: False for c in claims},
+        regenerate_enrichment=_regen,
+    )
+
+    outcome = run_fact_check_correction(_article(), _disputed(WRONG), hooks)
+
+    assert outcome.corrected is True
+    assert [a["mode"] for a in outcome.record["attempts"]] == [
+        "enrichment_regeneration",
+        "panel_prune",
+    ]
+    assert outcome.record["pruned_panel_claims"] == [WRONG_2]
+    assert [c["label"] for c in outcome.verified_fact_check] == [OK, ok_2]
+
+
+def test_panel_prune_refused_when_body_audit_is_unverified() -> None:
+    """Plan 268 (P1-3): when initial body_audit was unverified, panel_prune
+    must not short-circuit; Stage 7b runs enrichment_regeneration + audit_body."""
+    ok_2 = "Segunda afirmación confirmada"
+    initial_verified = [
+        {"label": OK, "status": "confirmed"},
+        {"label": ok_2, "status": "confirmed"},
+        {"label": WRONG, "status": "disputed"},
+    ]
+    fake = FakeHooks()
+    base = fake.hooks()
+    audit_calls = {"n": 0}
+
+    def _audit(art: DerivedArticle) -> list[DisputedClaim]:
+        audit_calls["n"] += 1
+        return []
+
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        verification_complete=lambda: (True, []),
+        audit_body=_audit,
+        draft_grounding_check=lambda art, claims: {c.label: False for c in claims},
+        regenerate_enrichment=lambda art, avoided: _article(
+            art.content,
+            [
+                {"label": OK, "status": "confirmed"},
+                {"label": ok_2, "status": "confirmed"},
+            ],
+        ),
+    )
+
+    outcome = run_fact_check_correction(
+        _article(claims=initial_verified),
+        initial_verified,
+        hooks,
+        body_audit_clean=False,
+    )
+
+    assert outcome.record["attempts"][0]["mode"] == "enrichment_regeneration"
+    assert "pruned_panel_claims" not in outcome.record
+    assert audit_calls["n"] == 1
+
+
+def test_panel_prune_refused_for_mixed_real_and_phantom_claims() -> None:
+    """When both a real draft error and a phantom claim exist alongside >= 2
+    confirmed claims, panel_prune must not run; body_correction owns it."""
+    ok_2 = "Segunda afirmación confirmada"
+    initial_verified = [
+        {"label": OK, "status": "confirmed"},
+        {"label": ok_2, "status": "confirmed"},
+        {"label": WRONG, "status": "disputed"},
+        {"label": WRONG_2, "status": "disputed"},
+    ]
+    fake = FakeHooks()
+    base = fake.hooks()
+    hooks = FactCheckCorrectionHooks(
+        verify=base.verify,
+        reasons=base.reasons,
+        judge_severity=base.judge_severity,
+        correct=base.correct,
+        rederive=base.rederive,
+        still_asserted=base.still_asserted,
+        verification_complete=lambda: (True, []),
+        draft_grounding_check=lambda art, claims: {WRONG: True, WRONG_2: False},
+    )
+
+    outcome = run_fact_check_correction(
+        _article(claims=initial_verified), initial_verified, hooks
+    )
+
+    assert outcome.record["attempts"][0]["mode"] == "body_correction"
+    assert "pruned_panel_claims" not in outcome.record
+    assert ("correct", [WRONG]) in fake.calls
+
+
+def test_panel_prune_refused_when_unrecognized_status_or_non_phantom_disputed() -> None:
+    """Fail-closed: _prune_verified_phantom_claims rejects unrecognized statuses
+    and non-phantom disputed items rather than silently keeping/dropping them."""
+    from news_collector.components.editorial.fact_check_correction import (
+        _prune_verified_phantom_claims,
+    )
+
+    art = _article()
+    phantom = [DisputedClaim(WRONG, "strawman")]
+    # Unrecognized status on a surviving item fails closed -> None.
+    bad_status = [
+        {"label": OK, "status": "confirmed"},
+        {"label": "otra", "status": "needs_review"},
+        {"label": WRONG, "status": "disputed"},
+    ]
+    assert _prune_verified_phantom_claims(art, bad_status, phantom) is None
+
+    # Non-phantom disputed item (mixed-case status) fails closed -> None.
+    other_disputed = [
+        {"label": OK, "status": "confirmed"},
+        {"label": "segunda", "status": "confirmed"},
+        {"label": WRONG_2, "status": "DISPUTED"},
+        {"label": WRONG, "status": "disputed"},
+    ]
+    assert _prune_verified_phantom_claims(art, other_disputed, phantom) is None
+
+    # min_remaining <= 0 still requires at least 1 surviving claim.
+    only_phantom = [{"label": WRONG, "status": "disputed"}]
+    assert (
+        _prune_verified_phantom_claims(art, only_phantom, phantom, min_remaining=0)
+        is None
+    )

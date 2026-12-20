@@ -547,8 +547,17 @@ def test_run_skips_export_when_dry_run(db_manager, workflow, monkeypatch) -> Non
     monkeypatch.setattr(
         "news_collector.system.create_system", lambda *a, **k: fake, raising=False
     )
+    monkeypatch.setattr(
+        "news_collector.logic.workflows.collection_run_workflow.get_runtime_commit",
+        lambda: "b" * 40,
+    )
     monkeypatch.setattr(workflow, "_dispatch", lambda *a, **k: None)
     result = workflow.start(dry_run=True)
+
+    with db_manager.get_session() as session:
+        row = session.get(WorkflowRun, result.run_id)
+        assert row is not None
+        assert row.run_metadata["runtime_commit"] == "b" * 40
 
     workflow._run(result.run_id, True)
 

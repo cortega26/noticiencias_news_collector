@@ -217,7 +217,12 @@ hosted serving image provides neither. Those routes answer **503** there with
 `error_code=published_content_unavailable` and a message naming the missing
 requirement: that is the designed answer for the hosted tier, not an outage.
 `/healthz`, `/v1/admin/analytics` and the rest of the admin surface are
-unaffected. Unpublish and bulk reset from the local stack (`make admin`), where
+unaffected. `GET /healthz` exposes `runtime_commit` (resolved once at boot
+from `.git` metadata without subprocesses, or `null` in containers without
+`.git`), and both collection and publication `WorkflowRun.run_metadata` stamp
+`runtime_commit` so operators can immediately spot `_deploy` drift against
+`origin/main` (advance `_deploy` with `make deploy-runtime ARGS=--apply`).
+Unpublish and bulk reset from the local stack (`make admin`), where
 git and the sibling `noticiencias` checkout exist; serving them from the hosted
 instance would need the operator decision recorded in plan 151 (mounted volume
 plus a repository token). Smoke the image contract with

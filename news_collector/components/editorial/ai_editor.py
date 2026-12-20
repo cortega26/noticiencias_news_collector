@@ -2319,6 +2319,7 @@ class EditorAgent:
         *,
         content_mode: str,
         primary_evidence: Any = None,
+        reference_date: str | None = None,
     ) -> BodyClaimAuditResult:
         """Plan 265 / 212 Phase 4: audit full draft (body + headlines + metadata)
         against the budgeted source on the independent verifier."""
@@ -2338,7 +2339,12 @@ class EditorAgent:
             article.content, article.headlines, article.enrichment_fields
         )
         source_text = _source_for_verification(source_content)
+        ref_date = str(reference_date or "").strip()
+        date_section = (
+            f"## Fecha de referencia editorial\n\n{ref_date}\n\n" if ref_date else ""
+        )
         context = (
+            f"{date_section}"
             "## Borrador completo a auditar (en español)\n\n"
             f"{_format_untrusted_block(draft_block, 'BORRADOR_NO_CONFIABLE')}\n\n"
             "## Evidencia fuente original"
@@ -3799,6 +3805,7 @@ class EditorAgent:
                 content,
                 content_mode=content_mode,
                 primary_evidence=primary_evidence,
+                reference_date=override_date,
             )
         else:
             body_audit = BodyClaimAuditResult(status="skipped")
@@ -3848,6 +3855,7 @@ class EditorAgent:
                 content,
                 content_mode=content_mode,
                 primary_evidence=primary_evidence,
+                reference_date=override_date,
             )
             if audit_now.status == "unverified":
                 detail = "; ".join(audit_now.issues) or "auditoría incompleta"
@@ -3923,6 +3931,7 @@ class EditorAgent:
             c.get("status") == "disputed" for c in verified_fact_check
         ):
             self._emit_editor_progress(EditorProgressStep.FACT_CHECK_CORRECTION)
+        pre_correction_content = final_content
         try:
             correction = run_fact_check_correction(
                 DerivedArticle(final_content, headlines, enrichment_fields),
@@ -3950,6 +3959,7 @@ class EditorAgent:
                     regenerate_enrichment=_regenerate_enrichment_only,
                 ),
                 initial_extra_disputed=initial_body_disputed,
+                body_audit_clean=(body_audit.status != "unverified"),
             )
         except GeneratedArticleValidationError as exc:
             # A8: a negative decision keeps its full trace (severity per
@@ -3967,22 +3977,56 @@ class EditorAgent:
             enrichment_fields = correction.article.enrichment_fields
             verified_fact_check = correction.verified_fact_check
             enrichment_fields["fact_check"] = verified_fact_check
-            # A resume must never fall back to the uncorrected body: replace
-            # the Stage 2 cache and drop the technical checkpoint, which was
-            # bound to the old text. The editorial checkpoint is hash-bound
-            # and re-evaluates the corrected body on its own.
-            self._write_editorial_cache_if_valid(cache_s2, final_content)
-            cache_s2_5.unlink(missing_ok=True)
-            try:
-                cache_replaced = cache_s2.read_text(encoding="utf-8") == final_content
-            except OSError:
-                cache_replaced = False
-            if not cache_replaced:
-                logger.error(
-                    "Fact-check correction for {} could not replace the Stage 2 "
-                    "cache; a resume would re-run the correction loop.",
-                    article_id,
+            if correction.record.get("pruned_panel_claims"):
+                # Plan 268: deterministic prune dropped verifier-confirmed
+                # ungrounded Stage 6 panel labels without re-running Stage 7.
+                # Heal cache_s4 so future resumes see the clean panel, and
+                # synchronize claims_total/claims_checked ONLY when the prior
+                # Stage 7 pass was complete and reviewed (fail-closed).
+                self._enrichment_body_revision = editorial_text_sha256(final_content)[
+                    :24
+                ]
+                cache_s4 = self._get_cache_path(article_id, EditorialStage.ENRICHMENT)
+                self._persist_stage6_enrichment_cache(
+                    cache_s4, enrichment_fields, _atomic_write_cache
                 )
+                verdict_now = dict(
+                    getattr(self, "last_source_support_verdict", None) or {}
+                )
+                was_reviewed = verdict_now.get("verification_status") == "reviewed"
+                total = verdict_now.get("claims_total")
+                checked = verdict_now.get("claims_checked")
+                valid_counts = (
+                    isinstance(total, int)
+                    and not isinstance(total, bool)
+                    and isinstance(checked, int)
+                    and not isinstance(checked, bool)
+                    and total >= len(verified_fact_check) > 0
+                    and checked == total
+                )
+                if was_reviewed and valid_counts:
+                    verdict_now["claims_total"] = len(verified_fact_check)
+                    verdict_now["claims_checked"] = len(verified_fact_check)
+                    self.last_source_support_verdict = verdict_now
+            if final_content != pre_correction_content:
+                # A resume must never fall back to the uncorrected body: replace
+                # the Stage 2 cache and drop the technical checkpoint, which was
+                # bound to the old text. The editorial checkpoint is hash-bound
+                # and re-evaluates the corrected body on its own.
+                self._write_editorial_cache_if_valid(cache_s2, final_content)
+                cache_s2_5.unlink(missing_ok=True)
+                try:
+                    cache_replaced = (
+                        cache_s2.read_text(encoding="utf-8") == final_content
+                    )
+                except OSError:
+                    cache_replaced = False
+                if not cache_replaced:
+                    logger.error(
+                        "Fact-check correction for {} could not replace the Stage 2 "
+                        "cache; a resume would re-run the correction loop.",
+                        article_id,
+                    )
             self.last_source_support_verdict = {
                 **(getattr(self, "last_source_support_verdict", None) or {}),
                 "before_correction": source_support_before_correction,

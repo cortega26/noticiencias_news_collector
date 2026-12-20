@@ -143,6 +143,7 @@ from news_collector.logic.workflows.source_catalog_workflow import (
     SourceCatalogMutationRejected,
     SourceCatalogWorkflow,
 )
+from news_collector.observability.runtime_version import get_runtime_commit
 from news_collector.serving.admin_images import build_router
 from news_collector.serving.admin_reader_reports import (
     build_router as build_reader_report_router,
@@ -1447,6 +1448,7 @@ def create_app(  # noqa: C901
         status = manager.get_health_status()
         return {
             "status": "ok" if status.get("status") == "healthy" else "degraded",
+            "runtime_commit": get_runtime_commit(),
             "details": status,
         }
 

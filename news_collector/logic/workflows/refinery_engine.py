@@ -1268,13 +1268,15 @@ class RefineryEngine:
                     "message": str(ve),
                     "error_code": error_code,
                 }
+                correction_record = getattr(ve, "correction_record", None)
+                stage_details: dict[str, Any] = {
+                    "error_code": error_code,
+                    "error": str(ve),
+                }
+                if isinstance(correction_record, dict):
+                    stage_details["correction_record"] = correction_record
                 logger.warning(f"Blocked before publish ({error_code}): {ve}")
-                run.record_stage(
-                    "editor_refinement",
-                    False,
-                    error_code=error_code,
-                    error=str(ve),
-                )
+                run.record_stage("editor_refinement", False, **stage_details)
                 run.persist_attempt(False)
                 if error_code == UNPUBLISHABLE_ERROR_CODE:
                     self._record_editorial_rejection(article_id, error_code, str(ve))
