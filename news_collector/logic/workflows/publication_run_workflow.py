@@ -56,6 +56,7 @@ from news_collector.logic.workflows.progress_history import (
     read_progress_events,
 )
 from news_collector.logic.workflows.publication_attempts import read_publication_attempt
+from news_collector.observability.runtime_version import get_runtime_commit
 from news_collector.storage.models import WorkflowRun
 from news_collector.storage.publication_checkpoint_repository import (
     PublicationCheckpointRepository,
@@ -350,6 +351,7 @@ class PublicationRunWorkflow:
                     **run_metadata,
                     "publication_date": now.date().isoformat(),
                     "worker_pid": os.getpid(),
+                    "runtime_commit": get_runtime_commit(),
                 },
             )
             session.add(row)

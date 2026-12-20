@@ -53,6 +53,7 @@ from news_collector.logic.workflows.progress_history import (
     append_progress_event,
     read_progress_events,
 )
+from news_collector.observability.runtime_version import get_runtime_commit
 from news_collector.storage.models import WorkflowRun
 from news_collector.utils.logger import get_logger
 
@@ -165,7 +166,11 @@ class CollectionRunWorkflow:
                 # worker_pid lets recovery distinguish a run whose worker
                 # died (reload/kill) from a healthy long run — see
                 # recover_expired_leases (plan 113).
-                run_metadata={"dry_run": dry_run, "worker_pid": os.getpid()},
+                run_metadata={
+                    "dry_run": dry_run,
+                    "worker_pid": os.getpid(),
+                    "runtime_commit": get_runtime_commit(),
+                },
             )
             session.add(row)
             try:

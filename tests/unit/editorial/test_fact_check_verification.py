@@ -1326,3 +1326,208 @@ class TestPlan266PanelGroundingAndCacheBypass:
         assert '"asserted_in_draft"' in prompts["fact_check_draft_grounding"]["system"]
         assert '"uncertain"' in prompts["enrichment"]["system"]
         assert "NUNCA inviertas" in prompts["enrichment"]["system"]
+
+
+# ---------------------------------------------------------------------------
+# Plan 268: Run-321 deterministic panel_prune, body-audit reference date,
+# and prompt-contract integrity.
+# ---------------------------------------------------------------------------
+
+
+class TestPlan268PanelPruneAndBodyAuditDate:
+    def test_run_321_strawman_panel_pruned_heals_cache_and_seals_attestation(
+        self, tmp_path: Path
+    ) -> None:
+        """Ejecución 321 regression: 2 confirmed + 2 Stage-6 strawman claims
+        with clean body audit -> deterministic panel_prune without re-running
+        Stage 6 or Stage 7, heals cache_s4 on disk, and produces a sealed
+        reviewed FactCheckAttestation."""
+        from news_collector.editorial.fact_check_policy import (
+            evaluate_fact_check_attestation,
+        )
+
+        strawman_1 = (
+            "La energía oscura se está debilitando con el tiempo de forma comprobada."
+        )
+        strawman_2 = (
+            "La discrepancia observada se debe exclusivamente a un error "
+            "instrumental identificado en las mediciones."
+        )
+        good_1 = "El modelo Lambda-CDM asume una energía oscura constante."
+        good_2 = "Los datos combinados alcanzan tres sigma de preferencia."
+
+        agent = _pipeline_agent(tmp_path)
+        enrichment_calls = {"n": 0}
+        verify_calls = {"n": 0}
+        body_audit_prompts: list[str] = []
+
+        def _gen_enrichment(*args, **kwargs):
+            enrichment_calls["n"] += 1
+            return {
+                **_VALID_ENRICHMENT_FIELDS,
+                "fact_check": [
+                    {"label": good_1, "status": "confirmed"},
+                    {"label": good_2, "status": "confirmed"},
+                    {"label": strawman_1, "status": "uncertain"},
+                    {"label": strawman_2, "status": "uncertain"},
+                ],
+            }
+
+        agent._generate_enrichment_fields = _gen_enrichment
+        agent._send_prompt = lambda *a, **k: _LONG_BODY
+
+        def _verifier(prompt: str, system: str) -> dict:
+            if "## Borrador completo a auditar" in prompt:
+                body_audit_prompts.append(prompt)
+                return {"overall_status": "clean", "material_findings": []}
+            if "## Comprobación de presencia en el borrador actual" in prompt:
+                return {
+                    "results": [
+                        {
+                            "id": "g1",
+                            "asserted_in_draft": False,
+                            "reason": "El borrador aclara que tres sigma no confirma.",
+                        },
+                        {
+                            "id": "g2",
+                            "asserted_in_draft": False,
+                            "reason": "El borrador descarta error instrumental único.",
+                        },
+                    ]
+                }
+            verify_calls["n"] += 1
+            return _batch_verdicts(
+                lambda label: (
+                    ("disputed", "La fuente dice lo contrario.")
+                    if label in (strawman_1, strawman_2)
+                    else "confirmed"
+                )
+            )(prompt, system)
+
+        agent._send_fact_check_prompt = _verifier
+
+        result = agent.process_article(
+            _base_article(id="fc-268-run321"), override_date="2026-12-19"
+        )
+
+        assert "Direct Headline" in result
+        assert good_1 in result
+        assert good_2 in result
+        assert strawman_1 not in result
+        assert strawman_2 not in result
+        # Deterministic prune avoided redundant Stage 6 & Stage 7 LLM calls.
+        assert enrichment_calls["n"] == 1
+        assert verify_calls["n"] == 1
+        # Editorial reference date reached the body-audit verifier prompt.
+        assert len(body_audit_prompts) == 1
+        assert "## Fecha de referencia editorial" in body_audit_prompts[0]
+        assert "2026-12-19" in body_audit_prompts[0]
+        # Stage 6 cache on disk was healed with only the surviving verified claims.
+        cache_s4 = agent._get_cache_path("fc-268-run321", EditorialStage.ENRICHMENT)
+        cached = json.loads(cache_s4.read_text(encoding="utf-8"))
+        assert [c["label"] for c in cached["fact_check"]] == [good_1, good_2]
+        # Attestation is sealed, reviewed, and passes the fail-closed gate.
+        att = agent.last_fact_check_attestation
+        assert att["status"] == "reviewed"
+        assert att["claims_total"] == 2
+        assert att["claims_checked"] == 2
+        assert att["disputed_count"] == 0
+        decision = evaluate_fact_check_attestation(
+            att,
+            final_claims=cached["fact_check"],
+        )
+        assert decision.ok is True
+        corrections = agent.last_source_support_verdict["corrections"]
+        assert corrections["pruned_panel_claims"] == [strawman_1, strawman_2]
+        assert corrections["attempts"][0]["mode"] == "panel_prune"
+
+    def test_plan_268_prompts_enforce_clean_grounding_and_body_audit_rules(
+        self,
+    ) -> None:
+        import yaml
+
+        prompts = yaml.safe_load(
+            (Path(__file__).resolve().parents[3] / "config" / "prompts.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        grounding_sys = prompts["fact_check_draft_grounding"]["system"]
+        assert '"asserted_in_draft"' in grounding_sys
+        assert "still_asserted" not in grounding_sys
+
+        audit_sys = prompts["fact_check_body_audit"]["system"]
+        assert "fecha de referencia editorial" in audit_sys.lower()
+        assert "numéricamente equivalentes" in audit_sys.lower()
+
+        enrichment_sys = prompts["enrichment"]["system"]
+        assert "tres sigma" in enrichment_sys.lower()
+
+    def test_initial_unverified_body_audit_does_not_short_circuit_via_panel_prune(
+        self, tmp_path: Path
+    ) -> None:
+        """Plan 268 (P1-3): when initial Stage 7 body audit returns unverified
+        while Stage 6 emitted >= 2 confirmed + 1 phantom disputed claim, Stage 7b
+        must NOT prune immediately; it regenerates and re-audits the body."""
+        strawman = "La señal de tres sigma confirma de forma definitiva el hallazgo."
+        good_1 = "El modelo estándar asume energía oscura constante."
+        good_2 = "Los datos alcanzan tres sigma."
+
+        agent = _pipeline_agent(tmp_path)
+        enrichment_calls = {"n": 0}
+        body_audit_calls = {"n": 0}
+        body_audit_prompts: list[str] = []
+
+        def _gen_enrichment(*args, **kwargs):
+            enrichment_calls["n"] += 1
+            if enrichment_calls["n"] == 1:
+                return {
+                    **_VALID_ENRICHMENT_FIELDS,
+                    "fact_check": [
+                        {"label": good_1, "status": "confirmed"},
+                        {"label": good_2, "status": "confirmed"},
+                        {"label": strawman, "status": "uncertain"},
+                    ],
+                }
+            return {
+                **_VALID_ENRICHMENT_FIELDS,
+                "fact_check": [
+                    {"label": good_1, "status": "confirmed"},
+                    {"label": good_2, "status": "confirmed"},
+                ],
+            }
+
+        agent._generate_enrichment_fields = _gen_enrichment
+        agent._send_prompt = lambda *a, **k: _LONG_BODY
+
+        def _verifier(prompt: str, system: str) -> dict:
+            if "## Borrador completo a auditar" in prompt:
+                body_audit_calls["n"] += 1
+                body_audit_prompts.append(prompt)
+                if body_audit_calls["n"] == 1:
+                    # First body audit fails transiently (malformed -> unverified).
+                    return {"unexpected": "shape"}
+                return {"overall_status": "clean", "material_findings": []}
+            if "## Comprobación de presencia en el borrador actual" in prompt:
+                return {"results": [{"id": "g1", "asserted_in_draft": False}]}
+            return _batch_verdicts(
+                lambda label: (
+                    ("disputed", "No confirmado.") if label == strawman else "confirmed"
+                )
+            )(prompt, system)
+
+        agent._send_fact_check_prompt = _verifier
+
+        result = agent.process_article(
+            _base_article(id="fc-268-unverified-audit"), override_date="2026-12-19"
+        )
+
+        assert "Direct Headline" in result
+        assert enrichment_calls["n"] == 2
+        assert body_audit_calls["n"] == 2
+        # Both initial and post-correction body audits received reference_date.
+        assert all("2026-12-19" in p for p in body_audit_prompts)
+        assert (
+            agent.last_source_support_verdict["corrections"]["attempts"][0]["mode"]
+            == "enrichment_regeneration"
+        )
+        assert agent.last_fact_check_attestation["status"] == "reviewed"

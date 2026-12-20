@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-16T23:28:58.794291+00:00",
+  "generated_at": "2026-12-20T14:28:52.982841+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -356,6 +356,8 @@
       "264",
       "265",
       "266",
+      "267",
+      "268",
       "README.md",
       "ROADMAP.md",
       "archive",
@@ -1654,6 +1656,12 @@
     "plans/266/spec.md",
     "plans/266/tests/results.md",
     "plans/266/todo.md",
+    "plans/267/spec.md",
+    "plans/267/tests/results.md",
+    "plans/267/todo.md",
+    "plans/268/spec.md",
+    "plans/268/tests/results.md",
+    "plans/268/todo.md",
     "plans/README.md",
     "plans/ROADMAP.md",
     "plans/archive/001-externalize-committed-secrets.md",

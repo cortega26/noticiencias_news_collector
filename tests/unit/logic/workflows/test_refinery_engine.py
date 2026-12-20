@@ -979,6 +979,69 @@ class TestRefineryEngine(unittest.TestCase):
         self.engine.writer.write_article.assert_not_called()
 
     @patch("news_collector.logic.workflows.refinery_engine.datetime")
+    def test_editor_refinement_failure_persists_correction_record_in_stage_details(
+        self, mock_dt_refinery
+    ):
+        """Plan 268: when EditorAgent attaches correction_record to a blocked
+        GeneratedArticleValidationError, RefineryEngine persists it inside the
+        editor_refinement failure stage details for run-history diagnostics."""
+        mock_dt_refinery.now.return_value.strftime.return_value = "2026-12-19"
+        mock_dt_refinery.now.return_value.isoformat.return_value = (
+            "2026-12-19T23:17:00+00:00"
+        )
+
+        from news_collector.components.editorial.ai_editor import (
+            GeneratedArticleValidationError,
+        )
+
+        article = {
+            "id": "132",
+            "title": "Blocked with trace",
+            "url": "http://x",
+            "summary": "This is a sufficiently long summary for fact-check gate testing.",
+            "image_url": "https://example.com/test-image-7.png",
+            "image_alt": "Fotografía de prueba para la suite.",
+            "source_id": "src",
+            "source_name": "src",
+            "category": "cat",
+            "published_date": __import__("datetime").datetime(2026, 12, 18),
+            "source_metadata": {},
+        }
+        err = GeneratedArticleValidationError(
+            "No se publica: contradicción persistente",
+            error_code="editorial_fact_check_unpublishable",
+        )
+        err.correction_record = {
+            "decision": "unpublishable",
+            "attempts": [{"attempt": 1, "mode": "body_correction"}],
+            "ungrounded_panel_claims": [],
+        }
+        self.mock_db.get_canonical_slug.return_value = None
+        self.mock_editor.process_article.side_effect = err
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self.engine.publication_attempts_dir = Path(tmpdir)
+            target_dir = Path(tmpdir) / "target"
+            target_dir.mkdir()
+            result = self.engine.process_single_article(
+                article, MagicMock(), target_dir
+            )
+            summary = json.loads((Path(tmpdir) / "132.json").read_text())
+
+        self.assertFalse(result)
+        stages = summary["stages"]
+        editor_stage = next(s for s in stages if s["name"] == "editor_refinement")
+        self.assertFalse(editor_stage["success"])
+        self.assertEqual(
+            editor_stage["details"]["correction_record"],
+            {
+                "decision": "unpublishable",
+                "attempts": [{"attempt": 1, "mode": "body_correction"}],
+                "ungrounded_panel_claims": [],
+            },
+        )
+
+    @patch("news_collector.logic.workflows.refinery_engine.datetime")
     def test_process_single_article_proceeds_past_editor_refinement_on_v2_success(
         self, mock_dt_refinery
     ):

@@ -362,7 +362,10 @@ def test_cursor_decode_accepts_legacy_six_decimal_format():
 def test_health_and_readiness(api_client: TestClient):
     health = api_client.get("/healthz")
     assert health.status_code == 200
-    assert health.json()["status"] in {"ok", "degraded"}
+    body = health.json()
+    assert body["status"] in {"ok", "degraded"}
+    assert "runtime_commit" in body
+    assert body["runtime_commit"] is None or len(body["runtime_commit"]) == 40
 
     ready = api_client.get("/readyz")
     assert ready.status_code == 200

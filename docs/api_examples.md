@@ -78,6 +78,7 @@ GET /healthz
 ```json
 {
   "status": "ok",
+  "runtime_commit": "d03382d900000000000000000000000000000000",
   "details": {
     "status": "healthy",
     "total_articles": 1835,

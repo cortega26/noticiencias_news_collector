@@ -23,7 +23,7 @@ hooks del ``EditorAgent``.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, NoReturn
 
@@ -33,6 +33,7 @@ from news_collector.components.editorial.editorial_publication_artifact import (
 from news_collector.editorial.fact_check_policy import FACT_CHECK_UNVERIFIED_ERROR_CODE
 
 MAX_FACT_CHECK_CORRECTIONS = 2
+MIN_PRUNED_FACT_CHECK_CLAIMS = 2
 
 UNPUBLISHABLE_ERROR_CODE = "editorial_fact_check_unpublishable"
 UNDECIDED_ERROR_CODE = "editorial_fact_check_disputed"
@@ -461,6 +462,81 @@ def _apply_correction_step(
     )
 
 
+_PRUNE_ALLOWED_STATUSES = frozenset({"confirmed", "uncertain"})
+
+
+def _prune_verified_phantom_claims(
+    article: DerivedArticle,
+    verified_fact_check: Sequence[dict[str, Any]],
+    phantom_pending: Sequence[DisputedClaim],
+    *,
+    min_remaining: int = MIN_PRUNED_FACT_CHECK_CLAIMS,
+) -> tuple[DerivedArticle, list[dict[str, Any]]] | None:
+    """Drop verifier-confirmed ungrounded panel labels when enough verified claims remain.
+
+    Fail-closed: returns ``None`` if any non-phantom item is malformed, still
+    ``disputed``, or carries an unrecognized status, or if fewer than
+    ``max(1, min_remaining)`` verified non-disputed claims would survive.
+    """
+    effective_min = max(1, min_remaining)
+    phantom_labels = {claim.label for claim in phantom_pending}
+    surviving: list[dict[str, Any]] = []
+    for item in verified_fact_check:
+        if not isinstance(item, dict):
+            return None
+        label = str(item.get("label") or "").strip()
+        status = str(item.get("status") or "").strip().lower()
+        if not label:
+            return None
+        if label in phantom_labels:
+            continue
+        if status not in _PRUNE_ALLOWED_STATUSES:
+            return None
+        surviving.append(dict(item))
+    if len(surviving) < effective_min:
+        return None
+    pruned_enrichment = {**article.enrichment_fields, "fact_check": surviving}
+    pruned_article = DerivedArticle(
+        content=article.content,
+        headlines=article.headlines,
+        enrichment_fields=pruned_enrichment,
+    )
+    return pruned_article, surviving
+
+
+def _try_prune_phantom_panel(
+    hooks: FactCheckCorrectionHooks,
+    current: DerivedArticle,
+    current_verified: Sequence[dict[str, Any]],
+    *,
+    real_pending: Sequence[DisputedClaim],
+    body_pending: Sequence[DisputedClaim],
+    history: Mapping[str, DisputedClaim],
+    phantom_pending: Sequence[DisputedClaim],
+    body_audit_clean: bool,
+    min_pruned_claims: int,
+) -> tuple[DerivedArticle, list[dict[str, Any]]] | None:
+    """Fail-closed eligibility check for deterministic phantom-claim pruning."""
+    if (
+        real_pending
+        or body_pending
+        or history
+        or not phantom_pending
+        or not body_audit_clean
+    ):
+        return None
+    if hooks.verification_complete is not None:
+        ok, _ = hooks.verification_complete()
+        if not ok:
+            return None
+    return _prune_verified_phantom_claims(
+        current,
+        current_verified,
+        phantom_pending,
+        min_remaining=min_pruned_claims,
+    )
+
+
 def run_fact_check_correction(
     article: DerivedArticle,
     verified_fact_check: list[dict],
@@ -468,6 +544,8 @@ def run_fact_check_correction(
     *,
     max_corrections: int = MAX_FACT_CHECK_CORRECTIONS,
     initial_extra_disputed: Sequence[DisputedClaim] = (),
+    min_pruned_claims: int = MIN_PRUNED_FACT_CHECK_CLAIMS,
+    body_audit_clean: bool = True,
 ) -> FactCheckCorrectionOutcome:
     """Corrige el artículo o decide que no se publica.
 
@@ -489,6 +567,8 @@ def run_fact_check_correction(
     history: dict[str, DisputedClaim] = {}
     phantom_history: dict[str, DisputedClaim] = {}
     current = article
+    current_verified: list[dict] = list(verified_fact_check)
+    current_body_audit_clean = body_audit_clean
     record["initial_disputed"] = [
         {"label": claim.label, "reason": claim.reason} for claim in initial_pending
     ]
@@ -504,6 +584,33 @@ def run_fact_check_correction(
                 {"attempt": attempt, "claims": _labels(phantom_pending)}
             )
 
+        pruned = _try_prune_phantom_panel(
+            hooks,
+            current,
+            current_verified,
+            real_pending=real_pending,
+            body_pending=body_pending,
+            history=history,
+            phantom_pending=phantom_pending,
+            body_audit_clean=current_body_audit_clean,
+            min_pruned_claims=min_pruned_claims,
+        )
+        if pruned is not None:
+            pruned_article, pruned_verified = pruned
+            pruned_labels = _labels(phantom_pending)
+            record["pruned_panel_claims"] = pruned_labels
+            record["attempts"].append(
+                {
+                    "attempt": attempt + 1,
+                    "mode": "panel_prune",
+                    "addressed": pruned_labels,
+                    "remaining_disputed": [],
+                    "residual_inconclusive": [],
+                }
+            )
+            record["decision"] = "corrected"
+            return FactCheckCorrectionOutcome(pruned_article, pruned_verified, record)
+
         current, current_verified, mode, addressed = _apply_correction_step(
             hooks,
             current,
@@ -518,6 +625,7 @@ def run_fact_check_correction(
 
         panel_pending = disputed_claims(current_verified, hooks.reasons())
         body_pending = _audit_corrected_body(hooks, current, record)
+        current_body_audit_clean = True
         for claim in body_pending:
             history.setdefault(claim.label, claim)
         residual_pending = _merge_disputed(panel_pending, body_pending)
