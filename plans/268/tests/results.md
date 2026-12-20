@@ -22,7 +22,7 @@ All code, prompt, telemetry, and documentation changes for Plan 268 are implemen
 | Snapshot quality gate | `.venv/bin/python scripts/quality_gate.py` | PASS (3/3 snapshots valid) |
 | Cross-repo contract sync | `npm run check:contract-sync` (frontend `noticiencias`) | PASS (6/6 invariants) |
 | Plan 268 targeted suite | 7 test modules (`fact_check_correction`, `fact_check_verification`, `runtime_version`, `refinery_engine`, `publication_run_workflow`, `collection_run_workflow`, `test_serving_api`) | PASS (228 passed, 1 skipped) |
-| Module coverage | `fact_check_correction.py`: **91.86%**; `runtime_version.py`: **85.23%** | PASS (40/40) |
+| Module coverage | `fact_check_correction.py`: **91.86%**; `runtime_version.py`: **98.66%** | PASS (41/41) |
 | Full unit suite (sandboxed) | `pytest tests --ignore=tests/integration --ignore=tests/e2e_pipeline --ignore=tests/perf -m "not e2e and not perf"` | 5,095 passed; 0 failures in any touched/editorial/workflow/serving/observability module (12 unrelated offline-sandbox DNS/socket/venv failures) |
 
 ## Live & Runtime Evidence (`docs/AGENTS.md §5.1`)

@@ -117,6 +117,60 @@ def test_resolve_git_commit_handles_empty_gitdir_bad_utf8_and_permission_error(
         (locked / ".git").chmod(0o700)
 
 
+def test_resolve_git_commit_defensive_branches(tmp_path: Path, monkeypatch) -> None:
+    from news_collector.observability import runtime_version as rv
+
+    # Non-gitdir .git file and unreadable .git file
+    non_gitdir = tmp_path / "non_gitdir"
+    non_gitdir.mkdir()
+    (non_gitdir / ".git").write_text("something else\n", encoding="utf-8")
+    assert resolve_git_commit(non_gitdir) is None
+
+    bad_dot_git = tmp_path / "bad_dot_git"
+    bad_dot_git.mkdir()
+    (bad_dot_git / ".git").write_bytes(b"\xff\xfe")
+    assert resolve_git_commit(bad_dot_git) is None
+
+    # Empty ref: line
+    empty_ref = tmp_path / "empty_ref"
+    (empty_ref / ".git").mkdir(parents=True)
+    (empty_ref / ".git" / "HEAD").write_text("ref:   \n", encoding="utf-8")
+    assert resolve_git_commit(empty_ref) is None
+
+    # Unreadable loose ref file
+    bad_ref = tmp_path / "bad_ref"
+    (bad_ref / ".git" / "refs" / "heads").mkdir(parents=True)
+    (bad_ref / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (bad_ref / ".git" / "refs" / "heads" / "main").write_bytes(b"\xff\xfe")
+    assert resolve_git_commit(bad_ref) is None
+
+    # Empty commondir, absolute commondir, and bad UTF-8 commondir / packed-refs
+    common = tmp_path / "abs_common"
+    (common / "refs" / "heads").mkdir(parents=True)
+    (common / "refs" / "heads" / "abs").write_text(SHA_A + "\n", encoding="utf-8")
+    wt = tmp_path / "wt_abs"
+    (wt / ".git").mkdir(parents=True)
+    (wt / ".git" / "HEAD").write_text("ref: refs/heads/abs\n", encoding="utf-8")
+    (wt / ".git" / "commondir").write_text(str(common) + "\n", encoding="utf-8")
+    assert resolve_git_commit(wt) == SHA_A
+
+    (wt / ".git" / "commondir").write_text("   \n", encoding="utf-8")
+    assert resolve_git_commit(wt) is None
+
+    (wt / ".git" / "commondir").write_bytes(b"\xff\xfe")
+    (wt / ".git" / "packed-refs").write_bytes(b"\xff\xfe")
+    assert resolve_git_commit(wt) is None
+
+    # Direct OSError paths in _is_dir_safe and _resolve_safe
+    def _raise_oserror(self: Path):
+        raise OSError("boom")
+
+    monkeypatch.setattr(Path, "is_dir", _raise_oserror)
+    assert rv._is_dir_safe(tmp_path) is False
+    monkeypatch.setattr(Path, "resolve", _raise_oserror)
+    assert rv._resolve_safe(tmp_path) is None
+
+
 def test_get_runtime_commit_returns_hex_sha_for_checkout() -> None:
     commit = get_runtime_commit()
     assert isinstance(commit, str)
