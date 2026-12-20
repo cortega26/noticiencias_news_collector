@@ -111,20 +111,15 @@ The render authority is:
 
 ### Current Identity Reuse Order
 
-`RefineryEngine` currently resolves publication identity in this order:
+`RefineryEngine` resolves publication identity in this order:
 
-1. database `canonical_slug`
-2. existing frontend file or sidecar manifest
-3. `published_date`
-4. `collected_date`
-5. quarantine (`UndatedArticleError`) when neither date exists
+1. database `canonical_slug` (locked identity — immutable on retries and re-runs)
+2. existing frontend file or sidecar manifest (recovered and backfilled to DB)
+3. workflow-materialized UTC `publication_date` persisted on the durable `WorkflowRun` (`run_metadata["publication_date"]`, Plan 267 — forward-only; drives both `frontmatter.date` and the `YYYY-MM-DD-` filename prefix, while the base source's `published_date` is preserved in `sources[].date`)
+4. fallback `published_date` -> `collected_date` (when direct callers invoke `PublicationIdentityResolver.resolve()` without a materialized `publication_date`)
+5. quarantine (`UndatedArticleError`) when no usable date exists (or when a supplied `publication_date` is unparseable)
 
-Plan 058 (2026-08-13) removed the runtime-clock fallback: an article with
-neither `published_date` nor `collected_date` is no longer silently dated
-with the current date — it fails deterministically and is quarantined for
-human review. The two remaining fallback steps (`published_date` →
-`collected_date`) are compatibility debt, not the desired end state for
-immutable identity, but they no longer include a non-deterministic path.
+Plan 058 (2026-08-13) removed the runtime-clock fallback inside `PublicationIdentityResolver`, and Plan 267 (2026-12-16) decoupled new-article canonical dates from the source's past `published_date` by materializing and persisting the UTC publication date once at the `WorkflowRun` boundary so retries and parked checkpoints remain 100% deterministic (`LAW-B5`).
 
 ### Publication State Semantics
 

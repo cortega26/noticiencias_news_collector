@@ -16,7 +16,8 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from typing import Optional
+from datetime import date, datetime, timezone
+from typing import Any, Optional
 
 from news_collector.utils.url_canonicalizer import article_public_url
 
@@ -38,6 +39,7 @@ class EditorialInput:
     source_url: Optional[str]
     raw_category: Optional[str]
     metadata_category: Optional[str]
+    source_published_date: Optional[str] = None
 
     @classmethod
     def from_raw(
@@ -63,6 +65,32 @@ class EditorialInput:
         if article_id != "unknown":
             return article_id
         return str(raw.get("id") or "unknown")
+
+    @staticmethod
+    def _iso_date(value: Any) -> Optional[str]:
+        """Normalize an ingested source date to ISO UTC YYYY-MM-DD (or None)."""
+        if value is None or value == "":
+            return None
+        if isinstance(value, datetime):
+            dt = value.astimezone(timezone.utc) if value.tzinfo is not None else value
+            return dt.date().isoformat()
+        if isinstance(value, date):
+            return value.isoformat()
+        text = str(value).strip()
+        if not text:
+            return None
+        for candidate in (text.replace("T", " ", 1), text):
+            normalized = candidate
+            if normalized.endswith(("Z", "z")):
+                normalized = normalized[:-1] + "+00:00"
+            try:
+                parsed = datetime.fromisoformat(normalized)
+                if parsed.tzinfo is not None:
+                    parsed = parsed.astimezone(timezone.utc)
+                return parsed.date().isoformat()
+            except ValueError:
+                continue
+        return None
 
     @staticmethod
     def _source_url(raw: dict, metadata: dict) -> Optional[str]:
@@ -98,6 +126,7 @@ class EditorialInput:
             source_url=cls._source_url(raw, metadata),
             raw_category=raw.get("category"),
             metadata_category=metadata.get("category"),
+            source_published_date=cls._iso_date(raw.get("published_date")),
         )
 
     @classmethod

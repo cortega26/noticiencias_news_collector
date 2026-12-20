@@ -65,8 +65,17 @@ def _as_date(value: Any) -> date | None:
     if isinstance(value, date):
         return value
     if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        if len(text) == 10:
+            try:
+                return date.fromisoformat(text)
+            except ValueError:
+                return None
+        normalized = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
         try:
-            return date.fromisoformat(value.strip()[:10])
+            return datetime.fromisoformat(normalized).date()
         except ValueError:
             return None
     return None
@@ -80,10 +89,16 @@ class SourceGrounding:
     dropped: list[str] = field(default_factory=list)
     dates_removed: list[str] = field(default_factory=list)
     primary_added: bool = False
+    source_date_filled: bool = False
 
     @property
     def changed(self) -> bool:
-        return bool(self.dropped or self.dates_removed or self.primary_added)
+        return bool(
+            self.dropped
+            or self.dates_removed
+            or self.primary_added
+            or self.source_date_filled
+        )
 
 
 def _is_grounded(
@@ -103,6 +118,51 @@ def _is_grounded(
     return doi is not None and doi in evidence_dois
 
 
+def _plausible_source_date(when: Any, published: date | None) -> bool:
+    parsed = _as_date(when)
+    return (
+        parsed is not None
+        and published is not None
+        and parsed <= published
+        and published - parsed <= timedelta(days=SOURCE_DATE_MAX_AGE_DAYS)
+    )
+
+
+def _valid_ingested_source_date(source_date: Any, published: date | None) -> str | None:
+    parsed = _as_date(source_date)
+    if parsed is None:
+        return None
+    if published is not None and parsed > published:
+        return None
+    return parsed.isoformat()
+
+
+def _backfill_base_source_date(
+    item: dict[str, Any],
+    *,
+    is_base_source: bool,
+    ingested_iso: str | None,
+    published: date | None,
+) -> bool:
+    if not is_base_source or not ingested_iso:
+        return False
+    current = item.get("date")
+    if not current:
+        item["date"] = ingested_iso
+        return True
+    current_date = _as_date(current)
+    ingested_date = _as_date(ingested_iso)
+    if (
+        published is not None
+        and current_date == published
+        and ingested_date is not None
+        and ingested_date < published
+    ):
+        item["date"] = ingested_iso
+        return True
+    return False
+
+
 def ground_sources(
     sources: Sequence[Mapping[str, Any]],
     *,
@@ -111,6 +171,7 @@ def ground_sources(
     source_publisher: str | None,
     evidence_text: str,
     article_date: Any,
+    source_date: Any = None,
 ) -> SourceGrounding:
     """Keep only sources the ingested evidence supports.
 
@@ -120,7 +181,11 @@ def ground_sources(
     nothing survives, the primary source is added with the known title and
     publisher, so ``sources`` is never empty because of this rule. A date
     survives only when ISO, not after the article and at most
-    ``SOURCE_DATE_MAX_AGE_DAYS`` before it.
+    ``SOURCE_DATE_MAX_AGE_DAYS`` before it. When ``source_date`` (the verified
+    ingested publication date of ``source_url``, Plan 267) is supplied and not
+    after ``article_date``, it is deterministically stamped onto the entry
+    matching ``source_url`` whenever omitted, removed as implausible, or
+    erroneously copied from Noticiencias' newer publication date.
     """
     primary = _norm_url(source_url) if source_url else None
     evidence_url_texts = tuple(
@@ -142,10 +207,12 @@ def ground_sources(
         | {doi for url in evidence_url_texts if (doi := doi_of(url)) is not None}
     )
     published = _as_date(article_date)
+    ingested_source_iso = _valid_ingested_source_date(source_date, published)
 
     kept: list[dict[str, Any]] = []
     dropped: list[str] = []
     dates_removed: list[str] = []
+    source_date_filled = False
     for raw in sources:
         item = dict(raw)
         url = str(item.get("url") or "").strip()
@@ -157,18 +224,28 @@ def ground_sources(
         ):
             dropped.append(url or str(item.get("title") or "(sin URL)"))
             continue
+        is_base_source = bool(primary and _norm_url(url) == primary)
         when = item.get("date")
-        if when:
-            parsed = _as_date(when)
-            ok = (
-                parsed is not None
-                and published is not None
-                and parsed <= published
-                and published - parsed <= timedelta(days=SOURCE_DATE_MAX_AGE_DAYS)
-            )
-            if not ok:
-                dates_removed.append(f"{url} ({when})")
-                item.pop("date")
+        matches_ingested = bool(
+            is_base_source
+            and ingested_source_iso
+            and when
+            and _as_date(when) == _as_date(ingested_source_iso)
+        )
+        if (
+            when
+            and not matches_ingested
+            and not _plausible_source_date(when, published)
+        ):
+            dates_removed.append(f"{url} ({when})")
+            item.pop("date")
+        if _backfill_base_source_date(
+            item,
+            is_base_source=is_base_source,
+            ingested_iso=ingested_source_iso,
+            published=published,
+        ):
+            source_date_filled = True
         kept.append(item)
 
     if not kept and not source_url:
@@ -184,9 +261,14 @@ def ground_sources(
         }
         if source_publisher:
             entry["publisher"] = source_publisher
+        if ingested_source_iso:
+            entry["date"] = ingested_source_iso
+            source_date_filled = True
         kept.insert(0, entry)
         primary_added = True
-    return SourceGrounding(kept, dropped, dates_removed, primary_added)
+    return SourceGrounding(
+        kept, dropped, dates_removed, primary_added, source_date_filled
+    )
 
 
 # Categorical wording: what a source usually attributes to its authors and an

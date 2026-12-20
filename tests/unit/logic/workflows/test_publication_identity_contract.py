@@ -14,7 +14,7 @@ code changed.
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -501,3 +501,127 @@ def test_exclusive_create_file_wraps_os_errors(
         PublicationIdentityResolver.exclusive_create_file(tmp_path, "x.md")
     assert exc_info.value.article_id == ""
     assert str(exc_info.value).endswith("(DB outage or missing row). disk full")
+
+
+# ---------------------------------------------------------------------------
+# Plan 267: workflow-materialized UTC publication_date in Priority 3
+# ---------------------------------------------------------------------------
+
+
+def test_publication_date_overrides_source_dates_in_creation_mode(
+    tmp_path: Path,
+) -> None:
+    resolver = _resolver()
+    identity = resolver.resolve(
+        article_id="267",
+        article={
+            "id": "267",
+            "title": "Quarry flood control",
+            "published_date": "2026-11-30",
+            "collected_date": "2026-12-01",
+        },
+        posts_dir=tmp_path,
+        publication_date=date(2026, 12, 16),
+    )
+
+    assert identity.is_new is True
+    assert identity.canonical_date == "2026-12-16"
+    assert identity.final_slug == "2026-12-16-quarry-flood-control"
+    assert identity.output_filename == "2026-12-16-quarry-flood-control.md"
+
+
+@pytest.mark.parametrize(
+    ("raw_pub_date", "expected"),
+    [
+        (date(2026, 12, 16), "2026-12-16"),
+        (datetime(2026, 12, 16, 22, 30, tzinfo=timezone.utc), "2026-12-16"),
+        (
+            datetime(2026, 12, 16, 22, 30, tzinfo=timezone(timedelta(hours=-3))),
+            "2026-12-17",
+        ),
+        ("2026-12-16T22:30:00-03:00", "2026-12-17"),
+        ("2026-12-16T23:59:59Z", "2026-12-16"),
+        (datetime(2026, 12, 16, 10, 0), "2026-12-16"),
+    ],
+)
+def test_publication_date_normalizes_aware_datetimes_to_utc(
+    tmp_path: Path, raw_pub_date: date | datetime | str, expected: str
+) -> None:
+    identity = _resolver().resolve(
+        article_id="268",
+        article={"id": "268", "title": "Solar study", "published_date": "2026-11-01"},
+        posts_dir=tmp_path,
+        publication_date=raw_pub_date,
+    )
+    assert identity.canonical_date == expected
+    assert identity.final_slug.startswith(f"{expected}-")
+
+
+def test_publication_date_never_overrides_locked_db_or_fs_identity(
+    tmp_path: Path,
+) -> None:
+    db_locked = _resolver(db=_RecordingDB(slug="2026-11-19-locked-slug")).resolve(
+        article_id="99",
+        article={"id": "99", "published_date": "2026-11-19"},
+        posts_dir=tmp_path,
+        publication_date=date(2026, 12, 16),
+    )
+    assert db_locked.is_new is False
+    assert db_locked.canonical_date == "2026-11-19"
+    assert db_locked.final_slug == "2026-11-19-locked-slug"
+
+    existing = tmp_path / "2026-11-10-existing-file.md"
+    existing.write_text("---\n---\nbody", encoding="utf-8")
+    fs_locked = _resolver(manifest=_Manifest(existing=existing)).resolve(
+        article_id="100",
+        article={"id": "100", "published_date": "2026-11-10"},
+        posts_dir=tmp_path,
+        publication_date=date(2026, 12, 16),
+    )
+    assert fs_locked.is_new is False
+    assert fs_locked.canonical_date == "2026-11-10"
+    assert fs_locked.final_slug == "2026-11-10-existing-file"
+
+
+def test_blank_publication_date_falls_back_to_source_date(tmp_path: Path) -> None:
+    for blank in (None, "", "   "):
+        identity = _resolver().resolve(
+            article_id="269",
+            article={"id": "269", "title": "Fallback", "published_date": "2026-11-05"},
+            posts_dir=tmp_path,
+            publication_date=blank,
+        )
+        assert identity.canonical_date == "2026-11-05"
+
+
+def test_malformed_publication_date_fails_closed(tmp_path: Path) -> None:
+    with pytest.raises(UndatedArticleError) as exc_info:
+        _resolver().resolve(
+            article_id="270",
+            article={"id": "270", "published_date": "2026-11-05"},
+            posts_dir=tmp_path,
+            publication_date="not-a-date",
+        )
+    assert exc_info.value.article_id == "270"
+    assert exc_info.value.error_code == "E_IDENTITY_NO_DATE"
+    assert exc_info.value.field == "publication_date"
+    assert "unparseable value 'not-a-date'" in str(exc_info.value)
+
+
+def test_finalize_slug_preserves_publication_date(tmp_path: Path) -> None:
+    resolver = _resolver()
+    provisional = resolver.resolve(
+        article_id="271",
+        article={"id": "271", "title": "English Title", "published_date": "2026-11-19"},
+        posts_dir=tmp_path,
+        publication_date="2026-12-16",
+    )
+    finalized = resolver.finalize_slug(
+        provisional,
+        "---\ntitle: Titulo en espanol\n---\nCuerpo",
+        "271",
+        tmp_path,
+    )
+    assert finalized.canonical_date == "2026-12-16"
+    assert finalized.final_slug == "2026-12-16-titulo-en-espanol"
+    assert finalized.output_filename == "2026-12-16-titulo-en-espanol.md"

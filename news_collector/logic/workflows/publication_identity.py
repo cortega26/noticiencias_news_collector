@@ -5,9 +5,10 @@ filename — before any I/O is performed.
 Owns:
 - Priority 1: DB canonical slug (immutable identity lock)
 - Priority 2: FS scan via TargetRepoWriter manifest (legacy recovery + self-heal)
-- Priority 3: Creation mode — derive deterministically from published_date,
-  else collected_date; quarantine (UndatedArticleError) when neither exists.
-  Never uses runtime clock (LAW-B5).
+- Priority 3: Creation mode — derive deterministically from the workflow-
+  materialized ``publication_date`` (UTC, plan 267) when supplied, else
+  ``published_date``, else ``collected_date``; quarantine
+  (UndatedArticleError) when none exist. Never uses runtime clock (LAW-B5).
 - Collision avoidance (Priority 3 only)
 - extract_slug — pure static helper
 
@@ -231,15 +232,18 @@ class PublicationIdentityResolver:
         article_id: str,
         article: Dict[str, Any],
         posts_dir: Path,
+        *,
+        publication_date: date | datetime | str | None = None,
     ) -> PublicationIdentity:
         """
         Determine the canonical slug, date, and filename for an article.
 
         Priority 1: DB canonical slug (immutable identity).
         Priority 2: FS scan via manifest (legacy recovery + self-heal backfill).
-        Priority 3: Creation mode — published_date, else collected_date,
-        else quarantine (UndatedArticleError). Runtime clock never enters
-        canonical identity (LAW-B5).
+        Priority 3: Creation mode — workflow-materialized ``publication_date``
+        (UTC, plan 267), else ``published_date``, else ``collected_date``, else
+        quarantine (UndatedArticleError). Runtime clock never enters canonical
+        identity (LAW-B5).
 
         Collision avoidance runs only in Priority 3 (slug is already stable in P1/P2).
 
@@ -286,7 +290,7 @@ class PublicationIdentityResolver:
             )
 
         # Priority 3 — Creation mode (also handles malformed DB slug)
-        canonical_date = self._derive_date(article)
+        canonical_date = self._derive_date(article, publication_date=publication_date)
         logger.info("Identity resolved with intended date: {}", canonical_date)
         # Derive a provisional slug from the article title so resolve() always
         # returns a complete identity.  The engine calls finalize_slug() after
@@ -537,67 +541,93 @@ class PublicationIdentityResolver:
         return match.group(1) if match else None
 
     @staticmethod
-    def _parse_date_like(value: Any) -> date | None:
+    def _datetime_to_date(value: datetime, *, to_utc: bool) -> date:
+        if to_utc and value.tzinfo is not None:
+            return value.astimezone(timezone.utc).date()
+        return value.date()
+
+    @staticmethod
+    def _is_missing_date(value: Any) -> bool:
+        return (
+            value is None
+            or value == ""
+            or (isinstance(value, str) and not value.strip())
+        )
+
+    @staticmethod
+    def _parse_date_like(value: Any, *, to_utc: bool = False) -> date | None:
         """Parse a date from any shape the payload can carry.
 
         Accepts ``datetime``/``date`` objects (naive or aware), ISO-8601
         strings (with or without time/tz), and the space-separated
         ``str(datetime)`` form produced by ``_normalize_article_payload``.
-        Returns ``None`` only when the value is ``None``/empty. A
-        present-but-unparseable value raises ``UndatedArticleError`` (data
-        problem — do not silently skip to the next field).
+        When ``to_utc=True``, timezone-aware datetimes convert to UTC before
+        extracting the calendar date. Returns ``None`` only when the value is
+        ``None``/empty or unparseable.
         """
-        if value is None or value == "":
+        if PublicationIdentityResolver._is_missing_date(value):
             return None
         if isinstance(value, datetime):
-            return value.date()
+            return PublicationIdentityResolver._datetime_to_date(value, to_utc=to_utc)
         if isinstance(value, date):
             return value
         if not isinstance(value, str):
             value = str(value)
 
         text = value.strip()
-        if not text:
-            return None
         # ISO-8601 (T separator, optional tz) and str(datetime) space form.
         for candidate in (text.replace("T", " ", 1), text):
             normalized = candidate
             if normalized.endswith(("Z", "z")):
                 normalized = normalized[:-1] + "+00:00"
             try:
-                return datetime.fromisoformat(normalized).date()
+                parsed = datetime.fromisoformat(normalized)
+                return PublicationIdentityResolver._datetime_to_date(
+                    parsed, to_utc=to_utc
+                )
             except ValueError:
                 continue
         return None
 
     @staticmethod
-    def _derive_date(article: Dict[str, Any]) -> str:
-        """Derive canonical date from article payload (Priority 3).
+    def _derive_date(
+        article: Dict[str, Any],
+        *,
+        publication_date: date | datetime | str | None = None,
+    ) -> str:
+        """Derive canonical date from explicit inputs (Priority 3).
 
-        Deterministic per LAW-B5: source date (``published_date``) wins,
-        else collection date (``collected_date``), else quarantine with
-        ``UndatedArticleError``. The runtime clock never enters canonical
-        identity — retrying the same article always yields the same date.
-
-        Manual-ingest rows whose ``published_date`` was clock-invented carry
-        ``MANUAL_INGEST_INFERRED_DATE_KEY`` in their source metadata; the
-        date was materialized before persistence, so it is accepted here as
-        explicit input (downstream behavior unchanged since plan 100).
+        Deterministic per LAW-B5: when a workflow-materialized UTC
+        ``publication_date`` is supplied (plan 267), it wins; otherwise fall
+        back to source ``published_date``, then ``collected_date``, else
+        quarantine with ``UndatedArticleError``. The runtime clock never enters
+        canonical identity — retrying with the persisted date always yields the
+        same canonical date.
         """
+        if not PublicationIdentityResolver._is_missing_date(publication_date):
+            parsed = PublicationIdentityResolver._parse_date_like(
+                publication_date, to_utc=True
+            )
+            if parsed is not None:
+                return parsed.strftime("%Y-%m-%d")
+            raise UndatedArticleError(
+                article.get("id", "unknown"),
+                "publication_date",
+                detail=f"unparseable value {publication_date!r}",
+            )
+
         for field in ("published_date", "collected_date"):
             raw = article.get(field)
+            if PublicationIdentityResolver._is_missing_date(raw):
+                continue
             parsed = PublicationIdentityResolver._parse_date_like(raw)
             if parsed is not None:
                 return parsed.strftime("%Y-%m-%d")
-            missing = (
-                raw is None or (isinstance(raw, str) and not raw.strip()) or raw == ""
+            raise UndatedArticleError(
+                article.get("id", "unknown"),
+                field,
+                detail=f"unparseable value {raw!r}",
             )
-            if not missing:
-                raise UndatedArticleError(
-                    article.get("id", "unknown"),
-                    field,
-                    detail=f"unparseable value {raw!r}",
-                )
         raise UndatedArticleError(
             article.get("id", "unknown"),
             "published_date/collected_date",

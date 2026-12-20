@@ -301,3 +301,114 @@ def test_sources_are_kept_when_there_is_no_primary_source_to_fall_back_on() -> N
 
     assert result.sources == original
     assert not result.changed
+
+
+# --- Plan 267: base source_date backfill ------------------------------------
+
+
+def test_source_date_is_filled_on_base_source_when_omitted() -> None:
+    result = _ground(
+        [
+            {"title": "Science News piece", "url": SCIENCE_NEWS},
+            {"title": "PNAS paper", "url": "https://doi.org/10.1073/pnas.2614248123"},
+        ],
+        article_date=date(2026, 12, 16),
+        source_date="2026-11-30",
+    )
+
+    assert result.source_date_filled is True
+    assert result.changed is True
+    assert result.sources[0]["date"] == "2026-11-30"
+    assert "date" not in result.sources[1]
+
+
+def test_source_date_replaces_copied_noticiencias_publication_date() -> None:
+    result = _ground(
+        [
+            {
+                "title": "Science News piece",
+                "url": SCIENCE_NEWS,
+                "date": "2026-12-16",
+            }
+        ],
+        article_date=date(2026, 12, 16),
+        source_date="2026-11-19",
+    )
+
+    assert result.source_date_filled is True
+    assert result.sources[0]["date"] == "2026-11-19"
+
+
+def test_source_date_does_not_overwrite_distinct_plausible_date() -> None:
+    result = _ground(
+        [
+            {
+                "title": "Science News piece",
+                "url": SCIENCE_NEWS,
+                "date": "2026-11-29",
+            }
+        ],
+        article_date=date(2026, 12, 16),
+        source_date="2026-11-30",
+    )
+
+    assert result.source_date_filled is False
+    assert result.changed is False
+    assert result.sources[0]["date"] == "2026-11-29"
+
+
+def test_source_date_is_attached_to_fallback_primary_source() -> None:
+    result = _ground(
+        [{"title": "Invented", "url": "https://example.org/made-up"}],
+        article_date=date(2026, 12, 16),
+        source_date="2026-11-30",
+    )
+
+    assert result.primary_added is True
+    assert result.source_date_filled is True
+    assert result.sources == [
+        {
+            "title": "This may be the best evidence yet",
+            "url": SCIENCE_NEWS,
+            "publisher": "Science News",
+            "date": "2026-11-30",
+        }
+    ]
+
+
+def test_verified_old_source_date_matching_ingested_is_kept_without_false_removal() -> (
+    None
+):
+    result = _ground(
+        [{"title": "Evergreen piece", "url": SCIENCE_NEWS, "date": "2026-06-01"}],
+        article_date=date(2026, 12, 16),
+        source_date="2026-06-01",
+    )
+
+    assert result.sources[0]["date"] == "2026-06-01"
+    assert result.dates_removed == []
+    assert result.source_date_filled is False
+    assert result.changed is False
+
+
+def test_implausible_llm_date_on_base_source_is_stripped_then_backfilled() -> None:
+    result = _ground(
+        [{"title": "Science News piece", "url": SCIENCE_NEWS, "date": "2024-01-01"}],
+        article_date=date(2026, 12, 16),
+        source_date="2026-11-30",
+    )
+
+    assert result.dates_removed == [f"{SCIENCE_NEWS} (2024-01-01)"]
+    assert result.source_date_filled is True
+    assert result.sources[0]["date"] == "2026-11-30"
+
+
+def test_future_or_invalid_source_date_is_never_stamped() -> None:
+    for bad in ("2026-12-20", "invalid", "2026-11-30xyz"):
+        result = _ground(
+            [{"title": "Science News piece", "url": SCIENCE_NEWS}],
+            article_date=date(2026, 12, 16),
+            source_date=bad,
+        )
+        assert result.source_date_filled is False
+        assert "date" not in result.sources[0]

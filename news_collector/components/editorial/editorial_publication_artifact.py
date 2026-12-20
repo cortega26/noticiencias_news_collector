@@ -132,6 +132,9 @@ class PublicationArtifactInput:
     # Plan 265 / 209: Stage 7 verification attestation bound to final_content and
     # verified_fact_check. Missing or unverified attestations fail closed.
     fact_check_attestation: dict[str, Any] | None = None
+    # Plan 267: ingested publication date of the base source (ISO YYYY-MM-DD),
+    # preserved on sources[].date when frontmatter.date is Noticiencias' date.
+    source_published_date: str | None = None
 
 
 @dataclass(frozen=True)
@@ -431,6 +434,7 @@ def _ground_generated_sources(
         source_publisher=data.source_name,
         evidence_text=data.evidence_text,
         article_date=model_dict.get("date"),
+        source_date=data.source_published_date,
     )
     if not grounding.changed:
         return []
