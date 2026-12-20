@@ -232,6 +232,11 @@ editor:
       ni completes una cita.
     - No agregues comparaciones de tiempo, escala o costo («de meses a
       semanas», «el doble») que no estén en el contenido recibido.
+    - Coherencia temporal: el contexto situacional indica la fecha de
+      publicación en Noticiencias y la fecha de la fuente original. Si difieren
+      por días o semanas, ancla los hitos con fechas o meses concretos
+      («publicado en noviembre», «en agosto de 2026») en vez de arrastrar
+      expresiones relativas como «hoy», «ayer» o «esta semana» de la nota base.
 
     ---
 
@@ -1054,7 +1059,8 @@ enrichment:
        Cada entrada tiene `title` (título del paper, informe o comunicado), `url`
        (URL de la fuente original si está disponible en el artículo), `publisher`
        (opcional: editorial, journal o institución), `date` (opcional: fecha de
-       publicación en formato ISO). Mínimo 1 fuente; máximo 5.
+       publicación de esa fuente en formato ISO, no la fecha de publicación en
+       Noticiencias). Mínimo 1 fuente; máximo 5.
 
     7. **evidence_subject_type** (opcional — OMITE si el texto no lo explicita):
        Exactamente uno de estos valores en inglés según el sujeto o diseño real

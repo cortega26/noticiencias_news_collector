@@ -1250,6 +1250,11 @@ class EditorAgent:
         add("Resumen original", context.get("summary"), max_chars=400)
         add("Fuente", context.get("source_name"))
         add("URL fuente", context.get("source_url"))
+        add("Fecha de publicación en Noticiencias", context.get("publication_date"))
+        add(
+            "Fecha de publicación de la fuente original",
+            context.get("source_published_date"),
+        )
         add("Categoría sugerida", context.get("category"))
         add("Tipo de artículo", context.get("article_type"))
         add("Elemento más interesante", context.get("hook"))
@@ -3219,6 +3224,8 @@ class EditorAgent:
             "source_name": source_name,
             "category": raw_category,
             "content_mode": content_mode,
+            "publication_date": override_date,
+            "source_published_date": editorial.source_published_date,
         }
 
         brief = build_evidence_brief(
@@ -3233,9 +3240,17 @@ class EditorAgent:
         editor_context["evidence_brief"] = brief.markdown()
         self._cache_revision = editorial_text_sha256(
             json.dumps(
-                [input_text, source_url, content_mode, self.prompts],
+                [
+                    input_text,
+                    source_url,
+                    content_mode,
+                    override_date,
+                    editorial.source_published_date,
+                    self.prompts,
+                ],
                 ensure_ascii=False,
                 sort_keys=True,
+                default=str,
             )
         )[:24]
 
@@ -4033,6 +4048,7 @@ class EditorAgent:
                 required_enrichment_fields=_V2_REQUIRED_ENRICHMENT_FIELDS,
                 evidence_text=content,
                 fact_check_attestation=attestation,
+                source_published_date=editorial.source_published_date,
             ),
             PublicationArtifactHooks(
                 normalize_frontmatter=self._normalize_frontmatter_for_yaml,

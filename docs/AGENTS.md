@@ -126,7 +126,7 @@ Allowed exception:
 Rules:
 
 - `refinery_id`, slug, filename, canonical URL, and publication date are identity-bearing fields.
-- Identity-bearing fields must come from persisted state or deterministic derivation from approved inputs.
+- Identity-bearing fields must come from persisted state or deterministic derivation from approved inputs. For new publication runs (Plan 267), the UTC calendar publication date is materialized once at the workflow boundary (`WorkflowRun.run_metadata["publication_date"]`) and passed explicitly into identity resolution; identity resolution itself never reads the runtime clock.
 - Runtime time, randomness, request order, and batch order must not change canonical publication outputs.
 - Retrying the same publication workflow must not create a new canonical identity for the same article.
 - If identity logic changes, the migration and compatibility plan must be explicit before code lands.

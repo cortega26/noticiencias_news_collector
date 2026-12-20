@@ -25,6 +25,7 @@ Maintenance contract:
 import asyncio
 import json
 import shutil
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -728,6 +729,7 @@ def run_publication_pipeline(  # noqa: C901
     checkpoint_run_id: int | None = None,
     checkpoint_repository=None,
     db_manager=None,
+    publication_date: date | None = None,
 ):
     """
     Workflow-layer entry point for the Noticiencias publication pipeline.
@@ -1124,7 +1126,8 @@ def run_publication_pipeline(  # noqa: C901
             checkpoint_repository = PublicationCheckpointRepository(db_manager)
             try:
                 checkpoint_run_id = checkpoint_repository.standalone(
-                    [str(a["id"]) for a in articles_to_process]
+                    [str(a["id"]) for a in articles_to_process],
+                    publication_date=publication_date,
                 )
             except Exception as exc:
                 logger.error("Could not acquire durable publication slot: {}", exc)
@@ -1137,6 +1140,14 @@ def run_publication_pipeline(  # noqa: C901
             own_checkpoint_run = True
         engine.checkpoint_repository = checkpoint_repository
         engine.checkpoint_run_id = checkpoint_run_id
+        if publication_date is not None:
+            engine.publication_date = publication_date
+        elif checkpoint_run_id is not None and hasattr(
+            checkpoint_repository, "get_publication_date"
+        ):
+            engine.publication_date = checkpoint_repository.get_publication_date(
+                checkpoint_run_id
+            )
 
         last_error = None
         processed_count = 0
@@ -1283,6 +1294,12 @@ def run_publication_batch(  # noqa: C901 - explicit per-item replay, error and w
     if not ids or len(ids) > BATCH_MAX_IDS:
         raise ValueError(f"article_ids must hold 1..{BATCH_MAX_IDS} ids")
 
+    # Materialize one UTC calendar date for standalone batches so items never
+    # split across 00:00 UTC mid-batch (Plan 267, LAW-B5).
+    batch_publication_date = (
+        datetime.now(timezone.utc).date() if checkpoint_repository is None else None
+    )
+
     items: "list[Dict[str, Any]]" = []
     for index, article_id in enumerate(ids):
         if on_item_start is not None:
@@ -1307,7 +1324,7 @@ def run_publication_batch(  # noqa: C901 - explicit per-item replay, error and w
                         "checkpoint_repository": checkpoint_repository,
                     }
                     if checkpoint_repository is not None
-                    else {}
+                    else {"publication_date": batch_publication_date}
                 ),
             )
         except Exception as exc:  # per-item crash -> explicit failed item

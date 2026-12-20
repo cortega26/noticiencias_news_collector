@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import TYPE_CHECKING
 
 from pydantic import TypeAdapter
@@ -589,14 +589,49 @@ class PublicationCheckpointRepository:
                 return f"superseded by run {newer.id} ({newer.status})"
         return None
 
-    def standalone(self, article_ids: list[str]) -> int:
+    def get_publication_date(self, run_id: int) -> date | None:
+        """Return the durable UTC publication date materialized for ``run_id``.
+
+        Reads ``run_metadata["publication_date"]`` (Plan 267), failing closed
+        with ``ValueError`` if the key is present but malformed (blank, wrong
+        type, or non-ISO). Pre-Plan-267 rows lacking the key fall back
+        deterministically to their UTC ``started_at`` calendar date.
+        """
+        with self.db.get_session() as session:
+            row = session.get(WorkflowRun, run_id)
+            if row is None:
+                return None
+            meta = row.run_metadata or {}
+            if "publication_date" in meta:
+                raw = meta["publication_date"]
+                if not isinstance(raw, str) or len(raw.strip()) != 10:
+                    raise ValueError(
+                        f"Malformed persisted publication_date for run {run_id}: {raw!r}"
+                    )
+                return date.fromisoformat(raw.strip())
+            if row.started_at is not None:
+                started = row.started_at
+                if started.tzinfo is not None:
+                    return started.astimezone(timezone.utc).date()
+                return started.date()
+            return None
+
+    def standalone(
+        self,
+        article_ids: list[str],
+        *,
+        publication_date: date | None = None,
+    ) -> int:
+        now = datetime.now(timezone.utc)
+        materialized_date = publication_date or now.date()
         with self.db.get_session() as session:
             row = WorkflowRun(
                 run_type="publication",
                 status="running",
-                started_at=datetime.now(timezone.utc),
+                started_at=now,
                 run_metadata={
                     "article_ids": article_ids,
+                    "publication_date": materialized_date.isoformat(),
                     "standalone": True,
                     "worker_pid": os.getpid(),
                 },

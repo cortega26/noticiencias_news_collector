@@ -33,7 +33,7 @@ import contextlib
 import json
 import re
 import tempfile
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, cast
 
@@ -197,6 +197,7 @@ class RefineryEngine:
         remote_image_hosts: frozenset[str] | None = None,
         checkpoint_run_id: int | None = None,
         checkpoint_repository: PublicationCheckpointRepository | None = None,
+        publication_date: date | datetime | str | None = None,
     ):
         self.db = db_manager
         # Plan 252: target dirs whose posts were synced into the registry.
@@ -205,6 +206,7 @@ class RefineryEngine:
         self.contract_validator = contract_validator
         self.checkpoint_run_id = checkpoint_run_id
         self.checkpoint_repository = checkpoint_repository
+        self.publication_date: date | datetime | str | None = publication_date
         # Plan 228: network resolver for primary sources, injected by the
         # publication pipeline. None (tests, legacy callers) skips resolution.
         self.primary_source_resolver: Optional[Callable[[str], Dict[str, Any]]] = None
@@ -1023,6 +1025,21 @@ class RefineryEngine:
             # recovery_result is None → no recovery needed, continue normal flow
         return None
 
+    def _effective_publication_date(self) -> date | datetime | str | None:
+        """Return the workflow-materialized UTC publication date, if any (plan 267)."""
+        explicit = getattr(self, "publication_date", None)
+        if explicit is not None and not (
+            isinstance(explicit, str) and not explicit.strip()
+        ):
+            return explicit
+        repository = getattr(self, "checkpoint_repository", None)
+        run_id = getattr(self, "checkpoint_run_id", None)
+        if repository is not None and run_id is not None:
+            getter = getattr(repository, "get_publication_date", None)
+            if callable(getter):
+                return getter(run_id)
+        return None
+
     def _resolve_identity(
         self,
         article_id: str,
@@ -1030,15 +1047,27 @@ class RefineryEngine:
         posts_dir: Path,
         run: "_PublicationRun",
     ) -> PublicationIdentity:
-        identity = self.identity_resolver.resolve(article_id, article, posts_dir)
+        publication_date = self._effective_publication_date()
+        if publication_date is not None:
+            identity = self.identity_resolver.resolve(
+                article_id, article, posts_dir, publication_date=publication_date
+            )
+        else:
+            identity = self.identity_resolver.resolve(article_id, article, posts_dir)
         # For locked identities (P1/P2) output_filename and final_slug are already set.
         # For creation mode (P3) they remain as provisional values until after AI editing.
         run.final_slug = identity.final_slug if not identity.is_new else None
         run.output_filename = identity.output_filename if not identity.is_new else None
+        recorded_pub_date = (
+            publication_date.isoformat()
+            if isinstance(publication_date, date)
+            else (str(publication_date) if publication_date is not None else None)
+        )
         run.record_stage(
             "identity_resolved",
             True,
             canonical_date=str(identity.canonical_date),
+            publication_date=recorded_pub_date,
             is_new=identity.is_new,
             output_filename=run.output_filename,
         )

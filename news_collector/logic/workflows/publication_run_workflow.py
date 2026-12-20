@@ -346,7 +346,11 @@ class PublicationRunWorkflow:
                 status="queued",
                 started_at=now,
                 idempotency_key=idempotency_key,
-                run_metadata={**run_metadata, "worker_pid": os.getpid()},
+                run_metadata={
+                    **run_metadata,
+                    "publication_date": now.date().isoformat(),
+                    "worker_pid": os.getpid(),
+                },
             )
             session.add(row)
             try:
