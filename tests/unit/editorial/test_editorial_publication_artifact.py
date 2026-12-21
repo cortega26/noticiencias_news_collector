@@ -577,3 +577,23 @@ def test_manual_fact_check_override_valid_passes_and_empty_blocks() -> None:
             _hooks(),
         )
     assert excinfo.value.error_code == "editorial_fact_check_unverified"
+
+
+def test_publication_artifact_sanitizes_inline_latex_in_title_and_excerpt() -> None:
+    result = run_publication_artifact_stage(
+        _input(
+            headlines={
+                "direct": r"El modelo $\Lambda$CDM y el parámetro $τ$ en cosmología",
+                "excerpt": "Un análisis de $CO_2$ y un coste de $10 millones en observatorios.",
+            }
+        ),
+        _hooks(),
+    )
+
+    assert (
+        result.frontmatter["title"] == "El modelo ΛCDM y el parámetro τ en cosmología"
+    )
+    assert (
+        result.frontmatter["excerpt"]
+        == "Un análisis de CO2 y un coste de $10 millones en observatorios."
+    )

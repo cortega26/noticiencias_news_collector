@@ -438,3 +438,91 @@ def test_classifier_failure_falls_back_deterministically() -> None:
 
     assert resolution.public_category == "Tecnología"
     assert resolution.resolution_method == "direct_map"
+
+
+# --- Plan 270: astronomy & ocean/climate content overrides + negative fixtures
+
+
+@pytest.mark.parametrize(
+    ("title", "summary", "expected_category", "expected_method"),
+    [
+        (
+            "Un sondeo cósmico de 20 años apunta a grietas en el modelo del universo",
+            "Nuevos datos del Dark Energy Survey apuntan a que la energía oscura "
+            "podría cambiar con el tiempo, abriendo grietas en la cosmología Lambda-CDM.",
+            "Astronomía",
+            "content_override",
+        ),
+        (
+            "Un modelo propone cómo podría formarse una nube de 1.600 km en Marte",
+            "Un modelo de la nube alargada de Arsia Mons sugiere nucleación homogénea "
+            "en el volcán marciano y la atmósfera de Marte.",
+            "Astronomía",
+            "content_override",
+        ),
+        (
+            "Una capa del océano austral se vuelve más salada tras la pérdida de hielo antártico",
+            "Un estudio relaciona la pérdida de hielo marino antártico con un aumento "
+            "de salinidad en el Agua Intermedia Antártica.",
+            "Ciencia",
+            "content_override",
+        ),
+        (
+            "El Pacífico ártico ya sufre acidez corrosiva generalizada",
+            "El informe Arctic Report Card documenta acidificación oceánica corrosiva "
+            "en el Ártico y cambios en pesquerías y tundra.",
+            "Ciencia",
+            "content_override",
+        ),
+        # Negative fixtures: real tech/AI stories must remain Tecnología
+        (
+            "Por qué entrenar una IA con datos climáticos imposibles la hace más confiable",
+            "Un modelo de inteligencia artificial usa escenarios climáticos sintéticos "
+            "para mejorar predicciones en software.",
+            "Tecnología",
+            "direct_map",
+        ),
+        (
+            "Comunicación láser: más datos y video para las misiones lunares tripuladas",
+            "Enlaces ópticos de alta velocidad transmiten video desde la Luna.",
+            "Tecnología",
+            "direct_map",
+        ),
+        (
+            "Un fideo comestible alimenta implantes médicos en animales",
+            "Científicos prueban una batería biodegradable que alimenta implantes "
+            "bioelectrónicos durante 24 horas.",
+            "Tecnología",
+            "direct_map",
+        ),
+    ],
+    ids=[
+        "cosmology-dark-energy-overrides-tech",
+        "mars-cloud-overrides-tech",
+        "southern-ocean-sea-ice-overrides-tech",
+        "arctic-acidification-overrides-tech",
+        "ai-climate-emulator-stays-tech",
+        "lunar-laser-comms-stays-tech",
+        "edible-bioelectronics-stays-tech",
+    ],
+)
+def test_plan_270_broad_technology_content_overrides(
+    title: str,
+    summary: str,
+    expected_category: str,
+    expected_method: str,
+) -> None:
+    classifier = MagicMock()
+    resolver = EditorialCategoryResolver(classifier=classifier)
+
+    resolution = resolver.resolve_category(
+        article_id="plan-270-case",
+        title=title,
+        summary=summary,
+        raw_category="technology",
+        metadata_category=None,
+    )
+
+    assert resolution.public_category == expected_category
+    assert resolution.resolution_method == expected_method
+    classifier.try_classify_article.assert_not_called()

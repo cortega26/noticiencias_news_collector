@@ -263,8 +263,12 @@ def _with_role(
 
 
 def _primary_entry(link: Mapping[str, Any]) -> dict[str, Any]:
+    from news_collector.editorial.source_integrity import strip_inline_latex
+
     url = str(link.get("url") or "")
-    title = str(link.get("title") or link.get("anchor") or "").strip()
+    title = strip_inline_latex(
+        str(link.get("title") or link.get("anchor") or "").strip()
+    )
     entry: dict[str, Any] = {
         "title": title or f"Fuente primaria ({host_of(url)})",
         "url": url,
