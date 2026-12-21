@@ -18,6 +18,7 @@ Does NOT own:
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, cast
@@ -94,8 +95,13 @@ def _summarize_validation_failure(validation_summary: Any) -> Optional[str]:
     if failed is None:
         return None
     raw = (getattr(failed, "stderr", "") or getattr(failed, "stdout", "")).strip()
-    compact = " ".join(raw.split())
     name = str(getattr(failed, "name", "check"))
+    if name == "test_audit":
+        raw = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+        error = re.search(r"^\w*Error: .+", raw, re.MULTILINE)
+        if error:
+            raw = error.group()
+    compact = " ".join(raw.split())
     if not compact:
         return name
     return f"{name}: {compact[:240]}"

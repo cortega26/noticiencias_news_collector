@@ -1,3 +1,11 @@
-# Spec: current task
+# Publication audit failures (run 332)
 
-The current task is [plan195](plans/195/spec.md): resolve verified Security and Quality findings in both repositories. Plan194 synchronization is complete and retained in its own evidence record.
+Keep the full audit blocking publication. In frontend_publication_validation.py
+give test:audit a private temporary directory on the checkout filesystem,
+clean it on exit and classify audit failures before matching content strings.
+In target_repo_publication.py surface the first actual audit error without
+terminal colors. Preserve raw artifacts and real lint taxonomy handling.
+
+Verify with the frontend validation coverage tests, make lint/type/test,
+test-boundaries, quality-gate and a real audit against the staged article.
+Do not publish or modify article identity.

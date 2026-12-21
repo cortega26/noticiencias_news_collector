@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess  # nosec B404 - deliberate: runs frontend validation commands (no user input in argv)
 import tempfile
 import time
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Sequence, cast
@@ -365,14 +367,23 @@ def _decode_timeout_stream(stream: str | bytes | None) -> str:
 def _default_command_runner(
     command: Sequence[str], cwd: Path, timeout: float
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603
-        list(command),
-        cwd=str(cwd),
-        text=True,
-        capture_output=True,
-        check=False,
-        timeout=timeout,
+    # Vitest writes transformed modules to TMPDIR. Keep its scratch space
+    # off shared tmpfs, whose inode quota can fail every suite at once.
+    scratch = (
+        tempfile.TemporaryDirectory(dir=cwd.resolve(), prefix=".audit-")
+        if list(command) == ["npm", "run", "test:audit"]
+        else nullcontext()
     )
+    with scratch as directory:
+        return subprocess.run(  # noqa: S603
+            list(command),
+            cwd=str(cwd),
+            env={**os.environ, "TMPDIR": directory} if directory else None,
+            text=True,
+            capture_output=True,
+            check=False,
+            timeout=timeout,
+        )
 
 
 # --- Dependency fingerprint (plan 133) -------------------------------------
@@ -577,6 +588,9 @@ def _classify_failure(
     check_name: str,
     output: str,
 ) -> PublicationFailureClass:
+    # Suite filenames mention taxonomy even on infrastructure failures.
+    if check_name == "test_audit":
+        return "frontend_audit_failure"
     lowered = output.lower()
     if (
         "duplicate permalink" in lowered
@@ -606,8 +620,6 @@ def _classify_failure(
         return "frontend_build_failure"
     if check_name == "test_dist":
         return "frontend_dist_failure"
-    if check_name == "test_audit":
-        return "frontend_audit_failure"
     return "schema_mismatch"
 
 

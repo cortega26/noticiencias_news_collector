@@ -377,3 +377,36 @@ def test_default_runner_passes_the_timeout_to_subprocess(tmp_path, monkeypatch):
     fpv._default_command_runner(["npm", "run", "lint"], tmp_path, 42)
 
     assert captured["timeout"] == 42
+
+
+def test_audit_suite_names_do_not_trigger_article_repair():
+    from types import SimpleNamespace
+
+    from news_collector.logic.workflows.target_repo_publication import (
+        _summarize_validation_failure,
+    )
+
+    output = (
+        "FAIL tests/taxonomy-copy.test.ts\n" * 12
+        + "\x1b[31mError\x1b[22m: Unknown system error -122, write"
+    )
+    assert _classify_failure("test_audit", output) == "frontend_audit_failure"
+    check = SimpleNamespace(name="test_audit", success=False, stderr=output)
+    summary = SimpleNamespace(success=False, checks=[check])
+    assert _summarize_validation_failure(summary) == (
+        "test_audit: Error: Unknown system error -122, write"
+    )
+
+
+def test_audit_uses_private_scratch_and_cleans_up_on_failure(tmp_path, monkeypatch):
+    def run(command, **kwargs):
+        nonlocal scratch
+        scratch = Path(kwargs["env"]["TMPDIR"])
+        assert scratch.is_relative_to(tmp_path)
+        assert scratch.is_dir()
+        return subprocess.CompletedProcess(command, 1)
+
+    scratch = None
+    monkeypatch.setattr(subprocess, "run", run)
+    fpv._default_command_runner(["npm", "run", "test:audit"], tmp_path, 42)
+    assert not scratch.exists()
