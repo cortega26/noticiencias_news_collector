@@ -10,6 +10,7 @@ from news_collector.editorial.source_integrity import (
     find_name_inconsistencies,
     find_second_person_address,
     ground_sources,
+    strip_inline_latex,
     strip_leading_headline_line,
     strip_stray_hashtags,
 )
@@ -412,3 +413,59 @@ def test_future_or_invalid_source_date_is_never_stamped() -> None:
         )
         assert result.source_date_filled is False
         assert "date" not in result.sources[0]
+
+
+# --- Plan 270: inline LaTeX sanitization ------------------------------------
+
+
+def test_strip_inline_latex_cleans_arxiv_math_and_preserves_currency() -> None:
+    assert (
+        strip_inline_latex("Dispu$τ$able: the high cost of a low optical depth")
+        == "Dispuτable: the high cost of a low optical depth"
+    )
+    assert (
+        strip_inline_latex(r"Testing $\Lambda$CDM with $\tau$ and $CO_2$ measurements")
+        == "Testing ΛCDM with τ and CO2 measurements"
+    )
+    assert (
+        strip_inline_latex("Un fondo de $10 millones y un coste de $500 por unidad")
+        == "Un fondo de $10 millones y un coste de $500 por unidad"
+    )
+
+
+def test_ground_sources_sanitizes_inline_latex_in_source_titles() -> None:
+    arxiv_url = "https://arxiv.org/abs/2504.16932"
+    result = _ground(
+        [
+            {
+                "title": "Dispu$τ$able: the high cost of a low optical depth",
+                "url": arxiv_url,
+            }
+        ],
+        evidence_text=f"See {arxiv_url} for optical depth analysis.",
+    )
+
+    assert result.latex_sanitized is True
+    assert result.changed is True
+    assert result.sources[0]["title"] == (
+        "Dispuτable: the high cost of a low optical depth"
+    )
+
+
+def test_assign_source_roles_sanitizes_scraped_primary_link_latex() -> None:
+    from news_collector.editorial.primary_sources import assign_source_roles
+
+    roled, _ = assign_source_roles(
+        [{"title": "Wired story", "url": "https://www.wired.com/story/des"}],
+        primary_links=[
+            {
+                "title": r"Dispu$\tau$able: the high cost of a low optical depth",
+                "url": "https://arxiv.org/abs/2504.16932",
+            }
+        ],
+        source_url="https://www.wired.com/story/des",
+    )
+
+    primary = [s for s in roled if s["role"] == "primary"]
+    assert len(primary) == 1
+    assert primary[0]["title"] == "Dispuτable: the high cost of a low optical depth"

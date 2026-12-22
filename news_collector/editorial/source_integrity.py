@@ -81,6 +81,60 @@ def _as_date(value: Any) -> date | None:
     return None
 
 
+# Inline LaTeX math delimiters in scraped arXiv/journal titles (Plan 270):
+# matches `$τ$`, `$\alpha_s$`, `$CO_2$` without touching currency like `$500`
+# or `$10 millones`.
+_INLINE_LATEX_RE = re.compile(r"\$([^$\d\s][^$]{0,40})\$")
+_LATEX_MACROS: tuple[tuple[str, str], ...] = (
+    (r"\Lambda", "Λ"),
+    (r"\lambda", "λ"),
+    (r"\Delta", "Δ"),
+    (r"\delta", "δ"),
+    (r"\Sigma", "Σ"),
+    (r"\sigma", "σ"),
+    (r"\Omega", "Ω"),
+    (r"\omega", "ω"),
+    (r"\alpha", "α"),
+    (r"\beta", "β"),
+    (r"\gamma", "γ"),
+    (r"\epsilon", "ε"),
+    (r"\varepsilon", "ε"),
+    (r"\theta", "θ"),
+    (r"\mu", "μ"),
+    (r"\pi", "π"),
+    (r"\tau", "τ"),
+    (r"\phi", "φ"),
+    (r"\varphi", "φ"),
+    (r"\times", "×"),
+    (r"\pm", "±"),
+    (r"\approx", "≈"),
+    (r"\sim", "~"),
+    (r"\leq", "≤"),
+    (r"\geq", "≥"),
+)
+
+
+def strip_inline_latex(text: str) -> str:
+    """Replace unrendered inline ``$...$`` LaTeX spans with plain Unicode text.
+
+    Leaves currency figures (``$500``, ``$10 millones``) untouched because the
+    opening delimiter cannot be followed by a digit or whitespace.
+    """
+    if not text or "$" not in text:
+        return text
+
+    def _replace(match: re.Match[str]) -> str:
+        inner = match.group(1)
+        for macro, symbol in _LATEX_MACROS:
+            inner = re.sub(rf"{re.escape(macro)}(?![A-Za-z])", symbol, inner)
+        inner = re.sub(r"\\[A-Za-z]+\s*", "", inner)
+        inner = inner.replace("{", "").replace("}", "")
+        inner = re.sub(r"[_^]", "", inner)
+        return inner.strip()
+
+    return _INLINE_LATEX_RE.sub(_replace, text)
+
+
 @dataclass(frozen=True)
 class SourceGrounding:
     """Outcome of :func:`ground_sources`."""
@@ -90,6 +144,7 @@ class SourceGrounding:
     dates_removed: list[str] = field(default_factory=list)
     primary_added: bool = False
     source_date_filled: bool = False
+    latex_sanitized: bool = False
 
     @property
     def changed(self) -> bool:
@@ -98,6 +153,7 @@ class SourceGrounding:
             or self.dates_removed
             or self.primary_added
             or self.source_date_filled
+            or self.latex_sanitized
         )
 
 
@@ -163,6 +219,17 @@ def _backfill_base_source_date(
     return False
 
 
+def _sanitize_source_title(item: dict[str, Any]) -> bool:
+    raw_title = item.get("title")
+    if not isinstance(raw_title, str):
+        return False
+    clean_title = strip_inline_latex(raw_title)
+    if clean_title == raw_title:
+        return False
+    item["title"] = clean_title
+    return True
+
+
 def ground_sources(
     sources: Sequence[Mapping[str, Any]],
     *,
@@ -213,8 +280,11 @@ def ground_sources(
     dropped: list[str] = []
     dates_removed: list[str] = []
     source_date_filled = False
+    latex_sanitized = False
     for raw in sources:
         item = dict(raw)
+        if _sanitize_source_title(item):
+            latex_sanitized = True
         url = str(item.get("url") or "").strip()
         if not url or not _is_grounded(
             url,
@@ -256,7 +326,7 @@ def ground_sources(
     primary_added = False
     if source_url and not kept:
         entry: dict[str, Any] = {
-            "title": (source_title or source_url).strip(),
+            "title": strip_inline_latex((source_title or source_url).strip()),
             "url": source_url,
         }
         if source_publisher:
@@ -267,7 +337,12 @@ def ground_sources(
         kept.insert(0, entry)
         primary_added = True
     return SourceGrounding(
-        kept, dropped, dates_removed, primary_added, source_date_filled
+        kept,
+        dropped,
+        dates_removed,
+        primary_added,
+        source_date_filled,
+        latex_sanitized,
     )
 
 

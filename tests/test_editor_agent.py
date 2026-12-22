@@ -349,7 +349,7 @@ def test_top_level_export_category_drives_frontmatter_category(
             "content": "Contenido sobre plataformas digitales." * 10,
             "image_url": "https://example.com/image.jpg",
             "url": "https://example.com/source",
-            "category": "technology",
+            "category": "software",
         },
         override_date="2026-03-02",
     )
@@ -357,3 +357,65 @@ def test_top_level_export_category_drives_frontmatter_category(
     fm = parse_frontmatter(result)
     assert fm.get("categories") == ["Tecnología"]
     classifier_mock.try_classify_article.assert_not_called()
+
+
+def test_popular_science_article_uses_editorial_classifier(
+    monkeypatch, tmp_path
+) -> None:
+    agent = EditorAgent("http://example", "model")
+    agent.cache_dir = tmp_path / "editor-cache"
+    agent.cache_dir.mkdir(parents=True, exist_ok=True)
+    agent.min_content_length = 0
+    sample_output = (
+        "**El Impacto (Lead)**\n"
+        "Este análisis examina observaciones astronómicas recientes sobre decenas de asteroides "
+        "que giran más rápido de lo previsto por los modelos clásicos de cohesión rocosa. "
+        "Los investigadores compararon curvas de luz obtenidas con telescopios terrestres "
+        "para estimar su estructura interna y su resistencia mecánica con mayor precisión. "
+        "Los hallazgos demuestran resultados significativos para la comunidad científica "
+        "internacional y ayudan a refinar las simulaciones sobre la evolución del cinturón "
+        "principal y la formación planetaria en el sistema solar temprano. "
+        "La metodología empleada resulta reproducible y transparente, lo que fortalece la "
+        "credibilidad del estudio y abre nuevas líneas de investigación observacional.\n"
+    )
+    agent._send_prompt = lambda prompt, *args, **kwargs: sample_output  # type: ignore[method-assign]
+    agent._critic_pass = lambda *args: (True, None)  # type: ignore[method-assign]
+    agent._critic_editorial_pass = lambda *args, **kwargs: CriticVerdict(True)  # type: ignore[method-assign]
+    agent._generate_enrichment_fields = (  # type: ignore[method-assign]
+        lambda *args, **kwargs: _VALID_ENRICHMENT_FIELDS
+    )
+    agent._send_fact_check_prompt = (  # type: ignore[method-assign]
+        lambda prompt, *args, **kwargs: (
+            {"overall_status": "clean", "material_findings": []}
+            if "## Borrador completo a auditar" in prompt
+            else {"status": "confirmed"}
+        )
+    )
+    agent._generate_headlines = lambda *args, **kwargs: {
+        "direct": "Direct Headline",
+        "question": "Question Headline?",
+        "benefit": "Benefit Headline",
+        "excerpt": "This excerpt is long enough for metadata validation.",
+        "tags": ["asteroides", "astronomía"],
+    }  # type: ignore[method-assign]
+
+    classifier_mock = MagicMock()
+    classifier_mock.try_classify_article.return_value = "ASTRONOMÍA"
+    monkeypatch.setattr(agent.category_resolver, "_classifier", classifier_mock)
+
+    result = agent.process_article(
+        {
+            "id": "11135",
+            "title": "These Asteroids Are Spinning So Fast, They Should Self-Destruct",
+            "summary": "Astronomers measured 66 rapidly rotating asteroids.",
+            "content": "Astronomical observations of fast-spinning asteroids." * 10,
+            "image_url": "https://example.com/image.jpg",
+            "url": "https://www.quantamagazine.org/example",
+            "category": "popular_science",
+        },
+        override_date="2026-12-19",
+    )
+
+    fm = parse_frontmatter(result)
+    assert fm.get("categories") == ["Astronomía"]
+    classifier_mock.try_classify_article.assert_called_once()

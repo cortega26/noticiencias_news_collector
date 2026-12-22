@@ -43,6 +43,7 @@ from news_collector.editorial.source_integrity import (
     find_name_inconsistencies,
     find_second_person_address,
     ground_sources,
+    strip_inline_latex,
     strip_leading_headline_line,
     strip_stray_hashtags,
 )
@@ -546,6 +547,13 @@ def _apply_source_integrity(
     """
     notes = _ground_generated_sources(model_dict, data)
     notes += _assign_source_roles(model_dict, data)
+    for field_name in ("title", "excerpt"):
+        raw_val = model_dict.get(field_name)
+        if isinstance(raw_val, str):
+            clean_val = strip_inline_latex(raw_val)
+            if clean_val != raw_val:
+                model_dict[field_name] = clean_val
+                notes.append(f"Se limpió LaTeX en línea de {field_name}.")
     notes += _lower_categorical_claims(model_dict, caveated=requires_uncertainty_note)
     body, body_notes = _sanitize_body(data.final_content)
     notes += body_notes
