@@ -215,19 +215,33 @@ class SourceRepository:
         with self._session() as session:
             for source_id, source_config in sources_config.items():
                 existing = session.query(Source).filter_by(id=source_id).first()
+                is_blacklisted = bool(source_config.get("blacklisted", False))
 
                 if existing:
+                    url_changed = existing.url != source_config["url"]
                     existing.name = source_config["name"]
                     existing.url = source_config["url"]
                     existing.credibility_score = source_config["credibility_score"]
                     existing.category = source_config["category"]
                     existing.update_frequency = source_config.get("update_frequency")
+                    if url_changed and not is_blacklisted:
+                        existing.is_active = True
+                        existing.status = "healthy"
+                        existing.consecutive_failures = 0
+                        existing.error_message = None
+                        existing.suppressed_until = None
+                        existing.suppression_reason = None
+                        existing.auto_suppressed = False
+                        existing.feed_etag = None
+                        existing.feed_last_modified = None
                     if source_config.get("etag"):
                         existing.feed_etag = source_config["etag"]
                     if source_config.get("last_modified"):
                         existing.feed_last_modified = source_config["last_modified"]
                     if "blacklisted" in source_config:
-                        existing.blacklisted = source_config["blacklisted"]
+                        existing.blacklisted = is_blacklisted
+                        if is_blacklisted:
+                            existing.is_active = False
                     if "blacklist_reason" in source_config:
                         existing.blacklist_reason = source_config["blacklist_reason"]
                     if "blacklisted_date" in source_config:
@@ -243,7 +257,9 @@ class SourceRepository:
                         credibility_score=source_config["credibility_score"],
                         category=source_config["category"],
                         update_frequency=source_config.get("update_frequency"),
-                        is_active=True,
+                        is_active=not is_blacklisted,
+                        blacklisted=is_blacklisted,
+                        blacklist_reason=source_config.get("blacklist_reason"),
                         feed_etag=source_config.get("etag"),
                         feed_last_modified=source_config.get("last_modified"),
                     )
