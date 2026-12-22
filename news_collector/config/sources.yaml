@@ -1630,3 +1630,34 @@ cnrs_lejournal_fr:
   tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
+openalex_latam_oa:
+  name: OpenAlex LATAM Open Access
+  url: https://api.openalex.org/works
+  collector_type: openalex
+  credibility_score: 0.94
+  update_frequency: daily
+  category: multidisciplinary
+  language: es
+  impact_factor: null
+  description: Artículos científicos open-access revisados por pares con coautoría
+    latinoamericana vía OpenAlex REST API
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: scholarly
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: ELITE_JOURNALS
+  tier: C
+  fetchability_score: 95
+  crawl_interval_seconds: 21600
+  lookback_days: 14
+  latam_countries:
+  - AR
+  - BR
+  - CL
+  - CO
+  - EC
+  - MX
+  - PE
+  - UY

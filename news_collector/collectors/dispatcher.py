@@ -44,7 +44,7 @@ class CollectorDispatcher:
     # missing `headless`/`reddit` collector used to reroute to rss instead
     # of being flagged.
     _KNOWN_COLLECTOR_TYPES = frozenset(
-        {"rss", "html", "async_rss", "headless", "reddit"}
+        {"rss", "html", "async_rss", "headless", "reddit", "openalex"}
     )
 
     def __init__(  # noqa: C901
@@ -91,6 +91,13 @@ class CollectorDispatcher:
         except Exception as e:
             logger.opt(exception=True).error(
                 "Failed to initialize Reddit collector: {}", e
+            )
+
+        try:
+            self.collectors["openalex"] = create_collector("openalex")
+        except Exception as e:
+            logger.opt(exception=True).error(
+                "Failed to initialize OpenAlex collector: {}", e
             )
 
         if self.logger_factory:

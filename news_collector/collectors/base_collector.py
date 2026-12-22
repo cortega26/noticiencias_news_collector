@@ -1237,6 +1237,10 @@ def create_collector(collector_type: str, config: Any | None = None) -> BaseColl
         from .reddit_collector import RedditCollector
 
         return RedditCollector()
+    elif collector_type.lower() == "openalex":
+        from .openalex_collector import OpenAlexCollector
+
+        return OpenAlexCollector()
     else:
         raise ValueError(f"Tipo de colector no soportado: {collector_type}")
 

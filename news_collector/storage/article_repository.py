@@ -28,6 +28,7 @@ from news_collector.contracts import CollectorArticleModel, ScoringRequestModel
 from news_collector.contracts.frontend_publication import (
     FRONTEND_REQUIRED_PUBLICATION_WORKFLOWS,
 )
+from news_collector.editorial.primary_sources import DOI_RE, doi_of, normalize_doi
 from news_collector.utils.dedupe import (
     duplication_confidence,
     generate_cluster_id,
@@ -62,6 +63,33 @@ def ensure_timezone(dt: Optional[datetime]) -> Optional[datetime]:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
+
+
+def extract_normalized_doi(payload: Dict[str, Any]) -> Optional[str]:
+    """Return canonical lowercase study DOI for pre-scoring dedup (Plan 273).
+
+    Checks explicit ``doi``, then ``url`` / ``original_url``, and finally
+    ``summary`` / ``content`` ONLY when a single unambiguous DOI appears
+    (avoiding false positives on multi-study roundups or reviews).
+    """
+    for direct_key in ("doi", "url", "original_url"):
+        raw = payload.get(direct_key)
+        if raw:
+            found = doi_of(str(raw))
+            if found:
+                return found
+
+    text_dois: Set[str] = set()
+    for text_key in ("summary", "content"):
+        raw_text = payload.get(text_key)
+        if not raw_text:
+            continue
+        for match in DOI_RE.finditer(str(raw_text)):
+            text_dois.add(normalize_doi(match.group(0)))
+            if len(text_dois) > 1:
+                return None
+
+    return next(iter(text_dois)) if len(text_dois) == 1 else None
 
 
 def simhash_normalize_unsigned(simhash_value: Optional[int]) -> Optional[int]:
@@ -904,6 +932,10 @@ class ArticleRepository:
         # Defense-in-depth (LAW-4): canonical URL immediately
         payload["url"] = canonicalize_url(payload["url"]) or payload["url"]
 
+        normalized_doi = extract_normalized_doi(payload)
+        if normalized_doi:
+            payload["doi"] = normalized_doi
+
         normalized_published = ensure_timezone(payload.get("published_date"))
         if normalized_published:
             payload["published_date"] = normalized_published
@@ -936,6 +968,22 @@ class ArticleRepository:
                 if existing_by_content:
                     logger.debug("Duplicate content found for: {}", payload["title"])
                     return None
+
+                # Check 3: Canonical study DOI dedup (pre-scoring, Plan 273)
+                if normalized_doi:
+                    existing_by_doi = (
+                        session.query(Article)
+                        .filter(func.lower(Article.doi) == normalized_doi)
+                        .first()
+                    )
+                    if existing_by_doi:
+                        logger.debug(
+                            "Duplicate DOI found for: {} (doi={}, existing_id={})",
+                            payload["title"],
+                            normalized_doi,
+                            existing_by_doi.id,
+                        )
+                        return None
 
                 simhash_value = simhash_normalize_unsigned(simhash64(normalized_basis))
                 simhash_prefix = simhash_prefix_value(simhash_value)
@@ -1036,6 +1084,10 @@ class ArticleRepository:
         payload = model.model_dump_for_storage()
         payload["url"] = canonicalize_url(payload["url"]) or payload["url"]
 
+        normalized_doi = extract_normalized_doi(payload)
+        if normalized_doi:
+            payload["doi"] = normalized_doi
+
         normalized_published = ensure_timezone(payload.get("published_date"))
         if normalized_published:
             payload["published_date"] = normalized_published
@@ -1062,6 +1114,7 @@ class ArticleRepository:
         return {
             "payload": payload,
             "url": payload["url"],
+            "doi": normalized_doi,
             "content_hash": content_hash,
             "simhash_value": int(simhash_value) if simhash_value is not None else 0,
             "simhash_prefix": simhash_prefix,
@@ -1074,19 +1127,25 @@ class ArticleRepository:
     def _dedupe_prepared_rows(
         prepared_rows: List[Dict[str, Any]],
     ) -> List[Dict[str, Any]]:
-        """In-batch dedup by canonical URL and content hash, first
-        occurrence wins, stable input order."""
+        """In-batch dedup by canonical URL, content hash, and study DOI;
+        first occurrence wins, stable input order."""
         seen_urls: Set[str] = set()
         seen_hashes: Set[str] = set()
+        seen_dois: Set[str] = set()
         deduped: List[Dict[str, Any]] = []
         for row in prepared_rows:
             if row["url"] in seen_urls:
                 continue
             if row["content_hash"] and row["content_hash"] in seen_hashes:
                 continue
+            row_doi = row.get("doi")
+            if row_doi and row_doi in seen_dois:
+                continue
             seen_urls.add(row["url"])
             if row["content_hash"]:
                 seen_hashes.add(row["content_hash"])
+            if row_doi:
+                seen_dois.add(row_doi)
             deduped.append(row)
         return deduped
 
@@ -1103,11 +1162,17 @@ class ArticleRepository:
             Article.content_hash,
             [r["content_hash"] for r in prepared_rows if r["content_hash"]],
         )
+        existing_dois = self._chunked_in_lookup(
+            session,
+            func.lower(Article.doi),
+            [r["doi"] for r in prepared_rows if r.get("doi")],
+        )
         return [
             r
             for r in prepared_rows
             if r["url"] not in existing_urls
             and (not r["content_hash"] or r["content_hash"] not in existing_hashes)
+            and (not r.get("doi") or r["doi"] not in existing_dois)
         ]
 
     def _build_cluster_batch_context(

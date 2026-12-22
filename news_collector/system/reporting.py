@@ -48,6 +48,9 @@ def get_top_articles(
             source_cap_percentage=scoring_config.get("source_cap_percentage", 0.5),
             topic_cap_percentage=scoring_config.get("topic_cap_percentage", 0.5),
             seed=scoring_config.get("reranker_seed", 42),
+            category_cap_percentage=(
+                None if category else scoring_config.get("category_cap_percentage")
+            ),
         )
 
         return reranked
@@ -138,6 +141,7 @@ def export_latest_articles(
             source_cap_percentage=scoring_config.get("source_cap_percentage", 0.5),
             topic_cap_percentage=scoring_config.get("topic_cap_percentage", 0.5),
             seed=scoring_config.get("reranker_seed", 42),
+            category_cap_percentage=scoring_config.get("category_cap_percentage"),
         )
         by_id = {
             payload["id"]: article
