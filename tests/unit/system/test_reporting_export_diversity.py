@@ -22,6 +22,7 @@ def _article(
     source: str,
     score: float,
     topics: tuple[str, ...] = (),
+    category: str | None = None,
 ) -> Article:
     return Article(
         id=id,
@@ -31,6 +32,7 @@ def _article(
         content="content",
         source_id=source,
         source_name=source,
+        category=category,
         final_score=score,
         article_metadata={"enrichment": {"topics": list(topics)}},
     )
@@ -89,6 +91,48 @@ def test_export_applies_topic_cap(
     payload = reporting.export_latest_articles(_system(articles, monkeypatch), limit=2)
     assert [a["id"] for a in payload["articles"]] == [1, 4]
     assert payload["article_count"] == 2
+
+
+def test_export_and_top_articles_apply_category_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    articles = [
+        _article(1, "s1", 0.95, category="technology"),
+        _article(2, "s2", 0.92, category="technology"),
+        _article(3, "s3", 0.90, category="technology"),
+        _article(4, "s4", 0.80, category="medicine"),
+        _article(5, "s5", 0.75, category="space"),
+    ]
+    monkeypatch.setattr(
+        reporting,
+        "get_runtime_config",
+        lambda: SimpleNamespace(
+            scoring_config={
+                "candidate_max_age_days": 30,
+                "source_cap_percentage": 1.0,
+                "topic_cap_percentage": 1.0,
+                "category_cap_percentage": 0.35,
+                "reranker_seed": 42,
+            }
+        ),
+    )
+    system = SimpleNamespace(
+        is_initialized=True,
+        db_manager=SimpleNamespace(
+            get_articles_by_score=lambda **kwargs: list(articles),
+            get_articles_by_category=lambda cat: [
+                a for a in articles if a.category == cat
+            ],
+        ),
+        logger=None,
+    )
+
+    payload = reporting.export_latest_articles(system, limit=3)
+    assert [a["id"] for a in payload["articles"]] == [1, 4, 5]
+
+    # Explicit single-category query must NOT be truncated by category_cap_percentage
+    tech_only = reporting.get_top_articles(system, limit=3, category="technology")
+    assert [a["id"] for a in tech_only] == [1, 2, 3]
 
 
 def test_export_empty_input_exports_empty_contract(
