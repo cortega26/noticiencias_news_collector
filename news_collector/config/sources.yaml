@@ -592,7 +592,7 @@ nih_news:
   blacklisted_date: '2026-08-04'
 arxiv_ai:
   name: arXiv AI/ML
-  url: http://export.arxiv.org/rss/cs.AI+cs.LG+cs.CL+cs.CV
+  url: https://rss.arxiv.org/rss/cs.AI+cs.LG+cs.CL+cs.CV
   credibility_score: 0.7
   update_frequency: daily
   category: artificial_intelligence
