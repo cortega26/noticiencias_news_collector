@@ -7,6 +7,18 @@ from collections import defaultdict
 from typing import Any, DefaultDict, Dict, List, Optional
 
 
+def _article_topics(article: Dict[str, Any]) -> List[str]:
+    """Return enrichment topics list safely even when metadata/enrichment is None."""
+    metadata = article.get("article_metadata")
+    if not isinstance(metadata, dict):
+        return []
+    enrichment = metadata.get("enrichment")
+    if not isinstance(enrichment, dict):
+        return []
+    topics = enrichment.get("topics")
+    return topics if isinstance(topics, list) else []
+
+
 def _article_category_key(article: Dict[str, Any]) -> Optional[str]:
     """Return normalized category key for portfolio diversity capping, or None."""
     raw = article.get("category") or article.get("editorial_category")
@@ -63,9 +75,7 @@ def rerank_articles(
             break
 
         source = article.get("source_id") or article.get("source_name") or "unknown"
-        topics = (
-            article.get("article_metadata", {}).get("enrichment", {}).get("topics", [])
-        )
+        topics = _article_topics(article)
         category_key = (
             _article_category_key(article) if max_category is not None else None
         )

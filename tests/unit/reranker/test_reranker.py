@@ -74,3 +74,38 @@ def test_rerank_category_cap_none_preserves_legacy_behavior():
         category_cap_percentage=None,
     )
     assert [article["id"] for article in ranked] == [1, 2]
+
+
+def test_rerank_tolerates_null_metadata_and_null_enrichment():
+    articles = [
+        {
+            "id": 1,
+            "final_score": 0.95,
+            "source_id": "s1",
+            "category": "space",
+            "article_metadata": {"enrichment": None},
+        },
+        {
+            "id": 2,
+            "final_score": 0.90,
+            "source_id": "s2",
+            "category": "medicine",
+            "article_metadata": None,
+        },
+        {
+            "id": 3,
+            "final_score": 0.85,
+            "source_id": "s3",
+            "category": "physics",
+            "article_metadata": {"enrichment": {"topics": None}},
+        },
+    ]
+    ranked = rerank_articles(
+        articles,
+        limit=3,
+        source_cap_percentage=1.0,
+        topic_cap_percentage=0.5,
+        seed=42,
+        category_cap_percentage=0.35,
+    )
+    assert [article["id"] for article in ranked] == [1, 2, 3]
