@@ -53,6 +53,10 @@ DEFAULT_BLOCKLIST = [
     r"(?i)(is hiring|is laying off|raises \$\d+[MB]|funding round|series [A-D]\b)",
     # Paywalled stubs with no usable content
     r"(?i)^STAT\+:",
+    # Daily photo captions and ephemeral watch/skywatching/calendar filler (Plan 272)
+    r"(?i)^APOD:",
+    r"(?i)^(how to watch|where to watch|best telescopes? for|skywatching guide|what to see in the night sky)",
+    r"(?i)\b(winter|summer)\s+solstice\b.*\b(shortest|longest)\s+day\b",
 ]
 
 

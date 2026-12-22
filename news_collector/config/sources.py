@@ -39,6 +39,26 @@ CATEGORY_CONFIG = {
         "min_score_threshold": 0.3,
         "max_daily_articles": 8,
     },
+    "physics": {
+        "priority_multiplier": 1.0,
+        "min_score_threshold": 0.3,
+        "max_daily_articles": 8,
+    },
+    "chemistry": {
+        "priority_multiplier": 1.0,
+        "min_score_threshold": 0.3,
+        "max_daily_articles": 6,
+    },
+    "mathematics": {
+        "priority_multiplier": 0.95,
+        "min_score_threshold": 0.3,
+        "max_daily_articles": 6,
+    },
+    "archaeology": {
+        "priority_multiplier": 0.95,
+        "min_score_threshold": 0.3,
+        "max_daily_articles": 6,
+    },
     "popular_science": {
         "priority_multiplier": 0.8,
         "min_score_threshold": 0.25,
