@@ -12,10 +12,9 @@ scientific_american:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 new_scientist:
   name: New Scientist
   url: https://www.newscientist.com/feed/home/
@@ -30,10 +29,9 @@ new_scientist:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 ars_technica:
   name: Ars Technica Science
   url: https://feeds.arstechnica.com/arstechnica/science
@@ -48,10 +46,9 @@ ars_technica:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 95
   crawl_interval_seconds: 3600
-
 phys_org:
   name: Phys.org
   url: https://phys.org/rss-feed/
@@ -63,19 +60,20 @@ phys_org:
   description: Leading web-based science, research and technology news service
   typical_delay: 0
   min_delay_seconds: 60
-  content_mode: summary_only # HTML fetch blocked (403), use summary
-  fetch_mode: rss_only # Skip HTML fetch attempts
+  content_mode: summary_only
+  fetch_mode: rss_only
   enrichment_strategy: scrapling_stealth
-  strategy_justification: RSS-only fallback still uses Scrapling in live audits to detect whether Phys.org article pages become fetchable again without changing the source contract.
+  strategy_justification: RSS-only fallback still uses Scrapling in live audits to
+    detect whether Phys.org article pages become fetchable again without changing
+    the source contract.
   headless_enabled: true
   headless_max_seconds: 60
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 95
   crawl_interval_seconds: 3600
-
 scitechdaily:
   name: SciTechDaily
   url: https://scitechdaily.com/feed/
@@ -84,19 +82,18 @@ scitechdaily:
   category: multidisciplinary
   language: en
   impact_factor: null
-  description: Science and technology news and analysis
+  description: Science and technology research news (plain HTTP full-text verified
+    2026-12-22)
   typical_delay: 0
-  content_mode: summary_only
-  fetch_mode: rss_only
-  enrichment_strategy: discovery_only
+  content_mode: full_text
+  enrichment_strategy: http
   headless_enabled: false
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "C"
-  fetchability_score: 70
-  crawl_interval_seconds: 21600
-
+  tier: B
+  fetchability_score: 85
+  crawl_interval_seconds: 3600
 sciencedaily_top:
   name: ScienceDaily
   url: https://www.sciencedaily.com/rss/top/science.xml
@@ -109,16 +106,17 @@ sciencedaily_top:
   typical_delay: 0
   content_mode: summary_only
   enrichment_strategy: scrapling_stealth
-  strategy_justification: Summary-only output is intentional today, but Scrapling remains enabled so nightly audits can measure whether full article extraction becomes viable again.
+  strategy_justification: Summary-only output is intentional today, but Scrapling
+    remains enabled so nightly audits can measure whether full article extraction
+    becomes viable again.
   headless_enabled: true
   headless_max_seconds: 60
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "C"
+  tier: C
   fetchability_score: 75
   crawl_interval_seconds: 21600
-
 wired:
   name: Wired
   url: https://www.wired.com/feed/rss
@@ -133,10 +131,9 @@ wired:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 85
   crawl_interval_seconds: 3600
-
 techcrunch:
   name: TechCrunch
   url: https://techcrunch.com/feed/
@@ -151,10 +148,9 @@ techcrunch:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 the_neuron:
   name: The Neuron
   url: https://www.theneuron.ai/feed/
@@ -169,10 +165,13 @@ the_neuron:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: D
   fetchability_score: 92
-  crawl_interval_seconds: 3600
-
+  crawl_interval_seconds: 86400
+  blacklisted: true
+  blacklist_reason: 'Negative LLM ROI: 48% scored <0.30 (91/189) and only 1 article
+    >=0.75 in 52-day audit (newsletter filler; Plan 272).'
+  blacklisted_date: '2026-12-22'
 ieee_spectrum_ai:
   name: IEEE Spectrum AI
   url: https://spectrum.ieee.org/feeds/topic/artificial-intelligence.rss
@@ -181,16 +180,16 @@ ieee_spectrum_ai:
   category: technology
   language: en
   impact_factor: null
-  description: Engineering-grade reporting on AI, chips, robotics, energy, and applied systems
+  description: Engineering-grade reporting on AI, chips, robotics, energy, and applied
+    systems
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 93
   crawl_interval_seconds: 3600
-
 ars_technica_technology_lab:
   name: Ars Technica Technology Lab
   url: https://feeds.arstechnica.com/arstechnica/technology-lab
@@ -199,16 +198,16 @@ ars_technica_technology_lab:
   category: technology
   language: en
   impact_factor: null
-  description: Deep technical reporting on software, infrastructure, security, and internet platforms
+  description: Deep technical reporting on software, infrastructure, security, and
+    internet platforms
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 92
   crawl_interval_seconds: 3600
-
 platformer:
   name: Platformer
   url: https://www.platformer.news/rss/
@@ -217,16 +216,16 @@ platformer:
   category: technology
   language: en
   impact_factor: null
-  description: High-quality reporting on major tech platforms, AI companies, and internet power
+  description: High-quality reporting on major tech platforms, AI companies, and internet
+    power
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 91
   crawl_interval_seconds: 3600
-
 media_404:
   name: 404 Media
   url: https://www.404media.co/rss/
@@ -241,10 +240,9 @@ media_404:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 google_security_blog:
   name: Google Security Blog
   url: http://feeds.feedburner.com/GoogleOnlineSecurityBlog
@@ -253,16 +251,16 @@ google_security_blog:
   category: technology
   language: en
   impact_factor: null
-  description: Primary-source security research, vulnerability analysis, and internet defense updates
+  description: Primary-source security research, vulnerability analysis, and internet
+    defense updates
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 92
   crawl_interval_seconds: 3600
-
 eff_deeplinks:
   name: EFF Deeplinks
   url: https://www.eff.org/rss/updates.xml
@@ -271,16 +269,16 @@ eff_deeplinks:
   category: technology
   language: en
   impact_factor: null
-  description: Reputable reporting and analysis on digital rights, privacy, surveillance, and internet governance
+  description: Reputable reporting and analysis on digital rights, privacy, surveillance,
+    and internet governance
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 91
   crawl_interval_seconds: 3600
-
 signal_blog:
   name: Signal Blog
   url: https://signal.org/blog/rss.xml
@@ -289,16 +287,16 @@ signal_blog:
   category: technology
   language: en
   impact_factor: null
-  description: Primary-source updates on encrypted messaging, privacy engineering, and secure communication
+  description: Primary-source updates on encrypted messaging, privacy engineering,
+    and secure communication
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 92
   crawl_interval_seconds: 21600
-
 nist_news_tech:
   name: NIST News
   url: https://www.nist.gov/news-events/news/rss.xml
@@ -307,16 +305,16 @@ nist_news_tech:
   category: multidisciplinary
   language: en
   impact_factor: null
-  description: Official U.S. standards and measurement coverage across AI, chips, quantum, and cybersecurity
+  description: Official U.S. standards and measurement coverage across AI, chips,
+    quantum, and cybersecurity
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 92
   crawl_interval_seconds: 3600
-
 esa_technology:
   name: ESA Technology
   url: https://www.esa.int/rssfeed/Our_Activities/Space_Engineering_Technology
@@ -331,10 +329,13 @@ esa_technology:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: D
   fetchability_score: 92
-  crawl_interval_seconds: 21600
-
+  crawl_interval_seconds: 86400
+  blacklisted: true
+  blacklist_reason: Feed failed 106 consecutive times since 2026-10-25 (audited 2026-12-22,
+    Plan 272).
+  blacklisted_date: '2026-12-22'
 rest_of_world:
   name: Rest of World
   url: https://restofworld.org/feed/latest/
@@ -343,16 +344,16 @@ rest_of_world:
   category: technology
   language: en
   impact_factor: null
-  description: International reporting on how technology reshapes societies beyond the U.S. and Europe
+  description: International reporting on how technology reshapes societies beyond
+    the U.S. and Europe
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 schneier_security:
   name: Schneier on Security
   url: https://www.schneier.com/feed/atom/
@@ -361,16 +362,16 @@ schneier_security:
   category: technology
   language: en
   impact_factor: null
-  description: High-authority analysis on cybersecurity, cryptography, and digital risk
+  description: High-authority analysis on cybersecurity, cryptography, and digital
+    risk
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 91
   crawl_interval_seconds: 21600
-
 the_decoder:
   name: The Decoder
   url: https://the-decoder.com/feed/
@@ -379,16 +380,16 @@ the_decoder:
   category: artificial_intelligence
   language: en
   impact_factor: null
-  description: High-quality AI journalism on models, products, policy, and industry shifts
+  description: High-quality AI journalism on models, products, policy, and industry
+    shifts
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 import_ai:
   name: Import AI
   url: https://importai.substack.com/feed
@@ -397,16 +398,16 @@ import_ai:
   category: artificial_intelligence
   language: en
   impact_factor: null
-  description: Jack Clark's influential AI analysis on models, labs, policy, and research direction
+  description: Jack Clark's influential AI analysis on models, labs, policy, and research
+    direction
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 90
   crawl_interval_seconds: 21600
-
 ai_snake_oil:
   name: AI Snake Oil
   url: https://www.aisnakeoil.com/feed
@@ -415,16 +416,16 @@ ai_snake_oil:
   category: artificial_intelligence
   language: en
   impact_factor: null
-  description: Evidence-driven AI analysis focused on misuse, evaluation, policy, and real-world claims
+  description: Evidence-driven AI analysis focused on misuse, evaluation, policy,
+    and real-world claims
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 90
   crawl_interval_seconds: 21600
-
 the_verge:
   name: The Verge
   url: https://www.theverge.com/rss/index.xml
@@ -439,10 +440,9 @@ the_verge:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 mit_tech_review:
   name: MIT Technology Review
   url: https://www.technologyreview.com/feed/
@@ -457,10 +457,9 @@ mit_tech_review:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 88
   crawl_interval_seconds: 3600
-
 stat_news:
   name: STAT News
   url: https://www.statnews.com/feed/
@@ -475,10 +474,9 @@ stat_news:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 space_com:
   name: Space.com
   url: https://www.space.com/feeds.xml
@@ -493,10 +491,9 @@ space_com:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 85
   crawl_interval_seconds: 3600
-
 livescience:
   name: Live Science
   url: https://www.livescience.com/feeds.xml
@@ -511,10 +508,9 @@ livescience:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 85
   crawl_interval_seconds: 3600
-
 mit_news:
   name: MIT News
   url: https://news.mit.edu/rss/feed
@@ -529,11 +525,10 @@ mit_news:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "B"
+  tier: B
   fetchability_score: 92
   crawl_interval_seconds: 3600
   use_curl_cffi: true
-
 yale_news:
   name: Yale News
   url: https://news.yale.edu/topics/science-technology/rss
@@ -548,28 +543,29 @@ yale_news:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "B"
+  tier: B
   fetchability_score: 92
   crawl_interval_seconds: 3600
-
 nasa_news:
   name: NASA News
-  url: https://www.nasa.gov/rss/dyn/breaking_news.rss
+  url: https://www.nasa.gov/news-release/feed/
   credibility_score: 0.95
   update_frequency: daily
   category: space
   language: en
   impact_factor: null
-  description: Noticias espaciales de la fuente más autorizada
+  description: Comunicados oficiales de prensa de la NASA (solo noticias, sin APOD
+    ni páginas educativas)
   typical_delay: 0
   content_mode: full_text
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "A"
+  tier: B
   fetchability_score: 98
-  crawl_interval_seconds: 600
-
+  crawl_interval_seconds: 3600
+  enrichment_strategy: http
+  headless_enabled: false
 nih_news:
   name: NIH News
   url: https://www.nih.gov/news-releases/feed.xml
@@ -584,13 +580,16 @@ nih_news:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "A"
+  tier: A
   fetchability_score: 98
   crawl_interval_seconds: 600
   blacklisted: true
-  blacklist_reason: "403 behind Cloudflare 'security verification' — blocked by IP from datacenter egress (verified 2026-08-04): httpx browser-UA 403; scrapling curl_cffi Fetcher 403 (Turnstile challenge 'Just a moment'); Playwright headless intermittent 200/403, unreliable. Keep blacklisted until egress proxy or allowed-IP path exists."
-  blacklisted_date: "2026-08-04"
-
+  blacklist_reason: '403 behind Cloudflare ''security verification'' — blocked by
+    IP from datacenter egress (verified 2026-08-04): httpx browser-UA 403; scrapling
+    curl_cffi Fetcher 403 (Turnstile challenge ''Just a moment''); Playwright headless
+    intermittent 200/403, unreliable. Keep blacklisted until egress proxy or allowed-IP
+    path exists.'
+  blacklisted_date: '2026-08-04'
 arxiv_ai:
   name: arXiv AI/ML
   url: http://export.arxiv.org/rss/cs.AI+cs.LG+cs.CL+cs.CV
@@ -607,10 +606,9 @@ arxiv_ai:
   etag: null
   last_modified: null
   _group: PREPRINT_SOURCES
-  tier: "C"
+  tier: C
   fetchability_score: 60
   crawl_interval_seconds: 21600
-
 biorxiv:
   name: bioRxiv
   url: https://connect.biorxiv.org/biorxiv_xml.php?subject=all
@@ -626,13 +624,12 @@ biorxiv:
   etag: null
   last_modified: null
   _group: PREPRINT_SOURCES
-  tier: "C"
+  tier: C
   fetchability_score: 60
   crawl_interval_seconds: 21600
-
 reddit_science:
   name: r/science
-  url: https://www.reddit.com/r/science/  # display URL only; collector uses OAuth API
+  url: https://www.reddit.com/r/science/
   collector_type: reddit
   subreddit: science
   sort: new
@@ -641,15 +638,15 @@ reddit_science:
   category: community_science
   language: en
   impact_factor: null
-  description: Subreddit for verified scientific news — collected via Reddit OAuth API
+  description: Subreddit for verified scientific news — collected via Reddit OAuth
+    API
   min_delay_seconds: 30
   content_mode: summary_only
   _group: COMMUNITY_FEEDS
-  tier: "C"
+  tier: C
   fetchability_score: 90
   crawl_interval_seconds: 3600
-  manual_only: true  # requires REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET env vars
-
+  manual_only: true
 deepmind_blog:
   name: Google DeepMind
   url: https://deepmind.google/blog/rss.xml
@@ -658,17 +655,17 @@ deepmind_blog:
   category: artificial_intelligence
   language: en
   impact_factor: null
-  description: News and stories from Google DeepMind
+  description: News and research stories from Google DeepMind (plain HTTP verified
+    2026-12-22)
   content_mode: full_text
-  enrichment_strategy: scrapling_stealth
-  headless_enabled: true
+  enrichment_strategy: http
+  headless_enabled: false
   etag: null
   last_modified: null
   _group: AI_LABS
-  tier: "A"
+  tier: B
   fetchability_score: 95
-  crawl_interval_seconds: 600
-
+  crawl_interval_seconds: 3600
 harvard_gazette:
   name: Harvard Gazette
   url: https://news.harvard.edu/gazette/feed
@@ -681,16 +678,20 @@ harvard_gazette:
   typical_delay: 0
   content_mode: summary_only
   enrichment_strategy: scrapling_stealth
-  strategy_justification: Harvard Gazette often needs browser-grade rendering for evaluation, even though the published contract currently remains summary-first.
+  strategy_justification: Harvard Gazette often needs browser-grade rendering for
+    evaluation, even though the published contract currently remains summary-first.
   headless_enabled: true
   headless_max_seconds: 60
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "A"
+  tier: D
   fetchability_score: 95
-  crawl_interval_seconds: 600
-
+  crawl_interval_seconds: 86400
+  blacklisted: true
+  blacklist_reason: 100% Stage-B rejection (74/74) while running 10-min headless scrapling_stealth
+    (audited 2026-12-22, Plan 272).
+  blacklisted_date: '2026-12-22'
 caltech_news:
   name: Caltech News
   url: https://www.caltech.edu/news/rss
@@ -706,10 +707,9 @@ caltech_news:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "A"
+  tier: A
   fetchability_score: 95
   crawl_interval_seconds: 600
-
 michigan_news:
   name: University of Michigan News
   url: https://news.umich.edu/feed
@@ -727,10 +727,13 @@ michigan_news:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "A"
+  tier: D
   fetchability_score: 92
-  crawl_interval_seconds: 600
-
+  crawl_interval_seconds: 86400
+  blacklisted: true
+  blacklist_reason: 100% Stage-B rejection (7/7) and HTTP 403 on full-text article
+    fetch (audited 2026-12-22, Plan 272).
+  blacklisted_date: '2026-12-22'
 uw_news:
   name: UW News
   url: https://www.washington.edu/news/feed
@@ -743,16 +746,20 @@ uw_news:
   typical_delay: 0
   content_mode: summary_only
   enrichment_strategy: scrapling_stealth
-  strategy_justification: Scrapling is retained for browser-grade health checks while production output stays summary-only until save ratios improve.
+  strategy_justification: Scrapling is retained for browser-grade health checks while
+    production output stays summary-only until save ratios improve.
   headless_enabled: true
   headless_max_seconds: 60
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "A"
+  tier: D
   fetchability_score: 92
-  crawl_interval_seconds: 600
-
+  crawl_interval_seconds: 86400
+  blacklisted: true
+  blacklist_reason: 95% Stage-B rejection (19/20, 0 hits) while running 10-min headless
+    scrapling_stealth (audited 2026-12-22, Plan 272).
+  blacklisted_date: '2026-12-22'
 uw_madison_news:
   name: UW-Madison News
   url: https://news.wisc.edu/feed
@@ -765,16 +772,20 @@ uw_madison_news:
   typical_delay: 0
   content_mode: summary_only
   enrichment_strategy: scrapling_stealth
-  strategy_justification: Scrapling is retained for browser-grade health checks while production output stays summary-only until save ratios improve.
+  strategy_justification: Scrapling is retained for browser-grade health checks while
+    production output stays summary-only until save ratios improve.
   headless_enabled: true
   headless_max_seconds: 60
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "A"
+  tier: D
   fetchability_score: 92
-  crawl_interval_seconds: 600
-
+  crawl_interval_seconds: 86400
+  blacklisted: true
+  blacklist_reason: 100% Stage-B rejection (55/55) while running 10-min headless scrapling_stealth
+    (audited 2026-12-22, Plan 272).
+  blacklisted_date: '2026-12-22'
 medicalxpress:
   name: MedicalXpress
   url: https://medicalxpress.com/rss-feed/
@@ -783,20 +794,19 @@ medicalxpress:
   category: medicine
   language: en
   impact_factor: null
-  description: Medical and health news (Science X network)
+  description: Medical and health research news (Science X network; plain HTTP full-text
+    verified 2026-12-22)
   typical_delay: 0
   min_delay_seconds: 60
-  content_mode: summary_only
-  fetch_mode: rss_only
-  enrichment_strategy: discovery_only
+  content_mode: full_text
+  enrichment_strategy: http
   headless_enabled: false
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 85
   crawl_interval_seconds: 3600
-
 techxplore:
   name: TechXplore
   url: https://techxplore.com/rss-feed/
@@ -815,10 +825,13 @@ techxplore:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: D
   fetchability_score: 85
-  crawl_interval_seconds: 3600
-
+  crawl_interval_seconds: 86400
+  blacklisted: true
+  blacklist_reason: 87% Stage-B rejection (257/295) and 0 articles >=0.75 in 52-day
+    audit (Plan 272).
+  blacklisted_date: '2026-12-22'
 google_research:
   name: Google Research
   url: https://research.google/blog/rss
@@ -833,10 +846,9 @@ google_research:
   etag: null
   last_modified: null
   _group: AI_LABS
-  tier: "A"
+  tier: A
   fetchability_score: 95
   crawl_interval_seconds: 600
-
 microsoft_research:
   name: Microsoft Research
   url: https://www.microsoft.com/en-us/research/feed/
@@ -849,45 +861,17 @@ microsoft_research:
   typical_delay: 0
   content_mode: summary_only
   enrichment_strategy: scrapling_stealth
-  strategy_justification: Microsoft Research pages are intermittently render-sensitive, so Scrapling stays enabled for audit comparison despite the current summary-only contract.
+  strategy_justification: Microsoft Research pages are intermittently render-sensitive,
+    so Scrapling stays enabled for audit comparison despite the current summary-only
+    contract.
   headless_enabled: true
   headless_max_seconds: 60
   etag: null
   last_modified: null
   _group: AI_LABS
-  tier: "A"
+  tier: A
   fetchability_score: 90
   crawl_interval_seconds: 600
-
-# Sources Configuration
-#
-# Schema:
-#   name: string (required)
-#   url: string (required, RSS/Atom feed URL)
-#   credibility_score: float (0.0 - 1.0)
-#   update_frequency: string (hourly, daily, weekly)
-#   category: string (biology, physics, ai, etc.)
-#   language: string (en, es)
-#   impact_factor: float (optional)
-#   description: string
-#   typical_delay: int (seconds, optional)
-#   content_mode: string (full_text, summary_only)
-#   fetch_mode: string (optional; rss_only = feed-only collection mode; does not gate enrichment)
-#   headers: dict (optional custom headers)
-#   enrichment_strategy: string (http, scholarly, headless_fallback, discovery_only — no article fetch, use the feed summary)
-#   strategy_justification: string (required when summary_only or rss_only sources still use headless/Scrapling paths)
-#   headless_enabled: boolean (optional, enables headless fallback)
-#   manual_only: boolean (optional, excludes source from scheduled collection)
-#   blacklisted: boolean (optional, excludes source from ALL collection — use for permanently dead feeds)
-#   blacklist_reason: string (required when blacklisted=true, e.g. "410 Gone — feed permanently removed")
-#   blacklisted_date: string (ISO date when blacklisted, e.g. "2026-05-15")
-#   proxy_mode: string (optional: off, auto, force. Default: auto)
-#   proxy_pool: string (optional: default, residential, datacenter. Default: default)
-#   etag: null
-#   last_modified: null
-#   _group: AI_LABS
-#   tier: "A"
-#   fetchability_score: 95
 openai_blog:
   name: OpenAI Blog
   url: https://openai.com/blog/rss.xml
@@ -898,16 +882,15 @@ openai_blog:
   impact_factor: null
   description: Announcements from OpenAI
   typical_delay: 0
-  content_mode: full_text  # scrapling_http (curl_cffi TLS) bypasses the 403 on article pages
+  content_mode: full_text
   enrichment_strategy: scrapling_http
   headless_enabled: false
   etag: null
   last_modified: null
   _group: AI_LABS
-  tier: "A"
+  tier: A
   fetchability_score: 95
   crawl_interval_seconds: 600
-
 nvidia_research:
   name: NVIDIA Deep Learning
   url: https://blogs.nvidia.com/feed/
@@ -922,10 +905,9 @@ nvidia_research:
   etag: null
   last_modified: null
   _group: AI_LABS
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 aws_ml_blog:
   name: AWS Machine Learning
   url: https://aws.amazon.com/blogs/machine-learning/feed/
@@ -940,10 +922,13 @@ aws_ml_blog:
   etag: null
   last_modified: null
   _group: AI_LABS
-  tier: "B"
+  tier: D
   fetchability_score: 90
-  crawl_interval_seconds: 3600
-
+  crawl_interval_seconds: 86400
+  blacklisted: true
+  blacklist_reason: 'Negative LLM ROI: 59% scored <0.30 (72/123) and only 1 article
+    >=0.75 in 52-day audit (product marketing; Plan 272).'
+  blacklisted_date: '2026-12-22'
 apple_ml:
   name: Apple Machine Learning
   url: https://machinelearning.apple.com/rss.xml
@@ -958,10 +943,9 @@ apple_ml:
   etag: null
   last_modified: null
   _group: AI_LABS
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 bair_blog:
   name: Berkeley AI Research
   url: https://bair.berkeley.edu/blog/feed.xml
@@ -974,13 +958,11 @@ bair_blog:
   typical_delay: 0
   content_mode: full_text
   etag: null
-  # 2026-10-27 (plan 201): feed responde 200 con 10 entradas; blacklist de plan 105 retirada.
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "A"
+  tier: A
   fetchability_score: 95
   crawl_interval_seconds: 600
-
 hugging_face_blog:
   name: Hugging Face Blog
   url: https://huggingface.co/blog/feed.xml
@@ -995,10 +977,9 @@ hugging_face_blog:
   etag: null
   last_modified: null
   _group: AI_LABS
-  tier: "A"
+  tier: A
   fetchability_score: 95
   crawl_interval_seconds: 600
-
 the_gradient:
   name: The Gradient
   url: https://thegradient.pub/rss/
@@ -1013,10 +994,9 @@ the_gradient:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 last_week_in_ai:
   name: Last Week in AI
   url: https://lastweekin.ai/feed
@@ -1031,10 +1011,9 @@ last_week_in_ai:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 lilian_weng:
   name: Lil'Log
   url: https://lilianweng.github.io/index.xml
@@ -1049,12 +1028,9 @@ lilian_weng:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 21600
-
-# ===== NEW HIGH-QUALITY SOURCES =====
-
 quanta_magazine:
   name: Quanta Magazine
   url: https://api.quantamagazine.org/feed/
@@ -1071,10 +1047,9 @@ quanta_magazine:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 95
   crawl_interval_seconds: 3600
-
 the_conversation:
   name: The Conversation
   url: https://theconversation.com/us/articles.atom
@@ -1091,10 +1066,9 @@ the_conversation:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 95
   crawl_interval_seconds: 3600
-
 science_news:
   name: Science News
   url: https://www.sciencenews.org/feed
@@ -1111,10 +1085,9 @@ science_news:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "A"
+  tier: A
   fetchability_score: 95
   crawl_interval_seconds: 3600
-
 inverse_science:
   name: Inverse Science
   url: https://www.inverse.com/rss/science
@@ -1131,10 +1104,9 @@ inverse_science:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 agencia_sinc:
   name: Agencia SINC
   url: https://www.agenciasinc.es/feed/noticias
@@ -1143,7 +1115,8 @@ agencia_sinc:
   category: multidisciplinary
   language: es
   impact_factor: null
-  description: Agencia pública de noticias científicas en español (FECYT, licencia CC BY 4.0)
+  description: Agencia pública de noticias científicas en español (FECYT, licencia
+    CC BY 4.0)
   typical_delay: 0
   content_mode: full_text
   enrichment_strategy: http
@@ -1151,10 +1124,9 @@ agencia_sinc:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 csic_noticias:
   name: CSIC Noticias
   url: https://www.csic.es/es/actualidad-del-csic/rss.xml
@@ -1163,7 +1135,8 @@ csic_noticias:
   category: multidisciplinary
   language: es
   impact_factor: null
-  description: Comunicados institucionales del Consejo Superior de Investigaciones Científicas
+  description: Comunicados institucionales del Consejo Superior de Investigaciones
+    Científicas
   typical_delay: 0
   content_mode: full_text
   enrichment_strategy: http
@@ -1171,10 +1144,13 @@ csic_noticias:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "B"
+  tier: D
   fetchability_score: 85
-  crawl_interval_seconds: 3600
-
+  crawl_interval_seconds: 86400
+  blacklisted: true
+  blacklist_reason: Feed returned HTTP 404 Not Found (14 consecutive failures, 0 articles;
+    audited 2026-12-22, Plan 272).
+  blacklisted_date: '2026-12-22'
 the_conversation_es:
   name: The Conversation España
   url: https://theconversation.com/es/articles.atom
@@ -1191,10 +1167,9 @@ the_conversation_es:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 nasa_ciencia_es:
   name: Ciencia@NASA en Español
   url: https://ciencia.nasa.gov/feed/
@@ -1211,10 +1186,9 @@ nasa_ciencia_es:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 conicet_noticias:
   name: CONICET Noticias
   url: https://www.conicet.gov.ar/feed/
@@ -1231,10 +1205,13 @@ conicet_noticias:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "B"
+  tier: D
   fetchability_score: 85
-  crawl_interval_seconds: 3600
-
+  crawl_interval_seconds: 86400
+  blacklisted: true
+  blacklist_reason: Feed returned HTTP 410 Gone (14 consecutive failures, 0 articles;
+    audited 2026-12-22, Plan 272).
+  blacklisted_date: '2026-12-22'
 unam_ciencia:
   name: Ciencia UNAM
   url: https://ciencia.unam.mx/rss
@@ -1251,10 +1228,9 @@ unam_ciencia:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "B"
+  tier: B
   fetchability_score: 85
   crawl_interval_seconds: 3600
-
 eso_noticias_es:
   name: ESO Noticias en Español
   url: https://www.eso.org/public/chile/news/feed/
@@ -1263,7 +1239,8 @@ eso_noticias_es:
   category: space
   language: es
   impact_factor: null
-  description: Observatorio Europeo Austral — descubrimientos astronómicos desde los observatorios en Chile
+  description: Observatorio Europeo Austral — descubrimientos astronómicos desde los
+    observatorios en Chile
   typical_delay: 0
   content_mode: full_text
   enrichment_strategy: http
@@ -1271,10 +1248,9 @@ eso_noticias_es:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 mongabay_es:
   name: Mongabay Latam
   url: https://es.mongabay.com/feed/
@@ -1291,10 +1267,9 @@ mongabay_es:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 carbon_brief:
   name: Carbon Brief
   url: https://www.carbonbrief.org/feed/
@@ -1311,10 +1286,9 @@ carbon_brief:
   etag: null
   last_modified: null
   _group: SCIENCE_MEDIA
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 noaa_climate:
   name: NOAA Climate.gov
   url: https://www.climate.gov/feeds/all
@@ -1323,7 +1297,8 @@ noaa_climate:
   category: multidisciplinary
   language: en
   impact_factor: null
-  description: Primary climate observations, oceanography, and atmospheric research from NOAA
+  description: Primary climate observations, oceanography, and atmospheric research
+    from NOAA
   typical_delay: 0
   content_mode: full_text
   enrichment_strategy: http
@@ -1331,10 +1306,13 @@ noaa_climate:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "B"
+  tier: D
   fetchability_score: 90
-  crawl_interval_seconds: 3600
-
+  crawl_interval_seconds: 86400
+  blacklisted: true
+  blacklist_reason: Feed failed 14 consecutive times with 0 articles ingested (audited
+    2026-12-22, Plan 272).
+  blacklisted_date: '2026-12-22'
 esa_science:
   name: ESA Space Science
   url: https://www.esa.int/rssfeed/Our_Activities/Space_Science
@@ -1343,7 +1321,8 @@ esa_science:
   category: space
   language: en
   impact_factor: null
-  description: European Space Agency astronomy, planetary science, and heliophysics missions
+  description: European Space Agency astronomy, planetary science, and heliophysics
+    missions
   typical_delay: 0
   content_mode: full_text
   enrichment_strategy: http
@@ -1351,10 +1330,9 @@ esa_science:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 plos_biology:
   name: PLOS Biology
   url: https://journals.plos.org/plosbiology/feed/atom
@@ -1363,7 +1341,8 @@ plos_biology:
   category: biology
   language: en
   impact_factor: 7.8
-  description: Peer-reviewed open-access primary research journal across biological sciences
+  description: Peer-reviewed open-access primary research journal across biological
+    sciences
   typical_delay: 0
   content_mode: full_text
   enrichment_strategy: http
@@ -1371,10 +1350,9 @@ plos_biology:
   etag: null
   last_modified: null
   _group: ELITE_JOURNALS
-  tier: "B"
+  tier: B
   fetchability_score: 90
   crawl_interval_seconds: 3600
-
 agencia_fapesp:
   name: Agência FAPESP
   url: https://agencia.fapesp.br/rss/
@@ -1383,7 +1361,8 @@ agencia_fapesp:
   category: multidisciplinary
   language: pt
   impact_factor: null
-  description: Notícias científicas da Fundação de Amparo à Pesquisa do Estado de São Paulo
+  description: Notícias científicas da Fundação de Amparo à Pesquisa do Estado de
+    São Paulo
   typical_delay: 0
   content_mode: full_text
   enrichment_strategy: http
@@ -1391,6 +1370,263 @@ agencia_fapesp:
   etag: null
   last_modified: null
   _group: INSTITUTIONAL_SOURCES
-  tier: "B"
+  tier: B
   fetchability_score: 85
+  crawl_interval_seconds: 3600
+medrxiv:
+  name: medRxiv
+  url: https://connect.medrxiv.org/medrxiv_xml.php?subject=all
+  credibility_score: 0.65
+  update_frequency: daily
+  category: medicine
+  language: en
+  impact_factor: null
+  description: Preprints de medicina clínica y salud pública (hidratación .full HTML
+    en publicación)
+  typical_delay: 0
+  special_handling: preprint
+  content_mode: summary_only
+  etag: null
+  last_modified: null
+  _group: PREPRINT_SOURCES
+  tier: C
+  fetchability_score: 65
+  crawl_interval_seconds: 21600
+plos_medicine:
+  name: PLOS Medicine
+  url: https://journals.plos.org/plosmedicine/feed/atom
+  credibility_score: 0.94
+  update_frequency: daily
+  category: medicine
+  language: en
+  impact_factor: 10.5
+  description: Peer-reviewed open-access primary research journal in clinical medicine
+    and public health
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: http
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: ELITE_JOURNALS
+  tier: B
+  fetchability_score: 90
+  crawl_interval_seconds: 3600
+paho_news_es:
+  name: OPS / PAHO Noticias en Español
+  url: https://www.paho.org/es/rss.xml
+  credibility_score: 0.94
+  update_frequency: daily
+  category: medicine
+  language: es
+  impact_factor: null
+  description: Organización Panamericana de la Salud — salud pública, brotes y políticas
+    sanitarias en América Latina
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: http
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: INSTITUTIONAL_SOURCES
+  tier: B
+  fetchability_score: 90
+  crawl_interval_seconds: 3600
+who_news:
+  name: WHO News
+  url: https://www.who.int/rss-feeds/news-english.xml
+  credibility_score: 0.95
+  update_frequency: daily
+  category: medicine
+  language: en
+  impact_factor: null
+  description: World Health Organization official public-health releases and global
+    epidemiological updates
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: http
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: INSTITUTIONAL_SOURCES
+  tier: B
+  fetchability_score: 90
+  crawl_interval_seconds: 3600
+noirlab_es:
+  name: NOIRLab Noticias en Español
+  url: https://noirlab.edu/public/es/news/feed/
+  credibility_score: 0.95
+  update_frequency: weekly
+  category: space
+  language: es
+  impact_factor: null
+  description: NSF NOIRLab — hallazgos astronómicos de los observatorios Vera C. Rubin,
+    Gemini y Blanco (Chile/Hawái)
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: http
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: INSTITUTIONAL_SOURCES
+  tier: B
+  fetchability_score: 92
+  crawl_interval_seconds: 3600
+esa_webb:
+  name: ESA / Webb News
+  url: https://esawebb.org/news/feed/
+  credibility_score: 0.96
+  update_frequency: weekly
+  category: space
+  language: en
+  impact_factor: null
+  description: European Space Agency official science releases from the James Webb
+    Space Telescope
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: http
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: INSTITUTIONAL_SOURCES
+  tier: B
+  fetchability_score: 92
+  crawl_interval_seconds: 3600
+aps_physics:
+  name: APS Physics Magazine
+  url: https://feeds.aps.org/rss/recent/physics.xml
+  credibility_score: 0.95
+  update_frequency: daily
+  category: physics
+  language: en
+  impact_factor: null
+  description: American Physical Society open-access highlights of peer-reviewed physics
+    research
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: http
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: ELITE_JOURNALS
+  tier: B
+  fetchability_score: 90
+  crawl_interval_seconds: 3600
+archaeology_mag:
+  name: Archaeology Magazine
+  url: https://archaeology.org/feed/
+  credibility_score: 0.88
+  update_frequency: daily
+  category: archaeology
+  language: en
+  impact_factor: null
+  description: Archaeological Institute of America news on excavations and material
+    evidence of past societies
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: http
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: SCIENCE_MEDIA
+  tier: B
+  fetchability_score: 90
+  crawl_interval_seconds: 3600
+elife:
+  name: eLife
+  url: https://elifesciences.org/rss/recent.xml
+  credibility_score: 0.93
+  update_frequency: daily
+  category: biology
+  language: en
+  impact_factor: 6.4
+  description: Open-access peer-reviewed journal for life sciences and biomedicine
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: http
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: ELITE_JOURNALS
+  tier: B
+  fetchability_score: 90
+  crawl_interval_seconds: 3600
+cen_acs:
+  name: Chemical & Engineering News (ACS)
+  url: https://cen.acs.org/feeds/rss/latestnews.xml
+  credibility_score: 0.93
+  update_frequency: daily
+  category: chemistry
+  language: en
+  impact_factor: null
+  description: Flagship chemistry and materials science news from the American Chemical
+    Society
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: http
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: SCIENCE_MEDIA
+  tier: B
+  fetchability_score: 90
+  crawl_interval_seconds: 3600
+pesquisa_fapesp_pt:
+  name: Revista Pesquisa FAPESP
+  url: https://revistapesquisa.fapesp.br/feed/
+  credibility_score: 0.92
+  update_frequency: daily
+  category: popular_science
+  language: pt
+  impact_factor: null
+  description: Jornalismo científico de referência no Brasil (FAPESP) em português
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: http
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: SCIENCE_MEDIA
+  tier: B
+  fetchability_score: 90
+  crawl_interval_seconds: 3600
+the_conversation_br:
+  name: The Conversation Brasil
+  url: https://theconversation.com/br/articles.atom
+  credibility_score: 0.88
+  update_frequency: daily
+  category: popular_science
+  language: pt
+  impact_factor: null
+  description: Divulgação científica escrita por pesquisadores brasileiros (licença
+    CC-BY)
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: http
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: SCIENCE_MEDIA
+  tier: B
+  fetchability_score: 90
+  crawl_interval_seconds: 3600
+cnrs_lejournal_fr:
+  name: CNRS Le Journal
+  url: https://lejournal.cnrs.fr/rss
+  credibility_score: 0.94
+  update_frequency: daily
+  category: multidisciplinary
+  language: fr
+  impact_factor: null
+  description: Divulgación científica del Centre National de la Recherche Scientifique
+    (Francia) en francés
+  typical_delay: 0
+  content_mode: full_text
+  enrichment_strategy: http
+  headless_enabled: false
+  etag: null
+  last_modified: null
+  _group: INSTITUTIONAL_SOURCES
+  tier: B
+  fetchability_score: 90
   crawl_interval_seconds: 3600

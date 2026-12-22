@@ -1966,7 +1966,7 @@ export interface components {
              * @default science
              * @enum {string}
              */
-            category: "technology" | "science" | "medicine" | "space" | "biology" | "multidisciplinary" | "popular_science" | "artificial_intelligence";
+            category: "technology" | "science" | "medicine" | "space" | "biology" | "physics" | "chemistry" | "mathematics" | "archaeology" | "multidisciplinary" | "popular_science" | "artificial_intelligence";
             /**
              * Credibility Score
              * @default 0.8
