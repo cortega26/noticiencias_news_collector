@@ -189,10 +189,10 @@ def test_pip_audit_allowlist_entries_are_expiring() -> None:
     assert all(d <= horizon for d in expiry_dates), "no suppression may exceed 90 days"
 
 
-def test_pip_audit_allowlist_is_empty_while_no_risk_is_accepted() -> None:
-    # Live pip-audit verdicts on all locks are clean (pillow 13, streamlit 1.66):
-    # a leftover suppression would hide a future regression of the same id.
-    assert security_gate.PIP_AUDIT_ALLOWLIST == {}
+def test_pip_audit_allowlist_only_holds_documented_unpatched_risks() -> None:
+    # Only explicitly accepted upstream unpatched advisories may remain here;
+    # remove GHSA-rr9w-vmjp-9cg9 once Pillow ships a patched release (>13.0.0).
+    assert set(security_gate.PIP_AUDIT_ALLOWLIST) == {"GHSA-rr9w-vmjp-9cg9"}
 
 
 def test_pip_audit_allowlist_expiry_guard(monkeypatch: pytest.MonkeyPatch) -> None:

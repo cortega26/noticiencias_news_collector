@@ -26,7 +26,16 @@ SECRET_SEVERITY_DEFAULT = "HIGH"  # nosec
 
 # pip-audit advisories that remain accepted risks until upstream fixes ship.
 # Each entry must include an expiry date so suppressions cannot become permanent.
-PIP_AUDIT_ALLOWLIST: dict[str, dict[str, str]] = {}
+PIP_AUDIT_ALLOWLIST: dict[str, dict[str, str]] = {
+    "GHSA-rr9w-vmjp-9cg9": {
+        "reason": (
+            "Pillow 13.0.0 ImageMath DIV_I/MOD_I INT32_MIN/-1 DoS has no "
+            "upstream PyPI release fix yet (fix_versions=[]); repository "
+            "does not use PIL.ImageMath."
+        ),
+        "expires_on": "2027-01-21",
+    },
+}
 
 
 def _active_pip_audit_allowlist(today: date | None = None) -> dict[str, str]:
