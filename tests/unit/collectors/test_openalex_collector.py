@@ -161,6 +161,12 @@ def test_build_openalex_query_params_caps_future_dates_and_attaches_key() -> Non
     assert params["per-page"] == 12
     assert params["api_key"] == "test-key-123"
 
+    mailto_params = build_openalex_query_params(
+        {}, now=ref_now, mailto="ops@noticiencias.com"
+    )
+    assert mailto_params["mailto"] == "ops@noticiencias.com"
+    assert "api_key" not in mailto_params
+
 
 def test_work_to_collector_article_maps_full_record_and_skips_short_abstract() -> None:
     cfg = {
@@ -190,6 +196,64 @@ def test_work_to_collector_article_maps_full_record_and_skips_short_abstract() -
 
     no_title = _sample_work(title="Tiny")
     assert work_to_collector_article(no_title, "openalex_latam_oa", cfg) is None
+
+    no_url = _sample_work(doi=None, primary_location={}, open_access={})
+    assert work_to_collector_article(no_url, "openalex_latam_oa", cfg) is None
+
+    no_date = _sample_work(publication_date="")
+    assert work_to_collector_article(no_date, "openalex_latam_oa", cfg) is None
+
+
+def test_openalex_collector_fetch_works_and_error_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    collector = OpenAlexCollector()
+
+    fake_resp = MagicMock()
+    fake_resp.json.return_value = {"results": [_sample_work()]}
+    fake_resp.raise_for_status.return_value = None
+    monkeypatch.setattr(
+        "news_collector.collectors.openalex_collector.requests.get",
+        lambda *args, **kwargs: fake_resp,
+    )
+    payload = collector._fetch_works("https://api.openalex.org/works", {"per-page": 1})
+    assert payload is not None and len(payload["results"]) == 1
+
+    monkeypatch.setattr(
+        collector, "_enforce_domain_rate_limit", lambda *args, **kwargs: None
+    )
+    monkeypatch.setattr(
+        collector,
+        "_fetch_works",
+        lambda endpoint, params: {
+            "results": [
+                "not-a-dict",
+                _sample_work(publication_date="invalid-date-value"),
+                _sample_work(),
+            ]
+        },
+    )
+    monkeypatch.setattr(
+        collector,
+        "_filter_and_save_articles",
+        lambda source_id, articles, limit=5: len(articles),
+    )
+    stats = collector.collect_from_source(
+        "openalex_latam_oa", ALL_SOURCES["openalex_latam_oa"]
+    )
+    assert stats["success"] is True
+    assert stats["articles_found"] == 3
+    assert stats["articles_saved"] == 1
+
+    def _boom(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("network timeout")
+
+    monkeypatch.setattr(collector, "_fetch_works", _boom)
+    errored = collector.collect_from_source(
+        "openalex_latam_oa", ALL_SOURCES["openalex_latam_oa"]
+    )
+    assert errored["success"] is False
+    assert "network timeout" in str(errored["error_message"])
 
 
 def test_openalex_collector_collect_from_source_and_registration(

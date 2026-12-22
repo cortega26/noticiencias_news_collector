@@ -96,6 +96,7 @@
 | scoring.reranker_seed | int | 1337 |  |  |  |
 | scoring.source_cap_percentage | float | 0.5 |  |  |  |
 | scoring.topic_cap_percentage | float | 0.6 |  |  |  |
+| scoring.category_cap_percentage | float | 0.35 |  |  |  |
 | scoring.llm_model | str | "qwen2.5:32b" | Ollama model to use for cognitive scoring. |  | qwen2.5:14b, qwen2.5:32b |
 | scoring.rescore_days_back | int | 14 | Lookback window in days to re-score completed unpublished articles. |  |  |
 | scoring.llm_cycle_budget_seconds | int | 600 | Total wall-clock seconds the cognitive scorer may spend on LLM batches per cycle; once spent, remaining items are scored heuristically (reported as heuristic.budget_exhausted). A 20-item batch takes ~5-25 s on the free tiers and Groq refills its token cap at ~3 batches/min, so ~370 items need several minutes. |  |  |

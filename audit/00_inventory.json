@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-22T15:06:46.714545+00:00",
+  "generated_at": "2026-12-22T15:23:48.568674+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -362,6 +362,7 @@
       "270-category-content-signals-and-latex-sanitization.md",
       "271-broad-category-llm-classification-and-bilingual-signals.md",
       "272-source-catalog-hygiene-and-roi.md",
+      "273-openalex-doi-dedup-category-diversity.md",
       "README.md",
       "ROADMAP.md",
       "archive",
@@ -1670,6 +1671,7 @@
     "plans/270-category-content-signals-and-latex-sanitization.md",
     "plans/271-broad-category-llm-classification-and-bilingual-signals.md",
     "plans/272-source-catalog-hygiene-and-roi.md",
+    "plans/273-openalex-doi-dedup-category-diversity.md",
     "plans/README.md",
     "plans/ROADMAP.md",
     "plans/archive/001-externalize-committed-secrets.md",
