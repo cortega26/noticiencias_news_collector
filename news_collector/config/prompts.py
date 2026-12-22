@@ -154,7 +154,7 @@ Decision Rules
    - Ancient artifacts, excavation, early human tools, or material evidence about past societies
 
 9. Assign CIENCIA if the article is genuinely about science, research, or public-interest innovation but does not fit a more specific allowed category above.
-   - This includes consequential climate, energy, materials, environment, biotech, archaeology, and cross-disciplinary discovery stories
+   - This includes consequential climate, energy, materials, environment, earth science, and cross-disciplinary discovery stories
    - It can also include broad public-interest science stories about infrastructure, mobility, or the internet when the primary value is the scientific or societal impact rather than the product/platform itself
 {editorial_rule}
 Mandatory Tie-Breaker Rules

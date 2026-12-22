@@ -58,8 +58,8 @@ class EditorialClassifier:
         valid_categories = set(allowed)
         article_text = f"TITULAR: {title}\n\nRESUMEN: {summary}\n"
         if content:
-            # Just a small snippet if available, though prompt relies mostly on core subject
-            article_text += f"\nCONTEXTO: {content[:500]}..."
+            # Give enough opening context when RSS summaries are sparse.
+            article_text += f"\nCONTEXTO: {content[:1200]}..."
 
         try:
             response = self.llm.generate_sync(
