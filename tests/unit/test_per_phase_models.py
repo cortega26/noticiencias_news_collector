@@ -1,4 +1,5 @@
 import re
+from unittest.mock import MagicMock
 
 import pytest
 from noticiencias.config_schema import OllamaConfig
@@ -122,6 +123,9 @@ def test_translation_pipeline_preserves_payload_shape_and_provenance(
     )
     agent.cache_dir = tmp_path / "cache"
     agent.cache_dir.mkdir(parents=True, exist_ok=True)
+    agent.category_resolver._classifier = MagicMock(
+        try_classify_article=MagicMock(return_value="TECNOLOGÍA")
+    )
 
     monkeypatch.setattr(agent, "_translate_scientific", lambda _: "Texto traducido")
     monkeypatch.setattr(
@@ -230,6 +234,9 @@ def test_provenance_comment_is_single_and_idempotent(monkeypatch, tmp_path):
     )
     agent.cache_dir = tmp_path / "cache"
     agent.cache_dir.mkdir(parents=True, exist_ok=True)
+    agent.category_resolver._classifier = MagicMock(
+        try_classify_article=MagicMock(return_value="TECNOLOGÍA")
+    )
 
     monkeypatch.setattr(agent, "_translate_scientific", lambda _: "Texto traducido")
     monkeypatch.setattr(
