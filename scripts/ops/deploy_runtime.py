@@ -35,7 +35,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-DEFAULT_ROOT = Path.home() / "VS_Code_Projects/_deploy/noticiencias_news_collector"
+DEFAULT_ROOT = (
+    Path.home()
+    / "VS_Code_Projects/products/noticiencias/_deploy/noticiencias_news_collector"
+)
 DEFAULT_UNITS_DIR = Path.home() / ".config/systemd/user"
 UNIT_SOURCE_DIR = "config/systemd"
 ADMIN_UNIT = "noticiencias-admin.service"

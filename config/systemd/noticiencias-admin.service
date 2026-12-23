@@ -9,7 +9,7 @@ Type=simple
 # scripts/ops/deploy_runtime.sh advances. Never the canonical checkout (it
 # carries WIP) nor a copied snapshot (it goes stale). PYTHONPATH pins the
 # code: the deploy venv has no editable install of the package.
-WorkingDirectory=%h/VS_Code_Projects/_deploy/noticiencias_news_collector
+WorkingDirectory=%h/VS_Code_Projects/products/noticiencias/_deploy/noticiencias_news_collector
 Environment=PYTHONUNBUFFERED=1
 Environment=PYTHON_BIN=.venv/bin/python
 # Fixed ports so the daily publisher finds the API at 127.0.0.1:8000.
