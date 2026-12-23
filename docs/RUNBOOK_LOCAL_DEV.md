@@ -220,8 +220,8 @@ requirement: that is the designed answer for the hosted tier, not an outage.
 unaffected. `GET /healthz` exposes `runtime_commit` (resolved once at boot
 from `.git` metadata without subprocesses, or `null` in containers without
 `.git`), and both collection and publication `WorkflowRun.run_metadata` stamp
-`runtime_commit` so operators can immediately spot `_deploy` drift against
-`origin/main` (advance `_deploy` with `make deploy-runtime ARGS=--apply`).
+`runtime_commit` so operators can immediately spot the deploy checkout (`products/noticiencias/_deploy/noticiencias_news_collector`) drift against
+`origin/main` (advance it with `make deploy-runtime ARGS=--apply`).
 Unpublish and bulk reset from the local stack (`make admin`), where
 git and the sibling `noticiencias` checkout exist; serving them from the hosted
 instance would need the operator decision recorded in plan 151 (mounted volume

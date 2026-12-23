@@ -159,7 +159,7 @@ admin-test: ## Run the Refinery admin GUI client unit tests (vitest)
 admin-lint: ## Lint the Astro admin app (prettier + eslint)
 	@cd apps/admin && npm run lint
 
-deploy-runtime: ## Advance the _deploy checkout (all systemd units run from it) to origin/main when idle; dry-run unless ARGS=--apply (plan 242)
+deploy-runtime: ## Advance the deployment checkout products/noticiencias/_deploy (all systemd units run from it) to origin/main when idle; dry-run unless ARGS=--apply (plan 242)
 	@python3 scripts/ops/deploy_runtime.py $(ARGS)
 
 webhooks-pull: bootstrap ## Replay frontend callback receipts from the hosted serving inbox into the local DB (ADR-0011). Needs BACKEND_ADMIN_URL or BACKEND_WEBHOOK_URL + ADMIN_API_KEY; extra flags via ARGS=

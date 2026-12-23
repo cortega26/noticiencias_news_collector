@@ -17,7 +17,9 @@ from scripts.ops import deploy_runtime as deploy
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 UNITS = REPO_ROOT / "config" / "systemd"
-DEPLOY_ROOT = "%h/VS_Code_Projects/_deploy/noticiencias_news_collector"
+DEPLOY_ROOT = (
+    "%h/VS_Code_Projects/products/noticiencias/_deploy/noticiencias_news_collector"
+)
 NOW = datetime(2026, 12, 6, 20, 0, tzinfo=timezone.utc)
 IDLE_API = {"publish": {"active": False}, "collect": {"active": False}}
 
@@ -55,7 +57,7 @@ def test_services_run_from_the_deploy_checkout(name):
     service = _unit(name)["Service"]
 
     assert service["WorkingDirectory"] == DEPLOY_ROOT
-    assert "products/noticiencias" not in text
+    assert "products/noticiencias/noticiencias_news_collector" not in text
     assert "noticiencias-serving-" not in text
     if name != deploy.ADMIN_UNIT:
         assert f"Environment=PYTHONPATH={DEPLOY_ROOT}" in text
