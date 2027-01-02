@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-22T16:09:27.577087+00:00",
+  "generated_at": "2027-01-01T01:17:25.967399+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -691,7 +691,7 @@
     },
     {
       "target": "deploy-runtime",
-      "description": "Advance the _deploy checkout (all systemd units run from it) to origin/main when idle; dry-run unless ARGS=--apply (plan 242)"
+      "description": "Advance the deployment checkout products/noticiencias/_deploy (all systemd units run from it) to origin/main when idle; dry-run unless ARGS=--apply (plan 242)"
     },
     {
       "target": "webhooks-pull",

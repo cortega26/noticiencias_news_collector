@@ -1,0 +1,47 @@
+{
+  "synthetic": true,
+  "cases": [
+    {
+      "id": "demo-01",
+      "split": "development",
+      "input_digest": "sha256:<digest>",
+      "study_key": "demo-study",
+      "date": "2026-12-01",
+      "discipline": "astronomía",
+      "stratum": "brief",
+      "source_ids": [
+        "demo-source"
+      ],
+      "questions": [
+        {
+          "id": "finding",
+          "expected_passages": [
+            "p1"
+          ]
+        }
+      ],
+      "stages": [
+        {
+          "stage": "extraction",
+          "chars_in": 900,
+          "chars_out": 700,
+          "tokens_in": null,
+          "tokens_out": null,
+          "model": null,
+          "retries": 0,
+          "elapsed_ms": 40,
+          "cost_usd": null,
+          "lost_passages": [
+            "p2"
+          ],
+          "status": "truncated"
+        }
+      ]
+    },
+    {
+      "id": "demo-02",
+      "split": "holdout",
+      "input_digest": "sha256:<digest>"
+    }
+  ]
+}

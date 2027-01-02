@@ -1,0 +1,135 @@
+[
+  {
+    "potential": "low",
+    "supported": [
+      "finding",
+      "limit"
+    ],
+    "missing": [],
+    "research_available": false,
+    "veto": false,
+    "expected": {
+      "action": "draft",
+      "format": "brief"
+    }
+  },
+  {
+    "potential": "low",
+    "supported": [
+      "finding",
+      "limit",
+      "method"
+    ],
+    "missing": [],
+    "research_available": false,
+    "veto": false,
+    "expected": {
+      "action": "draft",
+      "format": "news"
+    }
+  },
+  {
+    "potential": "medium",
+    "supported": [
+      "finding",
+      "limit",
+      "method",
+      "context"
+    ],
+    "missing": [],
+    "research_available": false,
+    "veto": false,
+    "expected": {
+      "action": "draft",
+      "format": "developed"
+    }
+  },
+  {
+    "potential": "high",
+    "supported": [
+      "finding",
+      "limit",
+      "method",
+      "context",
+      "mechanism",
+      "comparison"
+    ],
+    "missing": [],
+    "research_available": false,
+    "veto": false,
+    "expected": {
+      "action": "draft",
+      "format": "feature"
+    }
+  },
+  {
+    "potential": "high",
+    "supported": [
+      "finding",
+      "limit",
+      "method",
+      "context",
+      "mechanism",
+      "comparison",
+      "implications",
+      "independent"
+    ],
+    "missing": [],
+    "research_available": false,
+    "veto": false,
+    "expected": {
+      "action": "draft",
+      "format": "special"
+    }
+  },
+  {
+    "potential": "low",
+    "supported": [
+      "finding"
+    ],
+    "missing": [],
+    "research_available": false,
+    "veto": false,
+    "expected": {
+      "action": "hold",
+      "format": null
+    }
+  },
+  {
+    "potential": "high",
+    "supported": [
+      "finding",
+      "limit",
+      "method"
+    ],
+    "missing": [
+      "context"
+    ],
+    "research_available": true,
+    "veto": false,
+    "expected": {
+      "action": "research",
+      "format": null
+    }
+  },
+  {
+    "potential": "high",
+    "supported": [
+      "finding",
+      "limit",
+      "method",
+      "context",
+      "mechanism",
+      "comparison",
+      "implications",
+      "independent"
+    ],
+    "missing": [],
+    "research_available": false,
+    "veto": true,
+    "expected": {
+      "action": "hold",
+      "format": null
+    }
+  }
+]
