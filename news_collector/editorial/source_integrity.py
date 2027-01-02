@@ -28,6 +28,11 @@ from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import urlsplit
 
 from news_collector.editorial.primary_sources import DOI_RE, doi_of, normalize_doi
+from news_collector.editorial.scientific_notation import (
+    format_scientific_notation,
+    to_subscript,
+    to_superscript,
+)
 
 # A DOI is a stable identifier: it either appears in the evidence or it does
 # not. The pattern is primary_sources.DOI_RE (plan 249: one DOI extractor);
@@ -83,8 +88,13 @@ def _as_date(value: Any) -> date | None:
 
 # Inline LaTeX math delimiters in scraped arXiv/journal titles (Plan 270):
 # matches `$τ$`, `$\alpha_s$`, `$CO_2$` without touching currency like `$500`
-# or `$10 millones`.
+# or `$10 millones`. Numeric spans are only treated as math when they carry an
+# explicit script (`$10^{-5}$`), never plain currency (`$10`).
 _INLINE_LATEX_RE = re.compile(r"\$([^$\d\s][^$]{0,40})\$")
+_NUMERIC_SCRIPT_LATEX_RE = re.compile(
+    r"\$(\d+(?:[.,]\d+)?(?:[_^](?:\{[^{}]*\}|[^\s$])))\$"
+)
+_LATEX_SCRIPT_RE = re.compile(r"([_^])(?:\{([^{}]*)\}|(.))")
 _LATEX_MACROS: tuple[tuple[str, str], ...] = (
     (r"\Lambda", "Λ"),
     (r"\lambda", "λ"),
@@ -114,25 +124,35 @@ _LATEX_MACROS: tuple[tuple[str, str], ...] = (
 )
 
 
-def strip_inline_latex(text: str) -> str:
-    """Replace unrendered inline ``$...$`` LaTeX spans with plain Unicode text.
+def _latex_script(match: re.Match[str]) -> str:
+    marker = match.group(1)
+    body = match.group(2) if match.group(2) is not None else match.group(3)
+    return to_subscript(body) if marker == "_" else to_superscript(body)
 
-    Leaves currency figures (``$500``, ``$10 millones``) untouched because the
-    opening delimiter cannot be followed by a digit or whitespace.
+
+def _latex_span_to_text(match: re.Match[str]) -> str:
+    inner = match.group(1)
+    for macro, symbol in _LATEX_MACROS:
+        inner = re.sub(rf"{re.escape(macro)}(?![A-Za-z])", symbol, inner)
+    inner = re.sub(r"\\[A-Za-z]+\s*", "", inner)
+    inner = _LATEX_SCRIPT_RE.sub(_latex_script, inner)
+    inner = inner.replace("{", "").replace("}", "")
+    inner = re.sub(r"[_^]", "", inner)
+    return format_scientific_notation(inner.strip())
+
+
+def strip_inline_latex(text: str) -> str:
+    """Replace unrendered inline ``$...$`` LaTeX spans with Unicode text.
+
+    Sub/superscript scripts become Unicode characters (``$CO_2$`` → ``CO₂``,
+    ``$10^{-5}$`` → ``10⁻⁵``) instead of being flattened. Leaves currency
+    figures (``$500``, ``$10 millones``) untouched because plain numeric spans
+    are not math unless they carry an explicit script.
     """
     if not text or "$" not in text:
         return text
-
-    def _replace(match: re.Match[str]) -> str:
-        inner = match.group(1)
-        for macro, symbol in _LATEX_MACROS:
-            inner = re.sub(rf"{re.escape(macro)}(?![A-Za-z])", symbol, inner)
-        inner = re.sub(r"\\[A-Za-z]+\s*", "", inner)
-        inner = inner.replace("{", "").replace("}", "")
-        inner = re.sub(r"[_^]", "", inner)
-        return inner.strip()
-
-    return _INLINE_LATEX_RE.sub(_replace, text)
+    converted = _NUMERIC_SCRIPT_LATEX_RE.sub(_latex_span_to_text, text)
+    return _INLINE_LATEX_RE.sub(_latex_span_to_text, converted)
 
 
 @dataclass(frozen=True)
@@ -223,7 +243,7 @@ def _sanitize_source_title(item: dict[str, Any]) -> bool:
     raw_title = item.get("title")
     if not isinstance(raw_title, str):
         return False
-    clean_title = strip_inline_latex(raw_title)
+    clean_title = format_scientific_notation(strip_inline_latex(raw_title))
     if clean_title == raw_title:
         return False
     item["title"] = clean_title
@@ -326,7 +346,9 @@ def ground_sources(
     primary_added = False
     if source_url and not kept:
         entry: dict[str, Any] = {
-            "title": strip_inline_latex((source_title or source_url).strip()),
+            "title": format_scientific_notation(
+                strip_inline_latex((source_title or source_url).strip())
+            ),
             "url": source_url,
         }
         if source_publisher:
