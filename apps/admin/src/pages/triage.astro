@@ -15,16 +15,37 @@ import AdminLayout from '../layouts/AdminLayout.astro';
         <p class="data-label mt-2">
           TECLADO · J/K NAVEGAR · P PUBLICAR · R RECHAZAR · A/F AUDITORÍA · O ABRIR
         </p>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3">
           <label class="flex cursor-pointer items-center gap-2 font-mono text-xs text-ink-300">
             <input id="dry-run" type="checkbox" class="accent-amber-500" />
             simulación
           </label>
-          <button id="collect-btn" class="btn-primary" type="button"> Buscar noticias </button>
+          <button
+            id="collect-btn"
+            class="btn-primary disabled:cursor-wait"
+            type="button"
+            aria-describedby="collect-status"
+          >
+            <span
+              data-collect-spinner
+              hidden
+              aria-hidden="true"
+              class="size-3 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin"
+            ></span>
+            <span data-collect-label>Buscar noticias</span>
+          </button>
           <button id="logout-btn" class="btn-ghost" type="button">Salir</button>
         </div>
       </div>
     </header>
+
+    <div
+      id="collect-status"
+      role="status"
+      aria-live="polite"
+      class="mb-4 sr-only [overflow-wrap:anywhere] rounded-lg border border-ink-700 bg-ink-850/60 px-4 py-2.5 font-mono text-xs text-ink-200"
+    >
+    </div>
 
     <form id="publish-url-form" class="mb-4 flex items-center gap-2">
       <input
@@ -40,13 +61,6 @@ import AdminLayout from '../layouts/AdminLayout.astro';
 
     <RunActivityPanel />
 
-    <div
-      id="collect-status"
-      role="status"
-      aria-live="polite"
-      class="mb-6 hidden rounded-lg border border-ink-700 bg-ink-850/60 px-4 py-2.5 font-mono text-xs text-ink-200"
-    >
-    </div>
     <div
       id="publish-status"
       role="status"
@@ -756,17 +770,27 @@ import AdminLayout from '../layouts/AdminLayout.astro';
   // refresh the queue when it completes.
   // ------------------------------------------------------------------
 
-  const collectBtn = document.getElementById('collect-btn');
+  const collectBtn = document.querySelector<HTMLButtonElement>('#collect-btn');
   const collectStatusEl = document.getElementById('collect-status');
   const dryRunInput = document.getElementById('dry-run') as HTMLInputElement | null;
   const collectPollGuard = createCollectPollGuard();
   let collectStatusGeneration = 0;
   let pollTimer: number | undefined;
 
+  function setCollectBusy(busy: boolean) {
+    if (!collectBtn) return;
+    collectBtn.disabled = busy;
+    collectBtn.setAttribute('aria-busy', String(busy));
+    collectBtn.querySelector('[data-collect-spinner]')?.toggleAttribute('hidden', !busy);
+    const label = collectBtn.querySelector('[data-collect-label]');
+    if (label) label.textContent = busy ? 'Buscando noticias…' : 'Buscar noticias';
+    if (dryRunInput) dryRunInput.disabled = busy;
+  }
+
   function renderCollectStatus(text: string) {
     if (!collectStatusEl) return;
     collectStatusEl.textContent = text;
-    collectStatusEl.classList.remove('hidden');
+    collectStatusEl.classList.remove('sr-only');
   }
 
   function collectProgressText(runId: string, st: AdminCollectStatus): string {
@@ -798,9 +822,15 @@ import AdminLayout from '../layouts/AdminLayout.astro';
       .join(' · ');
   }
 
-  async function pollCollect(runId: string) {
+  function pollCollect(runId: string) {
     window.clearInterval(pollTimer);
     const pollRequestId = collectPollGuard.start();
+    function stopPolling() {
+      collectPollGuard.invalidate(pollRequestId);
+      window.clearInterval(pollTimer);
+      setCollectBusy(false);
+    }
+
     // A collection run writes files; with `uvicorn --reload` that can bounce
     // the API for a second or two. Tolerate a few transient failures instead
     // of abandoning a run that is still going.
@@ -816,8 +846,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
           renderCollectStatus(collectProgressText(runId, st));
           return;
         }
-        collectPollGuard.invalidate(pollRequestId);
-        window.clearInterval(pollTimer);
+        stopPolling();
         if (st.status === 'succeeded') {
           const processed =
             (st.summary?.collection_summary as Record<string, unknown> | undefined)
@@ -827,8 +856,9 @@ import AdminLayout from '../layouts/AdminLayout.astro';
           );
           const completedGeneration = collectStatusGeneration;
           setTimeout(() => {
-            if (completedGeneration === collectStatusGeneration) {
-              collectStatusEl?.classList.add('hidden');
+            if (completedGeneration === collectStatusGeneration && collectStatusEl) {
+              collectStatusEl.textContent = '';
+              collectStatusEl.classList.add('sr-only');
             }
             resetQueue('pending');
           }, 1200);
@@ -844,8 +874,8 @@ import AdminLayout from '../layouts/AdminLayout.astro';
       } catch (e) {
         if (!collectPollGuard.isCurrent(pollRequestId)) return;
         if (e instanceof Error && e.name === 'AuthError') {
-          collectPollGuard.invalidate(pollRequestId);
-          window.clearInterval(pollTimer);
+          stopPolling();
+          renderCollectStatus('Inicia sesión para consultar el estado.');
           clearToken();
           showAuthGate();
           return;
@@ -857,7 +887,7 @@ import AdminLayout from '../layouts/AdminLayout.astro';
           );
           return;
         }
-        window.clearInterval(pollTimer);
+        stopPolling();
         renderCollectStatus(`Falló la consulta de estado: ${(e as Error).message}`);
       } finally {
         collectPollGuard.finish(pollRequestId);
@@ -867,15 +897,18 @@ import AdminLayout from '../layouts/AdminLayout.astro';
 
   collectBtn?.addEventListener('click', async () => {
     collectStatusGeneration += 1;
-    collectBtn.setAttribute('disabled', 'true');
+    setCollectBusy(true);
+    renderCollectStatus('Iniciando la búsqueda de noticias…');
     try {
       const started = await startCollect(dryRunInput?.checked ?? false);
       renderCollectStatus(
         started.detail + ` (${started.run_id}) — actualizando la cola al terminar.`
       );
-      await pollCollect(started.run_id);
+      pollCollect(started.run_id);
     } catch (e) {
       if (e instanceof Error && e.name === 'AuthError') {
+        setCollectBusy(false);
+        renderCollectStatus('Inicia sesión para buscar noticias.');
         clearToken();
         showAuthGate();
         return;
@@ -886,13 +919,12 @@ import AdminLayout from '../layouts/AdminLayout.astro';
           renderCollectStatus(
             `Ya hay una recopilación en curso (${existing.run_id}) — observándola.`
           );
-          await pollCollect(existing.run_id);
+          pollCollect(existing.run_id);
           return;
         }
       }
       renderCollectStatus('No se pudo iniciar la recopilación: ' + (e as Error).message);
-    } finally {
-      collectBtn.removeAttribute('disabled');
+      setCollectBusy(false);
     }
   });
 
