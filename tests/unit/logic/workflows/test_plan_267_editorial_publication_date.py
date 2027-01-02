@@ -667,7 +667,7 @@ def test_checkpointed_waiting_for_image_park_and_resume_across_days(
                     strip_emojis=lambda text: text,
                 ),
                 critic_verdict=self.last_critic_verdict,
-            )
+            ).bind_final_review(body_audit_status="clean", source_text=evidence)
 
         def assemble_article(self, draft, *, image_url, image_alt, image_origin):
             assembled_dates.append(draft.frontmatter["date"])

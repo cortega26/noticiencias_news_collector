@@ -216,3 +216,100 @@ def test_downgrade_unattributed_certainty_respects_scoped_and_attributed_claims(
     assert result[1]["status"] == "confirmed"
     assert result[2]["status"] == "uncertain"
     assert downgraded == ["El compuesto cura la enfermedad de forma definitiva"]
+
+
+def _reviewed_draft(source_text: str) -> EditorialDraft:
+    fm = _sample_v2_frontmatter()
+    body = "Se observaron 40 ratones."
+    attestation = build_fact_check_attestation(
+        verification_status="reviewed",
+        claims=fm["fact_check"],
+        claims_checked=1,
+        body_text=body,
+        source_text=source_text,
+        body_audit_status="clean",
+    )
+    return EditorialDraft(
+        article_id="901",
+        content=body,
+        frontmatter=fm,
+        fact_check_attestation=attestation.as_dict(),
+    ).bind_final_review(body_audit_status="clean", source_text=source_text)
+
+
+def test_resealing_changed_work_does_not_restore_final_review() -> None:
+    original = _reviewed_draft("40 mice")
+    stored = EditorialDraft.model_validate_json(original.model_dump_json())
+    assert stored.matches_final_review("40 mice")
+    assert not stored.matches_final_review("41 mice")
+    assert not stored.matches_final_review("")
+    for field in ("metadata", "body", "policy", "audit", "legacy"):
+        changed = stored.model_dump(exclude={"seal"})
+        if field == "metadata":
+            changed["frontmatter"]["summary_points"][0] = "Se observaron 400 ratones."
+        elif field == "body":
+            changed["content"] += " Y otros 400."
+        elif field == "policy":
+            changed["fact_check_attestation"]["review_policy"] = "old"
+        elif field == "audit":
+            changed["fact_check_attestation"]["body_audit_status"] = "skipped"
+        else:
+            del changed["fact_check_attestation"]["metadata_sha256"]
+        assert not EditorialDraft.model_validate(changed).matches_final_review(
+            "40 mice"
+        )
+
+
+def test_checkpoint_gate_checks_full_evidence_and_rejects_stale_review(
+    tmp_path: Path,
+) -> None:
+    from news_collector.editorial.primary_sources import with_primary_evidence
+
+    engine = _minimal_engine(tmp_path)
+    primary = [{"url": "https://example.org/results", "text": "Study results. " * 100}]
+    article = {
+        "id": "901",
+        "content": "",
+        "summary": "<p>40 mice</p>",
+        "primary_evidence": primary,
+    }
+    evidence = with_primary_evidence("40 mice", primary)
+    engine._prepared_draft = _reviewed_draft(evidence)
+    run = _PublicationRun(engine, "901")
+    assert engine._enforce_fact_check_attestation_gate("901", run, article)
+    primary[0]["text"] += " Changed conclusion."
+    assert not engine._enforce_fact_check_attestation_gate("901", run, article)
+    assert engine._last_blocked_error["error_code"] == FACT_CHECK_UNVERIFIED_ERROR_CODE
+    engine.db.reject_article_editorially.assert_not_called()
+
+
+def test_manual_override_is_explicit_and_needs_full_body_review() -> None:
+    import pytest
+
+    from news_collector.editorial.fact_check_policy import (
+        build_manual_override_attestation,
+    )
+
+    draft = _reviewed_draft("40 mice")
+    manual = build_manual_override_attestation(
+        claims=draft.frontmatter["fact_check"],
+        body_text=draft.content,
+        source_text="40 mice",
+    )
+    pending = EditorialDraft.model_validate(
+        {
+            **draft.model_dump(exclude={"seal"}),
+            "fact_check_attestation": manual.as_dict(),
+        }
+    )
+    assert not pending.matches_final_review("40 mice")
+    with pytest.raises(ValueError, match="audit"):
+        pending.bind_final_review(body_audit_status="skipped")
+    with pytest.raises(ValueError, match="stale"):
+        pending.bind_final_review(body_audit_status="clean", source_text="41 mice")
+    bound = pending.bind_final_review(
+        body_audit_status="issues_found", body_findings_count=1, source_text="40 mice"
+    )
+    assert bound.fact_check_attestation["body_findings_count"] == 1
+    assert bound.matches_final_review("40 mice")
+    assert bound.fact_check_attestation["status"] == "manual_override"

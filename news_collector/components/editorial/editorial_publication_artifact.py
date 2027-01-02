@@ -35,6 +35,7 @@ from news_collector.editorial.fact_check_policy import (
     evaluate_fact_check_attestation,
     rebind_attestation_after_seal,
 )
+from news_collector.editorial.grounding import normalize_text_hygiene
 from news_collector.editorial.health_scope import is_health_scope
 from news_collector.editorial.hero_alt import resolve_hero_alt_text
 from news_collector.editorial.primary_sources import assign_source_roles
@@ -145,6 +146,7 @@ class PublicationArtifactHooks:
     normalize_frontmatter: Callable[[dict[str, Any]], dict[str, Any]]
     upsert_source_identity: Callable[[str, str | None, str | None], str]
     strip_emojis: Callable[[str], str]
+    review_final: Callable[[EditorialDraft], EditorialDraft] | None = None
 
 
 @dataclass(frozen=True)
@@ -758,8 +760,10 @@ def prepare_editorial_draft(
         )
 
         model_dict = hooks.normalize_frontmatter(model_dict)
-        content = hooks.strip_emojis(
-            hooks.upsert_source_identity(body, data.source_id, data.source_name)
+        content = normalize_text_hygiene(
+            hooks.strip_emojis(
+                hooks.upsert_source_identity(body, data.source_id, data.source_name)
+            )
         )
         sealed_attestation = rebind_attestation_after_seal(
             verified_attestation,
@@ -796,7 +800,11 @@ def assemble_editorial_draft(
     hooks: PublicationArtifactHooks,
 ) -> PublicationArtifact:
     """Apply actual media to sealed work and validate the public contract."""
-    draft.assert_sealed()
+    if not draft.matches_final_review():
+        raise GeneratedArticleValidationError(
+            "Borrador sin revisión final vigente.",
+            error_code="editorial_fact_check_unverified",
+        )
     schema_ver = draft.frontmatter.get("schema_version", 1)
     raw_fact_check = draft.frontmatter.get("fact_check")
     if (isinstance(schema_ver, int) and schema_ver >= 2) or raw_fact_check:
@@ -852,6 +860,15 @@ def assemble_editorial_draft(
     emitted_frontmatter = yaml.safe_load(
         markdown.partition("---\n")[2].partition("\n---\n")[0]
     )
+    actual = {k: v for k, v in emitted_frontmatter.items() if k not in media}
+    if (
+        actual != draft.frontmatter
+        or markdown.partition("\n---\n\n")[2] != draft.content
+    ):
+        raise GeneratedArticleValidationError(
+            "La serialización cambió el borrador ya verificado.",
+            error_code="editorial_fact_check_unverified",
+        )
     try:
         AstroPost.model_validate(emitted_frontmatter)
     except ValidationError as exc:
@@ -865,6 +882,16 @@ def run_publication_artifact_stage(
 ) -> PublicationArtifact:
     """Compatible final-artifact entry point using prepare then strict assembly."""
     draft = prepare_editorial_draft(data, hooks)
+    if hooks.review_final is None or not data.evidence_text.strip():
+        raise GeneratedArticleValidationError(
+            "Falta la revisión final con evidencia.",
+            error_code="editorial_fact_check_unverified",
+        )
+    draft = hooks.review_final(draft)
+    if not draft.matches_final_review(data.evidence_text):
+        raise GeneratedArticleValidationError(
+            "Revisión de otra evidencia.", error_code="editorial_fact_check_unverified"
+        )
     return assemble_editorial_draft(
         draft,
         image_url=data.image_url or "",

@@ -34,6 +34,18 @@ see `scripts/validate_plans_ledger.py`.
 
 ## Execution order & status
 
+### Profundidad editorial (2026-12-31)
+
+| Plan | Title | Priority | Effort | Depends on | Status |
+|------|-------|----------|--------|------------|--------|
+| 274 | [Auditoría y corpus editorial](274/spec.md) | P0 | M | — | DONE — KEEP: protocolo y corpus activos para 275–280. [Auditoría local y reserva](274/tests/results.md). Continúa 278. |
+| 275 | [Contrato y decisión de profundidad](275/spec.md) | P0 | M | 274 | TODO |
+| 276 | [Inventario de evidencia e investigación acotada](276/spec.md) | P0 | L | 275 | TODO |
+| 277 | [Plan editorial vinculado a pasajes](277/spec.md) | P0 | M | 276 | TODO |
+| 278 | [Cobertura integral antes de ampliar textos](278/spec.md) | P0 | L | 274 | PARTIAL — [Validación local](278/tests/results.md). Pendientes generación real y canary. |
+| 279 | [Redacción adaptativa en modo aislado](279/spec.md) | P0 | L | 277, 278 | TODO |
+| 280 | [Evaluación ciega y adopción progresiva](280/spec.md) | P0 | L | 279 | TODO |
+
 ### Editorial verification reliability (2026-11-03)
 
 | Plan | Title | Priority | Effort | Depends on | Status |

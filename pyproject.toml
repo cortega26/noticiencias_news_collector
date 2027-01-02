@@ -221,6 +221,7 @@ pytest_add_cli_args_test_selection = [
     "tests/unit/collectors/test_rss_collector.py",
     "tests/unit/collectors/test_rss_collector_coverage_101.py",
     "tests/unit/editorial/test_body_claim_audit.py",
+    "tests/unit/editorial/test_plan278_coverage.py",
     "tests/unit/editorial/test_category_resolver.py",
     "tests/unit/editorial/test_classifier.py",
     "tests/unit/editorial/test_editorial_publication_artifact.py",
@@ -238,6 +239,7 @@ pytest_add_cli_args_test_selection = [
     "tests/unit/observability/test_llm_run_report_shapes.py",
     "tests/unit/test_canonical_url_identity.py",
     "tests/unit/utils/test_url_canonicalizer_table.py",
+    "tests/unit/utils/test_public_url.py",
     "tests/validation/test_validator.py",
 ]
 pytest_add_cli_args = [

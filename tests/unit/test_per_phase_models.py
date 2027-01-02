@@ -96,6 +96,19 @@ def test_invalid_stage_override_fails_fast(monkeypatch):
     assert "Use '<model>:<tag>'" in message
 
 
+def _verification_prompts(self):
+    return {
+        "fact_check_verification": {"system": "Verify claims."},
+        "fact_check_body_audit": {"system": "Audit the entire draft."},
+    }
+
+
+def _verify(prompt, system):
+    if "Audit the entire draft." in system:
+        return {"overall_status": "clean", "material_findings": []}
+    return {"status": "confirmed"}
+
+
 def test_translation_pipeline_preserves_payload_shape_and_provenance(
     monkeypatch, tmp_path
 ):
@@ -111,7 +124,7 @@ def test_translation_pipeline_preserves_payload_shape_and_provenance(
     )
     monkeypatch.setattr(
         "news_collector.components.editorial.ai_editor.EditorAgent._load_prompts",
-        lambda self: {"fact_check_verification": {"system": "Verify claims."}},
+        _verification_prompts,
     )
 
     agent = EditorAgent(
@@ -185,7 +198,7 @@ def test_translation_pipeline_preserves_payload_shape_and_provenance(
     monkeypatch.setattr(
         agent,
         "_send_fact_check_prompt",
-        lambda *args, **kwargs: {"status": "confirmed"},
+        _verify,
     )
 
     article = {
@@ -222,7 +235,7 @@ def test_provenance_comment_is_single_and_idempotent(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(
         "news_collector.components.editorial.ai_editor.EditorAgent._load_prompts",
-        lambda self: {"fact_check_verification": {"system": "Verify claims."}},
+        _verification_prompts,
     )
 
     agent = EditorAgent(
@@ -297,7 +310,7 @@ def test_provenance_comment_is_single_and_idempotent(monkeypatch, tmp_path):
     monkeypatch.setattr(
         agent,
         "_send_fact_check_prompt",
-        lambda *args, **kwargs: {"status": "confirmed"},
+        _verify,
     )
 
     article = {

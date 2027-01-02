@@ -319,6 +319,15 @@ excluding image fields. Media-only resolution reuses validated work without
 repeating editorial LLM calls; changed editorial inputs require preparation
 again. A rejected sibling can retain a typed outcome without a draft.
 
+Plan 278 adds a final-review policy version to this fingerprint. The sealed
+attestation binds the final body and all non-media frontmatter, article and
+source identity, and the exact cleaned evidence with primary material.
+Refinery checks the source digest again before media resolution. A changed
+policy requires preparation again. Missing or inconsistent proof blocks
+publication with retryable `editorial_fact_check_unverified`. A manual
+claim override remains explicitly labeled and requires a final body audit.
+Integrity checks detect changed inputs and do not establish factual truth.
+
 Image briefs retain their existing statuses. An accessible URL or local path
 alone does not establish redistribution rights. Staged-asset readiness requires
 a valid decoded asset, matching asset evidence and approved provenance

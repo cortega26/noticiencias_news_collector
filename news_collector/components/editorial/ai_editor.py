@@ -2,6 +2,7 @@ import json
 import os
 import re
 import time
+from copy import copy
 from datetime import date as dt_date
 from datetime import datetime as dt_datetime
 from pathlib import Path
@@ -92,7 +93,9 @@ from news_collector.components.editorial.markdown_validation import (  # noqa: F
 from news_collector.contracts.editorial_draft import EditorialDraft
 from news_collector.editorial.body_claim_audit import (
     BodyClaimAuditResult,
+    audit_blocks,
     build_body_audit_draft_block,
+    merge_audits,
     parse_body_audit_response,
 )
 from news_collector.editorial.category_resolver import EditorialCategoryResolver
@@ -109,7 +112,6 @@ from news_collector.editorial.evidence_gate import UnsupportedSpecific
 from news_collector.editorial.fact_check_policy import (
     FACT_CHECK_SOURCE_MAX_CHARS,
     FACT_CHECK_UNVERIFIED_ERROR_CODE,
-    budget_verification_source,
     build_fact_check_attestation,
     effective_is_summary,
 )
@@ -172,19 +174,77 @@ _FACT_CHECK_STATUSES = ("confirmed", "uncertain", "disputed")
 
 
 def _source_for_verification(source_content: str | None) -> str:
-    """Hierarchy-preserving source for the verifier, budgeted at 40k chars."""
-    result = budget_verification_source(
-        source_content, max_chars=FACT_CHECK_SOURCE_MAX_CHARS
-    )
-    if result.truncated:
-        logger.warning(
-            "Fact-check source budgeted: {} chars > {} (sections_dropped={}); "
-            "preserving primary/hydrated sections first.",
-            result.original_chars,
-            FACT_CHECK_SOURCE_MAX_CHARS,
-            result.sections_dropped,
+    """Never substitute sampled evidence for a required check."""
+    if len(source_content or "") > FACT_CHECK_SOURCE_MAX_CHARS:
+        raise GeneratedArticleValidationError(
+            "La evidencia completa excede el presupuesto de verificación.",
+            error_code=FACT_CHECK_UNVERIFIED_ERROR_CODE,
         )
-    return result.text
+    return source_content or ""
+
+
+def _verification_fits(provider: Any, size: int) -> bool:
+    """Conservative UTF-8 byte bound, reserving output and message framing."""
+    from news_collector.infrastructure.llm.attempts import provider_name
+
+    name = provider_name(provider)
+    model = str(getattr(provider, "model", ""))
+    context = getattr(provider, "num_ctx", None)
+    if not isinstance(context, int):
+        # Operational ceilings for the configured verifier routes. Unknown
+        # remote models require an explicit window rather than inherited limits.
+        if (
+            name == "gemini"
+            and model in {"gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash"}
+            or name in {"cloudflare", "groq"}
+            and model in {"openai/gpt-oss-120b", "@cf/openai/gpt-oss-120b"}
+            or name == "nvidia"
+            and model == "nvidia/nemotron-3-ultra-550b-a55b"
+        ):
+            context = 128_000
+        else:
+            return False
+    output = getattr(provider, "max_tokens", None)
+    if not isinstance(output, int):
+        output = 16384 if name == "gemini" else 4096
+    return output > 0 and size + output + 1024 <= context
+
+
+def _budgeted_route(chain: Any, prompt: str, system: str, *, local_output: int) -> Any:
+    """Build a per-request route. Never let fallback undo a capacity exclusion."""
+    from news_collector.infrastructure.llm.attempts import provider_name
+    from news_collector.infrastructure.llm.factory import FallbackProvider
+
+    size = len(prompt.encode()) + len(system.encode())
+    routes = chain.providers if isinstance(chain, FallbackProvider) else [chain]
+    allowed = []
+    for route in routes:
+        if provider_name(route) == "groq" and size > GROQ_FACT_CHECK_SAFE_MAX_CHARS:
+            continue
+        if isinstance(route, OllamaProvider):
+            route = copy(route)
+            route.max_tokens = local_output
+        if _verification_fits(route, size):
+            allowed.append(route)
+    if not allowed:
+        raise GeneratedArticleValidationError(
+            "Ningún modelo admite el mensaje completo y su salida.",
+            error_code=FACT_CHECK_UNVERIFIED_ERROR_CODE,
+        )
+    if isinstance(chain, FallbackProvider):
+        selected = copy(chain)
+        selected.providers = allowed
+        return selected
+    return allowed[0]
+
+
+def _checked_quotes(body: str) -> list[str]:
+    try:
+        return extract_quotes(body)
+    except ValueError as exc:
+        raise GeneratedArticleValidationError(
+            "Cita sin delimitar", error_code="editorial_quotes_unverified"
+        ) from exc
 
 
 def _raw_fact_check_verdicts(result: Any, ids: list[str]) -> list[Any] | str:
@@ -1056,11 +1116,21 @@ class EditorAgent:
             raise
 
     def _send_prompt(
-        self, prompt: str, system: str | None = None, model: str | None = None
+        self,
+        prompt: str,
+        system: str | None = None,
+        model: str | None = None,
+        *,
+        repair: bool = False,
     ) -> str:
         """Helper to send prompt with streaming handling."""
+        provider = (
+            _budgeted_route(self.provider, prompt, system or "", local_output=8192)
+            if repair
+            else self.provider
+        )
         return self._send_prompt_with_provider(
-            self.provider, prompt, system=system, model=model
+            provider, prompt, system=system, model=model
         )
 
     def _send_stage_prompt(
@@ -2046,9 +2116,8 @@ class EditorAgent:
                 dumped.pop(opt_key, None)
         return dumped
 
-    def _record_fact_check_provider_info(self) -> dict[str, Any]:
+    def _record_fact_check_provider_info(self, provider: Any) -> dict[str, Any]:
         """Capture effective provider/model provenance for Stage 7."""
-        provider = getattr(self, "fact_check_provider", None)
         used_provider = getattr(provider, "last_provider_name", "") or ""
         used_model = getattr(provider, "last_model_name", "") or ""
         failover_index = getattr(provider, "last_failover_index", None)
@@ -2089,23 +2158,16 @@ class EditorAgent:
         without disabling the surrounding verification loop, overwrite rule,
         or gate logic.
         """
-        from news_collector.infrastructure.llm.factory import FallbackProvider
-
-        kwargs: dict[str, Any] = {
-            "system": system,
-            "json_mode": True,
-            "model": self.fact_check_model,
-        }
-        if (
-            isinstance(self.fact_check_provider, FallbackProvider)
-            and len(prompt) + len(system) > GROQ_FACT_CHECK_SAFE_MAX_CHARS
-        ):
-            kwargs["skip_providers"] = frozenset({"groq"})
-        response = self.fact_check_provider.generate_sync(prompt, **kwargs)
-        self._record_fact_check_provider_info()
+        chain = _budgeted_route(
+            self.fact_check_provider, prompt, system, local_output=4096
+        )
+        response = chain.generate_sync(
+            prompt, system=system, json_mode=True, model=self.fact_check_model
+        )
+        self._record_fact_check_provider_info(chain)
         if isinstance(response, dict):
             return response
-        parsed: dict[str, Any] = self.fact_check_provider._extract_json(str(response))
+        parsed: dict[str, Any] = chain._extract_json(str(response))
         return parsed
 
     def _verify_fact_check_claims(
@@ -2324,53 +2386,57 @@ class EditorAgent:
         """Plan 265 / 212 Phase 4: audit full draft (body + headlines + metadata)
         against the budgeted source on the independent verifier."""
         system_prompt = self.prompts.get("fact_check_body_audit", {}).get("system", "")
-        if not system_prompt:
-            skipped = BodyClaimAuditResult(status="skipped")
-            self.last_body_claim_audit = skipped.as_dict()
-            return skipped
-        if not (source_content or "").strip():
-            empty_res = BodyClaimAuditResult(
-                status="unverified", issues=("Contenido fuente vacío",)
+
+        def review(text: str, scope: str) -> BodyClaimAuditResult:
+            draft = build_body_audit_draft_block(
+                text, article.headlines, article.enrichment_fields
             )
-            self.last_body_claim_audit = empty_res.as_dict()
-            return empty_res
-        is_summary = effective_is_summary(content_mode, primary_evidence)
-        draft_block = build_body_audit_draft_block(
-            article.content, article.headlines, article.enrichment_fields
-        )
-        source_text = _source_for_verification(source_content)
-        ref_date = str(reference_date or "").strip()
-        date_section = (
-            f"## Fecha de referencia editorial\n\n{ref_date}\n\n" if ref_date else ""
-        )
-        context = (
-            f"{date_section}"
-            "## Borrador completo a auditar (en español)\n\n"
-            f"{_format_untrusted_block(draft_block, 'BORRADOR_NO_CONFIABLE')}\n\n"
-            "## Evidencia fuente original"
-            f"{' (ES UN RESUMEN, no el artículo completo)' if is_summary else ''}"
-            "\n\n"
-            f"{_format_untrusted_block(source_text, 'FUENTE_NO_CONFIABLE')}"
-        )
+            date_section = (
+                f"## Fecha de referencia editorial\n\n{reference_date}\n\n"
+                if reference_date
+                else ""
+            )
+            summary = effective_is_summary(content_mode, primary_evidence)
+            prompt = (
+                f"{date_section}## Borrador completo a auditar (en español)\n\n"
+                f"{scope}\n{_format_untrusted_block(draft,'BORRADOR_NO_CONFIABLE')}\n\n"
+                "## Evidencia fuente original"
+                f"{' (ES UN RESUMEN, no el artículo completo)' if summary else ''}\n\n"
+                f"{_format_untrusted_block(_source_for_verification(source_content),'FUENTE_NO_CONFIABLE')}"
+            )
+            return parse_body_audit_response(
+                self._send_fact_check_prompt(
+                    prompt, _system_with_untrusted_data_policy(system_prompt)
+                )
+            )
+
         try:
-            raw = self._send_fact_check_prompt(
-                context, _system_with_untrusted_data_policy(system_prompt)
-            )
+            if not system_prompt or not (source_content or "").strip():
+                raise ValueError("Falta la instrucción o la evidencia de auditoría")
+            body = article.content
+            blocks = audit_blocks(body)
+            rows = []
+            for block in blocks:
+                scope = f"Revisión {block.revision} [{block.start},{block.end})"
+                verdict = review(body[block.start : block.end], scope)
+                rows.append((block, verdict))
+                if verdict.status == "unverified":
+                    break
+            cross = None
+            if (
+                len(blocks) > 1
+                and len(rows) == len(blocks)
+                and rows[-1][1].status != "unverified"
+            ):
+                cross = review(
+                    body,
+                    "Revisión global: contrasta apertura, cierre y contradicciones entre secciones.",
+                )
+            parsed = merge_audits(body, rows, cross)
         except Exception as exc:
             logger.error("Body claim audit failed: {}", exc)
-            failed = BodyClaimAuditResult(
-                status="unverified", issues=(type(exc).__name__,)
-            )
-            self.last_body_claim_audit = failed.as_dict()
-            return failed
-        parsed = parse_body_audit_response(raw)
+            parsed = BodyClaimAuditResult("unverified", issues=(type(exc).__name__,))
         self.last_body_claim_audit = parsed.as_dict()
-        if parsed.blocking_findings:
-            logger.warning(
-                "Body claim audit detected {} blocking contradiction(s): {}",
-                len(parsed.blocking_findings),
-                [f.claim[:80] for f in parsed.blocking_findings],
-            )
         return parsed
 
     @staticmethod
@@ -2486,6 +2552,7 @@ class EditorAgent:
                 prompt,
                 system=_system_with_untrusted_data_policy(system_prompt),
                 model=self.editor_model,
+                repair=True,
             )
         )
         if not _extract_publishable_body(corrected or ""):
@@ -2544,6 +2611,7 @@ class EditorAgent:
                 prompt,
                 system=_system_with_untrusted_data_policy(system_prompt),
                 model=self.editor_model,
+                repair=True,
             )
         )
         if not _extract_publishable_body(repaired or ""):
@@ -2566,16 +2634,22 @@ class EditorAgent:
         *,
         quotes: list[str] | None = None,
     ) -> list[QuoteVerdict]:
-        found_quotes = extract_quotes(body) if quotes is None else quotes
+        found_quotes = _checked_quotes(body) if quotes is None else quotes
         if not found_quotes:
             return []
         try:
             budgeted_evidence = _source_for_verification(evidence)
-            response = self._send_fact_check_prompt(
-                build_quote_prompt(found_quotes, budgeted_evidence),
-                _system_with_untrusted_data_policy(QUOTE_SYSTEM_PROMPT),
-            )
-            return unsupported_quotes(parse_quote_verdicts(response, found_quotes))
+            unsupported = []
+            for offset in range(0, len(found_quotes), 12):
+                batch = found_quotes[offset : offset + 12]
+                response = self._send_fact_check_prompt(
+                    build_quote_prompt(batch, budgeted_evidence),
+                    _system_with_untrusted_data_policy(QUOTE_SYSTEM_PROMPT),
+                )
+                unsupported.extend(
+                    unsupported_quotes(parse_quote_verdicts(response, batch))
+                )
+            return unsupported
         except Exception as exc:  # noqa: BLE001 - unverified quotes never publish
             raise GeneratedArticleValidationError(
                 f"No se pudieron verificar las citas textuales: {exc}",
@@ -2590,7 +2664,7 @@ class EditorAgent:
         rederive: Callable[[str], DerivedArticle],
     ) -> DerivedArticle:
         """Plan 230 / 265: every direct quote must be in the evidence it came from."""
-        quotes = extract_quotes(derived.content)
+        quotes = _checked_quotes(derived.content)
         check: dict[str, Any] = {"checked": len(quotes), "repaired": False}
         self.last_quote_check = check
         if not quotes:
@@ -2692,29 +2766,7 @@ class EditorAgent:
             logger.error("Batched fact-check residual check failed: {}", exc)
             return {claim.label: None for claim in claims}
 
-        if not isinstance(result, dict):
-            return {claim.label: None for claim in claims}
-        # Single-claim compatibility with flat {"still_asserted": bool} shape.
-        if len(claims) == 1 and "results" not in result and "still_asserted" in result:
-            val = result.get("still_asserted")
-            return {claims[0].label: val if isinstance(val, bool) else None}
-        raw_results = result.get("results")
-        if not isinstance(raw_results, list):
-            return {claim.label: None for claim in claims}
-        by_id: dict[str, bool] = {}
-        seen: dict[str, int] = {}
-        for row in raw_results:
-            if not isinstance(row, dict):
-                continue
-            cid = str(row.get("id") or "").strip()
-            val = row.get("still_asserted")
-            seen[cid] = seen.get(cid, 0) + 1
-            if cid and isinstance(val, bool):
-                by_id[cid] = val
-        return {
-            claim.label: (by_id.get(cid) if seen.get(cid) == 1 else None)
-            for cid, claim in zip(ids, claims, strict=True)
-        }
+        return self._parse_batch_bool_verdicts(result, ids, claims, "still_asserted")
 
     @staticmethod
     def _parse_batch_bool_verdicts(
@@ -4166,8 +4218,65 @@ class EditorAgent:
                 + "`\n\nRevisión humana final: PENDIENTE. No se ha atribuido revisión a ninguna persona."
             ),
         )
+        prepared = self._review_sealed_draft(
+            prepared, content, content_mode, primary_evidence, override_date
+        )
+        self.last_fact_check_attestation = prepared.fact_check_attestation
         self.last_review_notes = prepared.grounding_notes
         return prepared
+
+    def _review_sealed_draft(
+        self,
+        draft: EditorialDraft,
+        evidence: str,
+        mode: str,
+        primary: Any,
+        date: str | None,
+    ) -> EditorialDraft:
+        """Recheck the actual publishable revision after all integrity edits."""
+        meta = dict(draft.frontmatter)
+        variants = meta.get("headlines_variants") or {}
+        headlines = {
+            "direct": meta["title"],
+            "excerpt": meta.get("excerpt"),
+            **variants,
+        }
+        # Panel labels are excluded from the presence check but belong to the
+        # final audit, including any upstream overrides and status downgrades.
+        meta["final_panel"] = meta.get("fact_check")
+        candidate = DerivedArticle(draft.content, headlines, meta)
+        audit = self._audit_body_claims(
+            candidate,
+            evidence,
+            content_mode=mode,
+            primary_evidence=primary,
+            reference_date=date,
+        )
+        if audit.status not in {"clean", "issues_found"} or audit.blocking_findings:
+            raise GeneratedArticleValidationError(
+                "La revisión global final no acredita el borrador.",
+                error_code=FACT_CHECK_UNVERIFIED_ERROR_CODE,
+            )
+
+        def quoted_values(value: Any) -> list[str]:
+            if isinstance(value, dict):
+                return quoted_values(list(value.values()))
+            if isinstance(value, list):
+                return [q for item in value for q in quoted_values(item)]
+            return _checked_quotes(value) if isinstance(value, str) else []
+
+        quotes = quoted_values([draft.content, draft.frontmatter])
+        if self._unsupported_quotes(draft.content, evidence, quotes=quotes):
+            raise GeneratedArticleValidationError(
+                "Citas sin respaldo en la revisión final.",
+                error_code="editorial_quotes_unverified",
+            )
+        return draft.bind_final_review(
+            body_audit_status=audit.status,
+            body_findings_count=len(audit.findings),
+            source_text=evidence,
+            quotes_checked=len(quotes),
+        )
 
     def assemble_article(
         self,

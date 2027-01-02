@@ -94,6 +94,7 @@ def pipeline_agent(tmp_path, monkeypatch):
             "headline",
             "enrichment",
             "fact_check_verification",
+            "fact_check_body_audit",
         )
     }
     calls = []
@@ -141,9 +142,13 @@ def pipeline_agent(tmp_path, monkeypatch):
         raise AssertionError(f"Unexpected LLM stage: {system}")
 
     monkeypatch.setattr(agent, "_send_prompt", llm_response)
-    monkeypatch.setattr(
-        agent, "_send_fact_check_prompt", lambda *a, **k: {"status": "confirmed"}
-    )
+
+    def verify(prompt, system):
+        if "STAGE_fact_check_body_audit" in system:
+            return {"overall_status": "clean", "material_findings": []}
+        return {"status": "confirmed"}
+
+    monkeypatch.setattr(agent, "_send_fact_check_prompt", verify)
     return agent, calls
 
 
@@ -252,3 +257,19 @@ def test_disabled_technical_review_cannot_create_success_checkpoint(
     ).exists()
     assert agent.last_technical_verdict["verification_status"] == "unverified"
     assert "Revisión técnica" in draft.grounding_notes
+
+
+def test_editor_rejects_pre_coverage_checkpoint_even_when_resealed(
+    tmp_path, monkeypatch
+):
+    agent, _ = pipeline_agent(tmp_path, monkeypatch)
+    draft = agent.prepare_article(raw_article(), override_date="2026-03-02")
+    data = draft.model_dump(exclude={"seal"})
+    del data["fact_check_attestation"]["review_policy"]
+    with pytest.raises(ValueError, match="revisión final"):
+        agent.assemble_article(
+            EditorialDraft.model_validate(data),
+            "/images/roots.webp",
+            "Raíces",
+            "original",
+        )

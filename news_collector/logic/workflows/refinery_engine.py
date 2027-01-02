@@ -39,13 +39,14 @@ from typing import Any, Callable, Dict, List, Optional, cast
 
 from news_collector.components.editorial.ai_editor import EditorAgent
 from news_collector.components.editorial.auditor import EditorialAuditor
+from news_collector.components.editorial.editorial_input import EditorialInput
 from news_collector.components.editorial.fact_check_correction import (
     UNPUBLISHABLE_ERROR_CODE,
 )
 from news_collector.components.publishing import GitHubPublisher
 from news_collector.contracts import PublicationAttemptStageResult
 from news_collector.contracts.admin import AdminRunProgress
-from news_collector.contracts.editorial_draft import EditorialDraft
+from news_collector.contracts.editorial_draft import FINAL_REVIEW_POLICY, EditorialDraft
 from news_collector.contracts.publication_checkpoint import (
     CheckpointIdentity,
     PublicationCheckpoint,
@@ -56,7 +57,11 @@ from news_collector.editorial.evidence_gate import (
     GATE_ERROR_CODE as EVIDENCE_GATE_ERROR_CODE,
 )
 from news_collector.editorial.evidence_gate import evaluate_evidence_gate
-from news_collector.editorial.fact_check_policy import evaluate_fact_check_attestation
+from news_collector.editorial.fact_check_policy import (
+    FACT_CHECK_UNVERIFIED_ERROR_CODE,
+    FactCheckGateDecision,
+    evaluate_fact_check_attestation,
+)
 from news_collector.editorial.grounding import (
     build_source_text,
     check_grounding,
@@ -65,7 +70,10 @@ from news_collector.editorial.grounding import (
 )
 from news_collector.editorial.health_claims import find_guarantee_language
 from news_collector.editorial.multi_source import select_corroborating_sources
-from news_collector.editorial.primary_sources import screen_blocks
+from news_collector.editorial.primary_sources import (
+    screen_blocks,
+    with_primary_evidence,
+)
 from news_collector.editorial.readability import analyze_body_readability
 from news_collector.editorial.substance_gate import (
     ARTICLE_SUBSTANCE_ERROR_CODE,
@@ -114,6 +122,7 @@ from news_collector.storage.publication_checkpoint_repository import (
     PublicationCheckpointRepository,
 )
 from news_collector.utils.logger import get_logger
+from news_collector.utils.text_cleaner import clean_html
 from news_collector.utils.url_canonicalizer import article_public_url
 
 if "TYPE_CHECKING":
@@ -719,6 +728,7 @@ class RefineryEngine:
         # Only explicit editorial inputs enter the fingerprint: never credentials.
         return {
             "policy": vars(self.policy),
+            "final_review_policy": FINAL_REVIEW_POLICY,
             "limits": {
                 name: getattr(self.editor, name, None)
                 for name in ("min_content_length", "max_headline_retries")
@@ -887,7 +897,6 @@ class RefineryEngine:
             image_alt=article.get("image_alt"),
             image_origin=article.get("image_origin"),
         )
-        refined_content, _ = repair_text_hygiene(refined_content)
         success = self._publish_to_target_repo(
             target_repo_obj=target_repo_obj,
             target_dir=target_dir,
@@ -1339,7 +1348,11 @@ class RefineryEngine:
         # body): the model habitually emits U+202F before units and U+2011 in
         # compounds. Pure string replacement; recorded only when it changed
         # something so clean runs stay quiet.
-        if isinstance(refined_content, str):
+        # Sealed work cannot be edited between the final review and publication.
+        sealed = isinstance(
+            getattr(self, "_prepared_draft", None), EditorialDraft
+        ) or isinstance(getattr(self.editor, "last_fact_check_attestation", None), dict)
+        if isinstance(refined_content, str) and not sealed:
             refined_content, repaired_chars = repair_text_hygiene(refined_content)
             if repaired_chars:
                 logger.info(f"Text hygiene: repaired {repaired_chars} special chars.")
@@ -1559,7 +1572,7 @@ class RefineryEngine:
 
         # Plan 265 / 209: enforce sealed fact-check attestation on BOTH fresh and
         # resumed checkpointed drafts before image work, branch, commit or PR.
-        if not self._enforce_fact_check_attestation_gate(article_id, run):
+        if not self._enforce_fact_check_attestation_gate(article_id, run, article):
             return False
         # Plan 212: every path to the frontend (fresh draft or resumed
         # checkpoint) passes here, before any branch, commit or PR exists.
@@ -1780,23 +1793,30 @@ class RefineryEngine:
         run.persist_attempt(False)
 
     def _enforce_fact_check_attestation_gate(
-        self, article_id: str, run: "_PublicationRun"
+        self, article_id: str, run: "_PublicationRun", article: dict
     ) -> bool:
         """Fail-closed check of the sealed draft's Stage 7 attestation (Plan 265 / 209)."""
         draft = getattr(self, "_prepared_draft", None)
         if not isinstance(draft, EditorialDraft):
             return True
-        schema_ver = draft.frontmatter.get("schema_version", 1)
         raw_fc = draft.frontmatter.get("fact_check")
-        if not ((isinstance(schema_ver, int) and schema_ver >= 2) or raw_fc):
-            return True
         decision = evaluate_fact_check_attestation(
             draft.fact_check_attestation,
             final_claims=raw_fc if isinstance(raw_fc, list) else None,
             body_text=draft.content,
         )
         if decision.ok:
-            return True
+            source = EditorialInput.from_raw(article, article_id)
+            evidence = with_primary_evidence(
+                clean_html(source.content), article.get("primary_evidence")
+            )
+            if draft.article_id == article_id and draft.matches_final_review(evidence):
+                return True
+            decision = FactCheckGateDecision(
+                ok=False,
+                error_code=FACT_CHECK_UNVERIFIED_ERROR_CODE,
+                reason="El borrador, la evidencia o la política difieren de la revisión final.",
+            )
         logger.warning(
             f"Blocked before publish ({decision.error_code}) for {article_id}: "
             f"{decision.reason}"
