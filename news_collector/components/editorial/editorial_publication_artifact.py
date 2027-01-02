@@ -39,6 +39,7 @@ from news_collector.editorial.grounding import normalize_text_hygiene
 from news_collector.editorial.health_scope import is_health_scope
 from news_collector.editorial.hero_alt import resolve_hero_alt_text
 from news_collector.editorial.primary_sources import assign_source_roles
+from news_collector.editorial.scientific_notation import format_scientific_notation
 from news_collector.editorial.source_integrity import (
     downgrade_unattributed_certainty,
     find_name_inconsistencies,
@@ -485,7 +486,59 @@ def _sanitize_body(final_content: str) -> tuple[str, list[str]]:
     body, loose_headline = strip_leading_headline_line(body)
     if loose_headline:
         notes.append(f"Se quitó una línea de titular suelta: {loose_headline!r}")
+    formatted = format_scientific_notation(body)
+    if formatted != body:
+        body = formatted
+        notes.append("Se normalizó notación científica en el cuerpo.")
     return body, notes
+
+
+# Reader-facing frontmatter fields eligible for scientific notation formatting.
+# Tags, categories, dates, slugs, URLs and identity fields are never touched.
+_SCIENTIFIC_TEXT_FIELDS = (
+    "title",
+    "excerpt",
+    "headlines_variants",
+    "summary_points",
+    "glossary",
+    "fact_check",
+    "why_it_matters",
+    "uncertainty_note",
+    "evidence_detail",
+    "known_points",
+    "open_questions",
+    "sources",
+)
+_SCIENTIFIC_PROTECTED_KEYS = frozenset({"url", "doi", "source_url"})
+
+
+def _format_scientific_value(value: Any) -> Any:
+    if isinstance(value, str):
+        return format_scientific_notation(value)
+    if isinstance(value, list):
+        return [_format_scientific_value(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: (
+                item
+                if key in _SCIENTIFIC_PROTECTED_KEYS
+                else _format_scientific_value(item)
+            )
+            for key, item in value.items()
+        }
+    return value
+
+
+def _format_scientific_fields(model_dict: dict[str, Any]) -> list[str]:
+    changed: list[str] = []
+    for key in _SCIENTIFIC_TEXT_FIELDS:
+        if key not in model_dict:
+            continue
+        formatted = _format_scientific_value(model_dict[key])
+        if formatted != model_dict[key]:
+            model_dict[key] = formatted
+            changed.append(key)
+    return changed
 
 
 def _reader_facing_strings(model_dict: dict[str, Any]) -> list[str]:
@@ -758,6 +811,14 @@ def prepare_editorial_draft(
             ),
             data=data,
         )
+        scientific_fields = _format_scientific_fields(model_dict)
+        if scientific_fields:
+            note = "Se normalizó notación científica en: " + ", ".join(
+                scientific_fields
+            )
+            grounding_notes = (
+                f"{grounding_notes}\n{note}".strip() if grounding_notes else note
+            )
 
         model_dict = hooks.normalize_frontmatter(model_dict)
         content = normalize_text_hygiene(
@@ -824,6 +885,8 @@ def assemble_editorial_draft(
             error_code="image_required",
         )
     resolved_alt = resolve_hero_alt_text(image_alt, str(draft.frontmatter["title"]))
+    if resolved_alt:
+        resolved_alt = format_scientific_notation(resolved_alt)
     if resolved_alt and resolved_alt != (image_alt or "").strip():
         logger.info("Hero alt recomputed with the Spanish headline.")
     if resolved_alt and image_origin == "ai_generated":

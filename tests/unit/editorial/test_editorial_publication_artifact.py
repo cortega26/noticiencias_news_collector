@@ -601,5 +601,83 @@ def test_publication_artifact_sanitizes_inline_latex_in_title_and_excerpt() -> N
     )
     assert (
         result.frontmatter["excerpt"]
-        == "Un análisis de CO2 y un coste de $10 millones en observatorios."
+        == "Un análisis de CO₂ y un coste de $10 millones en observatorios."
     )
+
+
+def test_publication_artifact_normalizes_scientific_notation_across_fields() -> None:
+    claims = [
+        {
+            "label": "El CO2 y el N2O impulsan el efecto invernadero",
+            "status": "confirmed",
+        }
+    ]
+    enrichment = {
+        "summary_points": [
+            "El H2O y el CO2 regulan el clima",
+            "Los flujos se midieron en 10 m3 y 5 m2",
+        ],
+        "glossary": [
+            {
+                "term": "Óxido nitroso (N2O)",
+                "definition": "Gas de efecto invernadero distinto del CO2.",
+            }
+        ],
+        "fact_check": claims,
+        "why_it_matters": ["Reducir el CO2 y el N2O es urgente."],
+        "confidence": "Alta — metodología sólida.",
+        "sources": [
+            {
+                "title": "N2O and CO2 fluxes in coastal sediments",
+                "url": "https://example.com/N2O-CO2",
+                "publisher": "Revista",
+            }
+        ],
+    }
+    result = run_publication_artifact_stage(
+        _input(
+            headlines={
+                "direct": "El N2O y el CO2 calientan el planeta",
+                "excerpt": "Un estudio mide H2O, N2O y CO2 a 10^-5 de precisión.",
+                "question": "¿Cuánto pesa el N2O frente al CO2?",
+                "benefit": "Entender el N2O y el CO2",
+                "tags": ["ciencia"],
+            },
+            enrichment_fields=enrichment,
+            evidence_text="Fuente https://example.com/N2O-CO2",
+            verified_fact_check=claims,
+            final_content=(
+                "## Cuerpo\n\nEl N2O y el CO2 suben; el límite es 10^-5.\n\n"
+                "Ver [detalle](https://example.com/CO2) y https://example.com/N2O.\n\n"
+                "```\nN2O\n```\n\n<!-- CO2 -->"
+            ),
+            image_alt="Gráfico de N2O y CO2",
+        ),
+        _hooks(),
+    )
+
+    fm = result.frontmatter
+    assert fm["title"] == "El N₂O y el CO₂ calientan el planeta"
+    assert fm["excerpt"] == ("Un estudio mide H₂O, N₂O y CO₂ a 10⁻⁵ de precisión.")
+    assert fm["headlines_variants"] == {
+        "question": "¿Cuánto pesa el N₂O frente al CO₂?",
+        "benefit": "Entender el N₂O y el CO₂",
+    }
+    assert fm["summary_points"][0] == "El H₂O y el CO₂ regulan el clima"
+    assert fm["summary_points"][1] == "Los flujos se midieron en 10 m³ y 5 m²"
+    assert fm["glossary"][0]["term"] == "Óxido nitroso (N₂O)"
+    assert fm["glossary"][0]["definition"] == (
+        "Gas de efecto invernadero distinto del CO₂."
+    )
+    assert fm["fact_check"][0]["label"] == (
+        "El CO₂ y el N₂O impulsan el efecto invernadero"
+    )
+    assert fm["why_it_matters"] == ["Reducir el CO₂ y el N₂O es urgente."]
+    assert fm["sources"][0]["title"] == "N₂O and CO₂ fluxes in coastal sediments"
+    assert fm["sources"][0]["url"] == "https://example.com/N2O-CO2"
+    assert fm["image_alt"] == "Gráfico de N₂O y CO₂"
+    assert "El N₂O y el CO₂ suben; el límite es 10⁻⁵." in result.markdown
+    assert "[detalle](https://example.com/CO2)" in result.markdown
+    assert "https://example.com/N2O" in result.markdown
+    assert "```\nN2O\n```" in result.markdown
+    assert "<!-- CO2 -->" in result.markdown

@@ -36,6 +36,8 @@ see `scripts/validate_plans_ledger.py`.
 
 ### Profundidad editorial (2026-12-31)
 
+La [notación científica de la PR #522](274/scientific-notation/spec.md) comparte el número 274. Su [evidencia](274/scientific-notation/tests/results.md) se conserva aparte. Las dependencias de esta tabla corresponden a la auditoría editorial.
+
 | Plan | Title | Priority | Effort | Depends on | Status |
 |------|-------|----------|--------|------------|--------|
 | 274 | [Auditoría y corpus editorial](274/spec.md) | P0 | M | — | DONE — KEEP: protocolo y corpus activos para 275–280. [Auditoría local y reserva](274/tests/results.md). Continúa 278. |

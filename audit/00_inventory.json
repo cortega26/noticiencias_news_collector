@@ -1,5 +1,5 @@
 {
-  "generated_at": "2027-01-02T12:34:40.712418+00:00",
+  "generated_at": "2027-01-02T12:48:01.760426+00:00",
   "python_version": "3.13.12",
   "top_level_inventory": {
     ".agent/": [
@@ -1682,6 +1682,9 @@
     "plans/274/baseline.md",
     "plans/274/perdidas.md",
     "plans/274/programa.md",
+    "plans/274/scientific-notation/spec.md",
+    "plans/274/scientific-notation/tests/results.md",
+    "plans/274/scientific-notation/todo.md",
     "plans/274/spec.md",
     "plans/274/tests/aceptacion.md",
     "plans/274/tests/results.md",

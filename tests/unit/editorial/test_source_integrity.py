@@ -425,7 +425,7 @@ def test_strip_inline_latex_cleans_arxiv_math_and_preserves_currency() -> None:
     )
     assert (
         strip_inline_latex(r"Testing $\Lambda$CDM with $\tau$ and $CO_2$ measurements")
-        == "Testing ΛCDM with τ and CO2 measurements"
+        == "Testing ΛCDM with τ and CO₂ measurements"
     )
     assert (
         strip_inline_latex("Un fondo de $10 millones y un coste de $500 por unidad")
