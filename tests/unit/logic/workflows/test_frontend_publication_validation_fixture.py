@@ -40,6 +40,7 @@ def test_complete_fixture_succeeds_with_all_v2_fields() -> None:
     data = yaml.safe_load(frontmatter)
 
     assert data["schema_version"] == 2
+    assert any(source.get("role") == "primary" for source in data["sources"])
     for field in _V2_REQUIRED_ENRICHMENT_FIELDS:
         assert data.get(field), f"Missing required v2 field: {field}"
 
