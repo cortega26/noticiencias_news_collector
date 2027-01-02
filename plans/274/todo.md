@@ -1,9 +1,9 @@
-# Plan 274 — Todo
+# 274 · Auditoría y corpus editorial
 
-- [x] Create `news_collector/editorial/scientific_notation.py` with pure formatter, Unicode script maps, protected-span handling and curated formula/ion/unit rules
-- [x] Upgrade `source_integrity.strip_inline_latex` to convert `_`/`^` scripts to Unicode and sanitize source titles with the formatter
-- [x] Wire normalization into `editorial_publication_artifact.py` (frontmatter display fields, body, image alt) preserving fact-check attestation sealing
-- [x] Add `tests/unit/editorial/test_scientific_notation.py` and update/extend source-integrity and artifact tests
-- [x] Run targeted pytest suites and backend gates (`lint`, `type`, `test-contracts`, `test-boundaries`, `docs-check`, `plans-ledger-check`, `inventory-check`)
-- [x] Record verification evidence in `plans/274/tests/results.md`
-- [ ] Open/merge backend PR; deploy runtime according to repository process
+- [x] Verificar dependencias (—), SHA y diferencias locales. Ajustar spec si cambió la base.
+- [x] Preparar datos y pruebas de aceptación antes de implementar.
+- [x] Un cuerpo con YAML, HTML y enlaces da los mismos minutos que el sitio.
+- [x] Dos URL del mismo estudio nunca cruzan particiones.
+- [x] Un coste ausente permanece desconocido y un final perdido identifica la primera etapa responsable.
+- [x] Verificar cierre de spec.md y controles comunes. Revisar diff y resultados con un revisor independiente.
+- [x] Registrar evidencia, deuda y estado en el índice y backlog.

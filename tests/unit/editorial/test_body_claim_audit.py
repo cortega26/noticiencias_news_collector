@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from news_collector.editorial.body_claim_audit import (
     build_body_audit_draft_block,
     parse_body_audit_response,
@@ -68,14 +70,14 @@ def test_build_body_audit_draft_block_handles_empty_optional_fields_and_string_b
     assert block == "### Cuerpo del artículo\nCuerpo único."
 
 
-def test_build_body_audit_draft_block_truncates_oversized_body_at_exact_boundary() -> (
+def test_build_body_audit_draft_block_rejects_oversized_body_at_exact_boundary() -> (
     None
 ):
     exact = build_body_audit_draft_block("A" * 100, max_body_chars=100)
     assert exact == "### Cuerpo del artículo\n" + ("A" * 100)
 
-    over = build_body_audit_draft_block("A" * 100 + "   extra", max_body_chars=100)
-    assert over == "### Cuerpo del artículo\n" + ("A" * 100) + "\n[...]"
+    with pytest.raises(ValueError):
+        build_body_audit_draft_block("A" * 100 + "   extra", max_body_chars=100)
 
 
 def test_parse_clean_response_and_as_dict() -> None:
@@ -164,7 +166,7 @@ def test_parse_issues_separates_blocking_and_advisory_and_dedupes() -> None:
     )
 
 
-def test_parse_truncates_long_fields_and_caps_at_max_findings() -> None:
+def test_parse_retains_all_claims_and_bounds_descriptive_fields() -> None:
     findings = [
         {
             "category": "figure",
@@ -180,8 +182,8 @@ def test_parse_truncates_long_fields_and_caps_at_max_findings() -> None:
         {"overall_status": "issues_found", "material_findings": findings}
     )
     assert res.status == "issues_found"
-    assert len(res.findings) == 10
-    assert len(res.findings[0].claim) == 300
+    assert len(res.findings) == 12
+    assert res.findings[0].claim == findings[0]["claim"]
     assert len(res.findings[0].source_says) == 500
     assert len(res.findings[0].evidence_quote) == 220
     assert len(res.findings[0].to_disputed_reason()) == 500

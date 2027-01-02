@@ -12,10 +12,13 @@ Pure policy module: stdlib only, zero network, DB, filesystem, or env I/O
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Sequence
+
+from news_collector.editorial.quote_fidelity import quote_spans
 
 BODY_AUDIT_CATEGORIES = frozenset(
     {
@@ -33,7 +36,7 @@ BODY_AUDIT_ALL_SEVERITIES = frozenset({"critical", "major", "minor"})
 MAX_BODY_AUDIT_CHARS = 18_000
 MAX_EVIDENCE_QUOTE_CHARS = 220
 MAX_REASON_CHARS = 500
-MAX_FINDINGS = 10
+MAX_DRAFT_CHARS = 20_000
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,7 @@ class BodyClaimFinding:
     source_says: str
     evidence_quote: str = ""
     severity: str = "major"
+    span: tuple[int, int] | None = None
 
     @property
     def is_blocking(self) -> bool:
@@ -53,6 +57,7 @@ class BodyClaimFinding:
 
     def as_dict(self) -> dict[str, str]:
         return {
+            **({"range": str(self.span)} if self.span else {}),
             "category": self.category,
             "field": self.field,
             "claim": self.claim,
@@ -106,7 +111,7 @@ def build_body_audit_draft_block(
     headlines: Mapping[str, Any] | None = None,
     enrichment: Mapping[str, Any] | None = None,
     *,
-    max_body_chars: int = MAX_BODY_AUDIT_CHARS,
+    max_body_chars: int = MAX_DRAFT_CHARS,
 ) -> str:
     """Assemble all claim-bearing draft surfaces (headlines + metadata + body)."""
     hl = headlines or {}
@@ -150,9 +155,20 @@ def build_body_audit_draft_block(
     if meta_bits:
         sections.append("### Metadatos de estudio\n" + ", ".join(meta_bits))
 
+    for key in (
+        "glossary",
+        "sources",
+        "uncertainty_note",
+        "investigation",
+        "final_panel",
+    ):
+        if enr.get(key):
+            sections.append(
+                f"### {key}\n" + json.dumps(enr[key], ensure_ascii=False, default=str)
+            )
     clean_body = (body or "").strip()
     if len(clean_body) > max_body_chars:
-        clean_body = clean_body[:max_body_chars].rstrip() + "\n[...]"
+        raise ValueError("El cuerpo excede la capacidad de auditoría")
     sections.append(f"### Cuerpo del artículo\n{clean_body}")
     return "\n\n".join(sections)
 
@@ -176,6 +192,12 @@ def _parse_single_finding(raw: Any, problems: list[str]) -> BodyClaimFinding | N
     if not isinstance(raw, Mapping):
         problems.append("Hallazgo de auditoría con formato inválido")
         return None
+    if any(
+        not isinstance(raw.get(k, ""), str)
+        for k in ("claim", "source_says", "field", "evidence_quote", "category")
+    ):
+        problems.append("Tipo inválido en hallazgo")
+        return None
     claim = str(raw.get("claim") or "").strip()
     source_says = str(raw.get("source_says") or "").strip()
     if not claim or not source_says:
@@ -193,7 +215,7 @@ def _parse_single_finding(raw: Any, problems: list[str]) -> BodyClaimFinding | N
     return BodyClaimFinding(
         category=category,
         field=field_name,
-        claim=claim[:300],
+        claim=claim,
         source_says=source_says[:MAX_REASON_CHARS],
         evidence_quote=quote,
         severity=severity,
@@ -220,18 +242,13 @@ def parse_body_audit_response(response: Any) -> BodyClaimAuditResult:
 
     problems: list[str] = []
     findings: list[BodyClaimFinding] = []
-    seen: set[tuple[str, str]] = set()
+
     for item in raw_findings:
         parsed = _parse_single_finding(item, problems)
         if parsed is None:
             continue
-        key = (parsed.field.lower(), parsed.claim.casefold())
-        if key in seen:
-            continue
-        seen.add(key)
         findings.append(parsed)
-        if len(findings) >= MAX_FINDINGS:
-            break
+    findings = _strongest(findings)
 
     if problems:
         return BodyClaimAuditResult(
@@ -246,3 +263,76 @@ def parse_body_audit_response(response: Any) -> BodyClaimAuditResult:
         )
     effective_status = "issues_found" if findings else "clean"
     return BodyClaimAuditResult(status=effective_status, findings=tuple(findings))
+
+
+@dataclass(frozen=True)
+class AuditBlock:
+    start: int
+    end: int
+    revision: str
+
+
+def audit_blocks(body: str) -> list[AuditBlock]:
+    """Partition the exact Unicode revision, preserving sentences and quotes."""
+    if not body.strip() or len(body) > MAX_DRAFT_CHARS:
+        raise ValueError("Cuerpo vacío o fuera del máximo editorial")
+    revision = hashlib.sha256(body.encode()).hexdigest()
+    spans = iter(quote_spans(body))
+    left, right = next(spans, (len(body), len(body)))
+    boundaries = []
+    for match in re.finditer(r"\n\n+|[.!?…][»”\"]?\s+", body):
+        offset = match.end()
+        while right <= offset and right < len(body):
+            left, right = next(spans, (len(body), len(body)))
+        if not left < offset < right:
+            boundaries.append(offset)
+    result = []
+    start = 0
+    while len(body) - start > MAX_BODY_AUDIT_CHARS:
+        end = max(
+            (n for n in boundaries if start < n <= start + MAX_BODY_AUDIT_CHARS),
+            default=start,
+        )
+        if end == start:
+            raise ValueError("Unidad indivisible fuera del presupuesto de auditoría")
+        result.append(AuditBlock(start, end, revision))
+        start = end
+    result.append(AuditBlock(start, len(body), revision))
+    return result
+
+
+def _strongest(findings: list[BodyClaimFinding]) -> list[BodyClaimFinding]:
+    ranks = {"critical": 2, "major": 1, "minor": 0}
+    merged = {}
+    for item in findings:
+        key = (item.span, item.field.casefold(), item.claim.casefold())
+        if key not in merged or ranks[item.severity] > ranks[merged[key].severity]:
+            merged[key] = item
+    return list(merged.values())
+
+
+def merge_audits(
+    body: str,
+    rows: list[tuple[AuditBlock, BodyClaimAuditResult]],
+    global_review: BodyClaimAuditResult | None,
+) -> BodyClaimAuditResult:
+    expected = audit_blocks(body)
+    if [block for block, _ in rows] != expected or (
+        len(expected) > 1 and global_review is None
+    ):
+        return BodyClaimAuditResult(
+            "unverified", issues=("Cobertura incompleta o de otra revisión",)
+        )
+    reviews = [((block.start, block.end), review) for block, review in rows]
+    if global_review is not None:
+        reviews.append(((0, len(body)), global_review))
+    findings = []
+    for span, review in reviews:
+        if review.status not in {"clean", "issues_found"} or review.issues:
+            return BodyClaimAuditResult(
+                "unverified", issues=review.issues or ("Bloque sin verificar",)
+            )
+        findings.extend(replace(f, span=span) for f in review.findings)
+    return BodyClaimAuditResult(
+        "issues_found" if findings else "clean", tuple(_strongest(findings))
+    )

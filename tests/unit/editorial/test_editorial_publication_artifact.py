@@ -76,11 +76,13 @@ def _hooks(
         normalize_frontmatter=normalize_frontmatter,
         upsert_source_identity=upsert_source_identity,
         strip_emojis=strip_emojis,
+        review_final=lambda draft: draft.bind_final_review(body_audit_status="clean"),
     )
 
 
 def _input(**overrides) -> PublicationArtifactInput:
     values: dict = {
+        "evidence_text": "Fuente https://example.com/fuente",
         "final_content": "## Cuerpo\n\nTexto del artículo.",
         "headlines": {
             "direct": "Título directo",
@@ -361,7 +363,9 @@ def test_saved_draft_assembles_with_ai_disclosure_once_without_editorial_work() 
     from news_collector.contracts.frontend_schema import AstroPost
 
     draft = prepare_editorial_draft(_input(image_url=None), _hooks())
-    replayed = EditorialDraft.model_validate_json(draft.model_dump_json())
+    replayed = EditorialDraft.model_validate_json(
+        draft.model_dump_json()
+    ).bind_final_review(body_audit_status="clean")
     artifact = assemble_editorial_draft(
         replayed,
         image_url="/images/generated-roots.webp",
@@ -388,7 +392,7 @@ def test_assembly_rejects_missing_image_but_preserves_saved_draft() -> None:
     draft = prepare_editorial_draft(_input(image_url=None), _hooks())
     with pytest.raises(GeneratedArticleValidationError) as excinfo:
         assemble_editorial_draft(
-            draft,
+            draft.bind_final_review(body_audit_status="clean"),
             image_url="",
             image_alt="Raíces",
             image_origin="ai_generated",
@@ -413,9 +417,9 @@ def test_assembly_validates_metadata_after_emoji_stripping() -> None:
         ),
         _hooks(),
     )
-    with pytest.raises(ValueError, match="Content Contract Violation"):
+    with pytest.raises(GeneratedArticleValidationError, match="serialización"):
         assemble_editorial_draft(
-            draft,
+            draft.bind_final_review(body_audit_status="clean"),
             image_url="/images/roots.webp",
             image_alt="Raíces e hifas",
             image_origin="ai_generated",
@@ -444,9 +448,11 @@ def test_ungrounded_sources_are_dropped_and_primary_source_replaces_them() -> No
     ]
 
 
-def test_sources_are_untouched_without_evidence_or_with_manual_sources() -> None:
-    no_evidence = run_publication_artifact_stage(_input(), _hooks())
-    assert no_evidence.frontmatter["sources"][0]["url"] == "https://example.com/fuente"
+def test_empty_evidence_blocks_assembly_and_manual_sources_are_preserved() -> None:
+    with pytest.raises(
+        GeneratedArticleValidationError, match="revisión final con evidencia"
+    ):
+        run_publication_artifact_stage(_input(evidence_text=""), _hooks())
 
     manual = run_publication_artifact_stage(
         _input(
@@ -638,6 +644,7 @@ def test_publication_artifact_normalizes_scientific_notation_across_fields() -> 
                 "tags": ["ciencia"],
             },
             enrichment_fields=enrichment,
+            evidence_text="Fuente https://example.com/N2O-CO2",
             verified_fact_check=claims,
             final_content=(
                 "## Cuerpo\n\nEl N2O y el CO2 suben; el límite es 10^-5.\n\n"

@@ -22,9 +22,42 @@ BODY = (
 )
 
 
-def test_extract_quotes_skips_short_quoted_terms():
-    assert qf.extract_quotes(BODY) == [REAL, FAKE]
+def test_extract_quotes_includes_short_fragments_for_classification():
+    assert qf.extract_quotes(BODY) == [REAL, FAKE, "conjunto de entrenamiento"]
     assert qf.extract_quotes("sin citas") == []
+
+
+def test_quote_coverage_keeps_repetitions_multiline_thirteenth_and_long_fragments():
+    body = "🧭 " + "«sí» " * 12 + '“línea uno\nlínea dos” "' + "Ω" * 601 + '"'
+    assert qf.extract_quotes(body) == ["sí"] * 12 + ["línea uno línea dos", "Ω" * 601]
+    spans = qf.quote_spans(body)
+    assert spans[0] == (2, 6)
+    assert len(spans) == 14
+    assert body[slice(*spans[12])] == "“línea uno\nlínea dos”"
+    assert spans[-1][1] == len(body)
+
+
+def test_nested_quotes_are_indivisible_for_body_partitioning():
+    text = '«Alguien dijo “sí”.\nOtro dijo "no".»'
+    assert qf.quote_spans(text) == [(0, len(text))]
+    assert qf.extract_quotes(text) == ['Alguien dijo “sí”. Otro dijo "no".']
+
+
+@pytest.mark.parametrize("body", ["«incompleta", "sin inicio»", "“otra»", '"abierta'])
+def test_unbalanced_quotes_cannot_be_skipped(body):
+    with pytest.raises(ValueError):
+        qf.extract_quotes(body)
+
+
+def test_prompt_rejects_missing_and_truncated_evidence():
+    assert "Ω" in qf.build_prompt([REAL], "A" * 39999 + "Ω")
+    for evidence in ("", "  ", "A" * 40000 + "Ω"):
+        with pytest.raises(ValueError):
+            qf.build_prompt([REAL], evidence)
+
+
+def test_prompt_never_expands_template_text_inside_a_quote():
+    assert "«{evidence}»" in qf.build_prompt(["{evidence}"], "dato")
 
 
 def test_prompt_numbers_quotes_and_fences_evidence():
@@ -45,14 +78,13 @@ def test_prompt_retains_evidence_up_to_40k_chars():
     assert "MARKER_PAST_24K" in prompt
 
 
-def test_parse_marks_missing_verdicts_unsupported_and_terms_supported():
+def test_parse_reorders_verdicts_and_classifies_terms():
     response = json.dumps(
         {
             "citas": [
+                {"n": 3, "tipo": "termino", "respaldada": True},
                 {"n": 1, "tipo": "cita", "respaldada": True},
-                {"n": 3, "tipo": "termino", "respaldada": False},
-                {"n": "x"},
-                "junk",
+                {"n": 2, "tipo": "cita", "respaldada": False},
             ]
         }
     )
@@ -60,12 +92,28 @@ def test_parse_marks_missing_verdicts_unsupported_and_terms_supported():
         "```" + response + "```", [REAL, FAKE, "un término cualquiera aquí"]
     )
     assert [v.supported for v in verdicts] == [True, False, True]
-    assert verdicts[1].reason == "sin veredicto"
+    assert not verdicts[2].is_quote
     assert [v.quote for v in qf.unsupported(verdicts)] == [FAKE]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        "no json",
+        {"otra": []},
+        {"citas": []},
+        {"citas": ["junk"]},
+        {"citas": [{"n": 1, "tipo": "cita", "respaldada": True}] * 2},
+        {"citas": [{"n": 2, "tipo": "cita", "respaldada": True}]},
+        {"citas": [{"n": True, "tipo": "cita", "respaldada": True}]},
+        {"citas": [{"n": 1, "tipo": "otra", "respaldada": True}]},
+        {"citas": [{"n": 1, "tipo": "cita", "respaldada": "true"}]},
+        {"citas": [{"n": 1, "tipo": "termino", "respaldada": False}]},
+    ],
+)
+def test_invalid_quote_reviews_are_not_repairable_disputes(response):
     with pytest.raises(ValueError):
-        qf.parse_verdicts("no json", [REAL])
-    with pytest.raises(ValueError):
-        qf.parse_verdicts({"otra": []}, [REAL])
+        qf.parse_verdicts(response, [REAL])
 
 
 def _editor(verdict_sequence):
@@ -101,9 +149,15 @@ def test_invented_quote_is_repaired_away():
                 "citas": [
                     {"n": 1, "tipo": "cita", "respaldada": True},
                     {"n": 2, "tipo": "cita", "respaldada": False},
+                    {"n": 3, "tipo": "termino", "respaldada": True},
                 ]
             },
-            {"citas": [{"n": 1, "tipo": "cita", "respaldada": True}]},
+            {
+                "citas": [
+                    {"n": 1, "tipo": "cita", "respaldada": True},
+                    {"n": 2, "tipo": "termino", "respaldada": True},
+                ]
+            },
         ]
     )
     out = enforce(agent, article(BODY), "evidence", None, article)
@@ -116,8 +170,19 @@ def test_invented_quote_is_repaired_away():
 def test_quote_surviving_repair_holds_the_draft():
     agent, _, enforce = _editor(
         [
-            {"citas": [{"n": 1, "respaldada": True}, {"n": 2, "respaldada": False}]},
-            {"citas": [{"n": 1, "respaldada": False}]},
+            {
+                "citas": [
+                    {"n": 1, "tipo": "cita", "respaldada": True},
+                    {"n": 2, "tipo": "cita", "respaldada": False},
+                    {"n": 3, "tipo": "termino", "respaldada": True},
+                ]
+            },
+            {
+                "citas": [
+                    {"n": 1, "tipo": "cita", "respaldada": False},
+                    {"n": 2, "tipo": "termino", "respaldada": True},
+                ]
+            },
         ]
     )
     with pytest.raises(GeneratedArticleValidationError) as info:
@@ -142,3 +207,27 @@ def test_body_without_quotes_needs_no_verifier_call():
     agent, calls, enforce = _editor([])
     out = enforce(agent, article("Sin citas aquí."), "evidence", None, article)
     assert out.content == "Sin citas aquí." and calls["verify"] == 0
+
+
+def test_unreviewed_thirteenth_quote_holds_instead_of_triggering_repair():
+    from news_collector.components.editorial.ai_editor import EditorAgent
+
+    received = []
+
+    def verify(prompt, system):
+        received.append(prompt)
+        count = prompt.count("«fragmento ")
+        return {
+            "citas": [
+                {"n": n, "tipo": "cita", "respaldada": True}
+                for n in range(1, count + 1)
+                if "«fragmento 13»" not in prompt or n != count
+            ]
+        }
+
+    body = " ".join(f"«fragmento {i}»" for i in range(1, 14))
+    agent = SimpleNamespace(_send_fact_check_prompt=verify)
+    with pytest.raises(GeneratedArticleValidationError) as info:
+        EditorAgent._unsupported_quotes(agent, body, "evidencia")
+    assert info.value.error_code == "editorial_quotes_unverified"
+    assert any("«fragmento 13»" in prompt for prompt in received)

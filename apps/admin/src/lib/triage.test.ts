@@ -149,6 +149,31 @@ describe('Triage selection and queue identity', () => {
     expect(document.getElementById('unsourced-toggle')?.textContent).toBe('Ocultarlos');
   });
 
+  it('shows feedback before startup resolves and restores controls on failure', async () => {
+    const pending = deferred<never>();
+    api.startCollect.mockReturnValueOnce(pending.promise);
+    start();
+    const button = requireElement<HTMLButtonElement>('#collect-btn');
+    const simulation = requireElement<HTMLInputElement>('#dry-run');
+    const status = requireElement('#collect-status');
+    button.click();
+    button.click();
+    expect(api.startCollect).toHaveBeenCalledTimes(1);
+    expect(button.textContent).toContain('Buscando noticias');
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(requireElement('[data-collect-spinner]').hidden).toBe(false);
+    expect(simulation.disabled).toBe(true);
+    expect(status.textContent).toContain('Iniciando');
+    expect(status.classList.contains('sr-only')).toBe(false);
+    pending.reject(new Error('sin conexión'));
+    await vi.waitFor(() => expect(status.textContent).toContain('sin conexión'));
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-busy')).toBe('false');
+    expect(requireElement('[data-collect-spinner]').hidden).toBe(true);
+    expect(simulation.disabled).toBe(false);
+    expect(button.textContent?.trim()).toBe('Buscar noticias');
+  });
+
   it('ignores overlapping ticks and responses from a superseded collect run', async () => {
     const stale = deferred<{ status: string }>();
     api.startCollect
@@ -175,16 +200,20 @@ describe('Triage selection and queue identity', () => {
     await ticks[0]();
     expect(api.getCollectStatus).toHaveBeenCalledTimes(1);
 
-    await vi.waitFor(() =>
-      expect(requireElement<HTMLButtonElement>('#collect-btn').disabled).toBe(false)
-    );
-    click('#collect-btn');
+    const button = requireElement<HTMLButtonElement>('#collect-btn');
+    expect(button.disabled).toBe(true);
+    button.click();
+    expect(api.startCollect).toHaveBeenCalledTimes(1);
+    // Force supersession to exercise stale responses despite the native click lock.
+    button.disabled = false;
+    button.click();
     await vi.waitFor(() => expect(ticks).toHaveLength(2));
     await ticks[1]();
     expect(requireElement('#collect-status').textContent).toContain(
       'Falló la recopilación: run-2 failed'
     );
 
+    expect(requireElement<HTMLButtonElement>('#collect-btn').disabled).toBe(false);
     stale.resolve({ status: 'queued' });
     await staleTick;
     expect(requireElement('#collect-status').textContent).toContain(
@@ -216,10 +245,13 @@ describe('Triage selection and queue identity', () => {
     const staleTick = ticks[0]();
     await vi.waitFor(() => expect(api.getCollectStatus).toHaveBeenCalledTimes(1));
 
-    await vi.waitFor(() =>
-      expect(requireElement<HTMLButtonElement>('#collect-btn').disabled).toBe(false)
-    );
-    click('#collect-btn');
+    const button = requireElement<HTMLButtonElement>('#collect-btn');
+    expect(button.disabled).toBe(true);
+    button.click();
+    expect(api.startCollect).toHaveBeenCalledTimes(1);
+    // Force supersession to exercise stale responses despite the native click lock.
+    button.disabled = false;
+    button.click();
     await vi.waitFor(() => expect(ticks).toHaveLength(2));
     await ticks[1]();
     expect(requireElement('#collect-status').textContent).toContain(
@@ -270,7 +302,7 @@ describe('Triage selection and queue identity', () => {
 
     completionTimers[0]();
     expect(requireElement('#collect-status').textContent).toContain('started again');
-    expect(requireElement('#collect-status').classList.contains('hidden')).toBe(false);
+    expect(requireElement('#collect-status').classList.contains('sr-only')).toBe(false);
     await vi.waitFor(() => expect(api.listArticles).toHaveBeenCalledTimes(2));
   });
 
@@ -313,7 +345,7 @@ describe('Triage selection and queue identity', () => {
     expect(requireElement('#collect-status').textContent).toContain(
       'No se pudo iniciar la recopilación: new start failed'
     );
-    expect(requireElement('#collect-status').classList.contains('hidden')).toBe(false);
+    expect(requireElement('#collect-status').classList.contains('sr-only')).toBe(false);
     await vi.waitFor(() => expect(api.listArticles).toHaveBeenCalledTimes(2));
   });
 

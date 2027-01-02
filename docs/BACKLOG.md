@@ -14,6 +14,12 @@ Este es el único lugar donde se registra **qué falta por hacer** en este repos
 - **Dueño:** _Titular_ (decide, aprueba, tiene las cuentas) o _Agente_ (implementa y deja evidencia).
 - **Archivo:** los backlogs cerrados están en [`archive/backlogs/`](archive/backlogs/).
 
+## Profundidad editorial
+
+2027-01-01 · Agente · [278 verificado localmente](../plans/278/tests/results.md). Pendientes generación aislada y canary con autorización de consumo. Puede continuar [275](../plans/275/spec.md).
+
+2026-12-31 · Agente · [Programa 274–280](../plans/274/programa.md). [274 auditado localmente](../plans/274/tests/results.md). Sigue [278](../plans/278/spec.md) por pérdidas de cuerpo, citas y hallazgos. Pendientes medición de coste por intento y evaluación humana antes del piloto.
+
 ## 1. Prioridad absoluta: aporte del backend al gate de AdSense
 
 El gate (G1 a G5), su reloj y su criterio de cierre están en el backlog del frontend, §1. Lo que corresponde al backend es G2, la cadena editorial.

@@ -567,8 +567,8 @@ class TestProcessArticleFactCheckIntegration:
         fm_marker = "fact_check"
         assert fm_marker in result
         agent._generate_enrichment_fields.assert_not_called()
-        # Stage 7 claim batch + Stage 7 body claim audit
-        assert agent._send_fact_check_prompt.call_count == 2
+        # Stage 7 claim batch + Stage 7 body claim audit + post-seal review
+        assert agent._send_fact_check_prompt.call_count == 3
 
     def test_summary_only_content_mode_reaches_verification(
         self, tmp_path: Path
@@ -825,14 +825,12 @@ class TestFullSourceBatchVerification:
         assert len(prompts) == 1
         assert _KEY_SENTENCE in prompts[0]
 
-    def test_source_above_cap_is_sampled(self) -> None:
+    def test_source_above_cap_is_held(self) -> None:
         from news_collector.components.editorial import ai_editor
 
         source = "A" * (ai_editor.FACT_CHECK_SOURCE_MAX_CHARS + 5_000)
-        sampled = ai_editor._source_for_verification(source)
-
-        assert len(sampled) < len(source)
-        assert len(sampled) <= ai_editor.FACT_CHECK_SOURCE_MAX_CHARS + 50
+        with pytest.raises(GeneratedArticleValidationError):
+            ai_editor._source_for_verification(source)
         assert ai_editor._source_for_verification("corta") == "corta"
         assert ai_editor._source_for_verification(None) == ""
 
@@ -1419,7 +1417,7 @@ class TestPlan268PanelPruneAndBodyAuditDate:
         assert enrichment_calls["n"] == 1
         assert verify_calls["n"] == 1
         # Editorial reference date reached the body-audit verifier prompt.
-        assert len(body_audit_prompts) == 1
+        assert len(body_audit_prompts) == 2
         assert "## Fecha de referencia editorial" in body_audit_prompts[0]
         assert "2026-12-19" in body_audit_prompts[0]
         # Stage 6 cache on disk was healed with only the surviving verified claims.
@@ -1523,7 +1521,7 @@ class TestPlan268PanelPruneAndBodyAuditDate:
 
         assert "Direct Headline" in result
         assert enrichment_calls["n"] == 2
-        assert body_audit_calls["n"] == 2
+        assert body_audit_calls["n"] == 3
         # Both initial and post-correction body audits received reference_date.
         assert all("2026-12-19" in p for p in body_audit_prompts)
         assert (
@@ -1531,3 +1529,87 @@ class TestPlan268PanelPruneAndBodyAuditDate:
             == "enrichment_regeneration"
         )
         assert agent.last_fact_check_attestation["status"] == "reviewed"
+
+
+def test_long_revision_global_contradiction_and_residual_tail():
+    from news_collector.components.editorial.fact_check_correction import (
+        DerivedArticle,
+        DisputedClaim,
+    )
+
+    agent = EditorAgent("http://example", "model")
+    body = "Inicio 17. " + "Ensayo. " * 2300 + "Cierre 99."
+    article = DerivedArticle(
+        body, {"direct": "Titular final"}, {"summary_points": ["Punto revisado"]}
+    )
+    prompts = []
+
+    def verify(prompt, system):
+        prompts.append(prompt)
+        if "## Artículo corregido" in prompt:
+            return {"still_asserted": "Cierre 99." in prompt}
+        if "## Comprobación de presencia" in prompt:
+            return {"asserted_in_draft": "Cierre 99." in prompt}
+        if "Inicio 17." in prompt and "Cierre 99." in prompt:
+            return {
+                "overall_status": "issues_found",
+                "material_findings": [
+                    {"claim": "99", "source_says": "17", "severity": "critical"}
+                ],
+            }
+        return {"overall_status": "clean", "material_findings": []}
+
+    agent._send_fact_check_prompt = verify
+    result = agent._audit_body_claims(
+        article, "Fuente completa.", content_mode="full_text"
+    )
+    assert [x.claim for x in result.blocking_findings] == ["99"]
+    assert len(prompts) == 3 and "Revisión global" in prompts[-1]
+    assert all(
+        "Titular final" in p and "Punto revisado" in p and "Fuente completa." in p
+        for p in prompts
+    )
+    claims = [DisputedClaim("99")]
+    assert agent._claims_still_asserted_batch(article, claims) == {"99": True}
+    assert agent._claims_asserted_in_draft_batch(article, claims) == {"99": True}
+
+
+def test_post_seal_change_cannot_introduce_an_unreviewed_number(tmp_path):
+    agent = _pipeline_agent(tmp_path)
+    agent._upsert_source_identity_comment = (
+        lambda body, *args: body + " Nuevo dato 887."
+    )
+    seen = []
+
+    def verify(prompt, system):
+        seen.append(prompt)
+        if "Nuevo dato 887." in prompt:
+            return {
+                "overall_status": "issues_found",
+                "material_findings": [
+                    {"claim": "887", "source_says": "no consta", "severity": "major"}
+                ],
+            }
+        return _batch_verdicts(lambda label: "confirmed")(prompt, system)
+
+    agent._send_fact_check_prompt = verify
+    with pytest.raises(GeneratedArticleValidationError, match="revisión global"):
+        agent.prepare_article(_base_article(), override_date="2026-03-02")
+    assert "Nuevo dato 887." in seen[-1] and "### final_panel" in seen[-1]
+
+
+def test_local_prompt_reserves_output_and_system_bytes_before_network():
+    from news_collector.components.editorial.ai_editor import _budgeted_route
+    from news_collector.infrastructure.llm.provider import OllamaProvider
+
+    provider = OllamaProvider(model="local", num_ctx=5124)
+    route = _budgeted_route(provider, "Ω", "AB", local_output=4096)
+    assert route._prepare_payload("Ω", system="AB")["options"] == {
+        "num_ctx": 5124,
+        "num_predict": 4096,
+    }
+    assert "num_predict" not in provider._prepare_payload("Ω")["options"]
+    with pytest.raises(GeneratedArticleValidationError):
+        _budgeted_route(provider, "Ω", "ABC", local_output=4096)
+    with pytest.raises(GeneratedArticleValidationError):
+        _budgeted_route(provider, "Ω", "AB", local_output=8192)

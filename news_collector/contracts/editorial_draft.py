@@ -22,6 +22,8 @@ from pydantic import (
 
 from news_collector.contracts.frontend_schema import AstroPost
 
+FINAL_REVIEW_POLICY = "complete-draft-v1"
+
 
 class EditorialFrontmatter(AstroPost):
     """The existing publication contract with only its media gate deferred."""
@@ -89,6 +91,92 @@ class EditorialDraft(BaseModel):
         """Fail explicitly if a caller mutated a nested checkpoint value."""
         if self.seal != self._content_seal():
             raise ValueError("Editorial draft seal does not match its content")
+
+    def _metadata_digest(self) -> str:
+        snapshot = self.model_dump(
+            mode="json",
+            include={
+                "article_id",
+                "frontmatter",
+                "source_id",
+                "source_name",
+                "source_url",
+            },
+        )
+        encoded = json.dumps(
+            snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        )
+        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+    def bind_final_review(
+        self,
+        *,
+        body_audit_status: str,
+        body_findings_count: int = 0,
+        quotes_checked: int = 0,
+        source_text: str | None = None,
+    ) -> "EditorialDraft":
+        """Record completed final checks without rewriting body or evidence hashes."""
+        self.assert_sealed()
+        if body_audit_status not in ("clean", "issues_found"):
+            raise ValueError("Incomplete final body audit")
+        attestation = {
+            **(self.fact_check_attestation or {}),
+            "body_audit_status": body_audit_status,
+            "body_findings_count": body_findings_count,
+            "review_policy": FINAL_REVIEW_POLICY,
+            "quotes_checked": quotes_checked,
+            "metadata_sha256": self._metadata_digest(),
+        }
+        notes = (
+            self.grounding_notes
+            + "\n\nRevisión final tras normalización\n"
+            + json.dumps(
+                {
+                    k: attestation[k]
+                    for k in (
+                        "body_sha256",
+                        "metadata_sha256",
+                        "body_audit_status",
+                        "body_findings_count",
+                        "quotes_checked",
+                        "review_policy",
+                    )
+                },
+                sort_keys=True,
+            )
+        )
+        bound = EditorialDraft.model_validate(
+            {
+                **self.model_dump(exclude={"seal"}),
+                "fact_check_attestation": attestation,
+                "grounding_notes": notes,
+            }
+        )
+        if not bound.matches_final_review(source_text):
+            raise ValueError("Missing or stale final review")
+        return bound
+
+    def matches_final_review(self, source_text: str | None = None) -> bool:
+        """Check the exact review surface, including evidence at the workflow gate."""
+        self.assert_sealed()
+        att = self.fact_check_attestation or {}
+        if source_text is not None and (
+            not source_text.strip()
+            or att.get("source_sha256")
+            != hashlib.sha256(source_text.encode()).hexdigest()
+        ):
+            return False
+        return (
+            att.get("review_policy") == FINAL_REVIEW_POLICY
+            and att.get("status") in ("reviewed", "manual_override")
+            and att.get("body_audit_status") in ("clean", "issues_found")
+            and bool(att.get("source_sha256"))
+            and att.get("source_sha256") != hashlib.sha256(b"").hexdigest()
+            and att.get("metadata_sha256") == self._metadata_digest()
+            and att.get("body_sha256")
+            == hashlib.sha256(self.content.encode()).hexdigest()
+        )
 
     @property
     def preview_markdown(self) -> str:

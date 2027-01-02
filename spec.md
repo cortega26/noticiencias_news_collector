@@ -1,14 +1,9 @@
-# Publication audit failures (run 332)
+# Triage collection feedback
 
-Keep the full audit blocking publication. In frontend_publication_validation.py
-give test:audit a private temporary directory on the checkout filesystem,
-clean it on exit and classify audit failures before matching content strings.
-In target_repo_publication.py surface the first actual audit error without
-terminal colors. Preserve raw artifacts and real lint taxonomy handling.
+In apps/admin/src/pages/triage.astro show accessible status beside the trigger before the API responds and throughout polling. Block duplicate clicks and simulation changes until terminal status or loss of tracking. Preserve conflict handling, stale response protection and queue refresh. No API or workflow changes.
 
-Verify with the frontend validation coverage tests, make lint/type/test,
-test-boundaries, quality-gate and a real audit against the staged article.
-Do not publish or modify article identity.
+Verify with src/lib/triage.test.ts in apps/admin, make admin-lint admin-test admin-build, make lint type test and browser checks at 375 and 1280 with collection requests intercepted.
 
-For PR 505 unblock the dependency gate by refreshing parse5 only in the
-editorial evaluation lockfile. Verify both npm audits and make quality.
+## Publication smoke contract
+
+The deterministic CI article reports its own smoke test. Identify its synthetic source as first-party input so production attribution yields a primary source required by the frontend. Preserve the negative case without source metadata and keep production rules unchanged.

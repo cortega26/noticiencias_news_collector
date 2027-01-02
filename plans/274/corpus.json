@@ -1,0 +1,992 @@
+{
+  "synthetic": false,
+  "cases": [
+    {
+      "id": "dev-12595",
+      "split": "development",
+      "study_key": "spudcell",
+      "date": "2026-12-25",
+      "discipline": "Biología",
+      "stratum": "preliminar",
+      "source_ids": [
+        "https://scientificamerican.com/article/in-2026-scientists-came-the-closest-yet-to-creating-artificial-life/"
+      ],
+      "field": "content",
+      "chars": 6969,
+      "input_digest": "sha256:05dc86951cac969f5ff81c0b610ee7241a031e3370bd0bba7e6679c4e932802a",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué reproduce la cápsula?",
+          "expected_references": [
+            "https://www.scientificamerican.com/article/in-2026-scientists-came-the-closest-yet-to-creating-artificial-life/",
+            "https://doi.org/10.64898/2026.07.01.735724"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué componentes debe recibir del exterior?",
+          "expected_references": [
+            "https://www.scientificamerican.com/article/in-2026-scientists-came-the-closest-yet-to-creating-artificial-life/",
+            "https://doi.org/10.64898/2026.07.01.735724"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Cómo se observó la transmisión del genoma?",
+          "expected_references": [
+            "https://doi.org/10.64898/2026.07.01.735724"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-7983",
+      "split": "development",
+      "study_key": "arcachon",
+      "date": "2026-11-20",
+      "discipline": "Biología",
+      "stratum": "preliminar",
+      "source_ids": [
+        "https://biorxiv.org/content/10.64898/2026.11.19.767851v1?rss=1"
+      ],
+      "field": "content",
+      "chars": 10565,
+      "input_digest": "sha256:c642604c16384845c51755da9d479640bbecead142de81b73add3bd5fa9dbb2a",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Cómo varía el N₂O con el sedimento?",
+          "expected_references": [
+            "https://www.biorxiv.org/content/10.64898/2026.11.19.767851v1?rss=1"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué impide extrapolar fuera de Arcachón?",
+          "expected_references": [
+            "https://www.biorxiv.org/content/10.64898/2026.11.19.767851v1?rss=1"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Qué variables se compararon entre sedimentos?",
+          "expected_references": [
+            "https://www.biorxiv.org/content/10.64898/2026.11.19.767851v1?rss=1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-7297",
+      "split": "development",
+      "study_key": "dengue",
+      "date": "2026-11-16",
+      "discipline": "Salud",
+      "stratum": "preliminar",
+      "source_ids": [
+        "https://biorxiv.org/content/10.64898/2026.11.12.766166v1?rss=1"
+      ],
+      "field": "content",
+      "chars": 8052,
+      "input_digest": "sha256:d90ab6abc40c347c0273997ffd4b4383dbc6815c07771eee9eab7ec9a421a2e5",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué efecto celular se midió?",
+          "expected_references": [
+            "https://doi.org/10.64898/2026.11.12.766166"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Se probó eficacia en pacientes?",
+          "expected_references": [
+            "https://doi.org/10.64898/2026.11.12.766166"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Cómo se pasó del cribado a la prueba celular?",
+          "expected_references": [
+            "https://doi.org/10.64898/2026.11.12.766166"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-6735",
+      "split": "development",
+      "study_key": "peptido",
+      "date": "2026-11-10",
+      "discipline": "Salud",
+      "stratum": "preliminar",
+      "source_ids": [
+        "https://biorxiv.org/content/10.64898/2026.11.08.759712v1?rss=1"
+      ],
+      "field": "content",
+      "chars": 8489,
+      "input_digest": "sha256:a03db7a3f85c1d2783e905243e431c0a6fe47ce700499b2dadf335b298d2efa7",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué cambió con la secuencia del péptido?",
+          "expected_references": [
+            "https://biorxiv.org/content/10.64898/2026.11.08.759712v1?rss=1"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿En qué animales se midió el peso?",
+          "expected_references": [
+            "https://biorxiv.org/content/10.64898/2026.11.08.759712v1?rss=1"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Qué variantes se compararon en ratones?",
+          "expected_references": [
+            "https://biorxiv.org/content/10.64898/2026.11.08.759712v1?rss=1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-12443",
+      "split": "development",
+      "study_key": "m72",
+      "date": "2026-12-24",
+      "discipline": "Salud",
+      "stratum": "complejo",
+      "source_ids": [
+        "https://scientificamerican.com/article/scientists-have-chased-a-better-tuberculosis-vaccine-for-decades-two-new-shots-offer-promise/"
+      ],
+      "field": "content",
+      "chars": 7709,
+      "input_digest": "sha256:e1d12d22ea01bb8df17157962626f1b7d0ccd76a6b084aa82e8436745344283b",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué vacunas avanzan de fase?",
+          "expected_references": [
+            "https://www.scientificamerican.com/article/scientists-have-chased-a-better-tuberculosis-vaccine-for-decades-two-new-shots-offer-promise/",
+            "https://doi.org/10.1056/nejmoa1803484",
+            "https://doi.org/10.1056/nejmoa1909953"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué sigue pendiente tras la fase 2b?",
+          "expected_references": [
+            "https://www.scientificamerican.com/article/scientists-have-chased-a-better-tuberculosis-vaccine-for-decades-two-new-shots-offer-promise/",
+            "https://doi.org/10.1056/nejmoa1803484",
+            "https://doi.org/10.1056/nejmoa1909953"
+          ]
+        },
+        {
+          "id": "context",
+          "question": "¿Qué necesidad persiste tras la BCG?",
+          "expected_references": [
+            "https://www.scientificamerican.com/article/scientists-have-chased-a-better-tuberculosis-vaccine-for-decades-two-new-shots-offer-promise/"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Qué desenlace midió el ensayo de M72?",
+          "expected_references": [
+            "https://doi.org/10.1056/nejmoa1803484",
+            "https://doi.org/10.1056/nejmoa1909953"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-12398",
+      "split": "development",
+      "study_key": "congelacion",
+      "date": "2026-12-23",
+      "discipline": "Biología",
+      "stratum": "complejo",
+      "source_ids": [
+        "https://theconversation.com/sapos-que-sobrevivem-ao-congelamento-animais-de-um-mundo-em-transformacao-298332"
+      ],
+      "field": "content",
+      "chars": 8598,
+      "input_digest": "sha256:e1628aa7fd22ca9d1b695cd71de0359f042e5b10cf49548193dcea7e9c242a6e",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Cómo resisten el hielo los anfibios?",
+          "expected_references": [
+            "https://theconversation.com/sapos-que-sobrevivem-ao-congelamento-animais-de-um-mundo-em-transformacao-298332",
+            "https://doi.org/10.1126/science.7058335",
+            "https://doi.org/10.1152/physrev.00016.2016"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué especies respaldan cada mecanismo?",
+          "expected_references": [
+            "https://theconversation.com/sapos-que-sobrevivem-ao-congelamento-animais-de-um-mundo-em-transformacao-298332",
+            "https://doi.org/10.1126/science.7058335",
+            "https://doi.org/10.1152/physrev.00016.2016"
+          ]
+        },
+        {
+          "id": "mechanism",
+          "question": "¿Qué función tienen los crioprotectores?",
+          "expected_references": [
+            "https://doi.org/10.1152/physrev.00016.2016"
+          ]
+        },
+        {
+          "id": "context",
+          "question": "¿Qué supervivencia se había observado antes?",
+          "expected_references": [
+            "https://doi.org/10.1126/science.7058335"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-11321",
+      "split": "development",
+      "study_key": "guia-cardiaca",
+      "date": "2026-12-17",
+      "discipline": "Salud",
+      "stratum": "complejo",
+      "source_ids": [
+        "https://theconversation.com/new-heart-disease-guidelines-change-how-doctors-calculate-risk-and-how-you-can-lower-it-299315"
+      ],
+      "field": "content",
+      "chars": 7732,
+      "input_digest": "sha256:fce36eb686e4d27f72fde570da70cdf0a31679deaa48f25b98c7c48b9c886c15",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué cambia al estimar riesgo a largo plazo?",
+          "expected_references": [
+            "https://theconversation.com/new-heart-disease-guidelines-change-how-doctors-calculate-risk-and-how-you-can-lower-it-299315",
+            "https://doi.org/10.1161/cir.0000000000001498",
+            "https://doi.org/10.1056/nejmoa2109191"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué distingue recomendación y observación longitudinal?",
+          "expected_references": [
+            "https://theconversation.com/new-heart-disease-guidelines-change-how-doctors-calculate-risk-and-how-you-can-lower-it-299315",
+            "https://doi.org/10.1161/cir.0000000000001498",
+            "https://doi.org/10.1056/nejmoa2109191"
+          ]
+        },
+        {
+          "id": "context",
+          "question": "¿Qué horizonte temporal propone la guía?",
+          "expected_references": [
+            "https://doi.org/10.1161/cir.0000000000001498"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Cómo se relacionaron factores infantiles y eventos adultos?",
+          "expected_references": [
+            "https://doi.org/10.1056/nejmoa2109191"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-10901",
+      "split": "development",
+      "study_key": "artico",
+      "date": "2026-12-15",
+      "discipline": "Ciencia",
+      "stratum": "complejo",
+      "source_ids": [
+        "https://arstechnica.com/science/2026/12/arctic-saw-record-greening-worsening-ocean-acidification-in-2026/"
+      ],
+      "field": "content",
+      "chars": 13637,
+      "input_digest": "sha256:4923b5c850f6ef6ce6b685e243ccea35d46ed23045bac077e8921569445f6743",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿En qué cuenca cambió la acidez?",
+          "expected_references": [
+            "https://arstechnica.com/science/2026/12/arctic-saw-record-greening-worsening-ocean-acidification-in-2026/",
+            "https://doi.org/10.1038/s41467-019-12357-5",
+            "https://doi.org/10.1029/2024gb008249"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué distingue la serie regional del registro geológico?",
+          "expected_references": [
+            "https://arstechnica.com/science/2026/12/arctic-saw-record-greening-worsening-ocean-acidification-in-2026/",
+            "https://doi.org/10.1038/s41467-019-12357-5",
+            "https://doi.org/10.1029/2024gb008249"
+          ]
+        },
+        {
+          "id": "context",
+          "question": "¿Qué aporta el registro del Pleistoceno?",
+          "expected_references": [
+            "https://doi.org/10.1038/s41467-019-12357-5"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Cómo se midió el cambio regional?",
+          "expected_references": [
+            "https://doi.org/10.1029/2024gb008249"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-9078",
+      "split": "development",
+      "study_key": "carmel",
+      "date": "2026-11-30",
+      "discipline": "Ciencia",
+      "stratum": "linajes",
+      "source_ids": [
+        "https://theconversation.com/how-a-quarry-saved-an-indiana-city-from-flooding-the-freak-event-is-a-model-for-future-flood-control-296126"
+      ],
+      "field": "content",
+      "chars": 7599,
+      "input_digest": "sha256:779859d00bff8e47b4ab674172a63099741faeb9dd77b3888fd1b8867c5713c0",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Cómo se desvió la crecida?",
+          "expected_references": [
+            "https://secure.in.gov/gis/geoinsights/posts/gis-community-steps-up-during-historic-indiana-flooding-event",
+            "https://www.carmel.in.gov/CivicSend/ViewMessage/message/297988",
+            "https://theconversation.com/how-a-quarry-saved-an-indiana-city-from-flooding-the-freak-event-is-a-model-for-future-flood-control-296126"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué permite afirmar el registro municipal sobre daños evitados?",
+          "expected_references": [
+            "https://secure.in.gov/gis/geoinsights/posts/gis-community-steps-up-during-historic-indiana-flooding-event",
+            "https://www.carmel.in.gov/CivicSend/ViewMessage/message/297988",
+            "https://theconversation.com/how-a-quarry-saved-an-indiana-city-from-flooding-the-freak-event-is-a-model-for-future-flood-control-296126"
+          ]
+        },
+        {
+          "id": "mechanism",
+          "question": "¿Cómo llegó el agua a la cantera?",
+          "expected_references": [
+            "https://theconversation.com/how-a-quarry-saved-an-indiana-city-from-flooding-the-freak-event-is-a-model-for-future-flood-control-296126"
+          ]
+        },
+        {
+          "id": "comparison",
+          "question": "¿Qué documenta el registro cartográfico frente al municipal?",
+          "expected_references": [
+            "https://secure.in.gov/gis/geoinsights/posts/gis-community-steps-up-during-historic-indiana-flooding-event",
+            "https://www.carmel.in.gov/CivicSend/ViewMessage/message/297988"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-3712",
+      "split": "development",
+      "study_key": "proteasas",
+      "date": "2026-10-14",
+      "discipline": "Tecnología",
+      "stratum": "linajes",
+      "source_ids": [
+        "https://arstechnica.com/science/2026/10/researchers-use-ai-to-design-proteins-that-cut-up-other-proteins/"
+      ],
+      "field": "content",
+      "chars": 11627,
+      "input_digest": "sha256:08e78b036651dbafac72f514aa90b6ea7eb39df3c5cbfd9a4072b1be89ed59d6",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué lograron diseñar ambos equipos?",
+          "expected_references": [
+            "https://www.nature.com/articles/s41586-026-11143-w",
+            "https://www.nature.com/articles/s41586-026-11167-2",
+            "https://arstechnica.com/science/2026/10/researchers-use-ai-to-design-proteins-that-cut-up-other-proteins/"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Cómo difieren sus pruebas de actividad?",
+          "expected_references": [
+            "https://www.nature.com/articles/s41586-026-11143-w",
+            "https://www.nature.com/articles/s41586-026-11167-2",
+            "https://arstechnica.com/science/2026/10/researchers-use-ai-to-design-proteins-that-cut-up-other-proteins/"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Cómo se diseñaron los sitios activos?",
+          "expected_references": [
+            "https://www.nature.com/articles/s41586-026-11143-w",
+            "https://www.nature.com/articles/s41586-026-11167-2"
+          ]
+        },
+        {
+          "id": "comparison",
+          "question": "¿En qué difieren los sustratos elegidos?",
+          "expected_references": [
+            "https://www.nature.com/articles/s41586-026-11143-w",
+            "https://www.nature.com/articles/s41586-026-11167-2"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-4773",
+      "split": "development",
+      "study_key": "teghaza",
+      "date": "2026-10-29",
+      "discipline": "Astronomía",
+      "stratum": "linajes",
+      "source_ids": [
+        "https://scientificamerican.com/article/oldest-known-mars-rock-is-a-rosetta-stone-for-the-red-planets-watery-past/"
+      ],
+      "field": "content",
+      "chars": 7629,
+      "input_digest": "sha256:fc72629e07180ca0e72e2d6e47a5c8943b7103a3d366962e5b4be4ec6b05bae7",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué indica la roca sobre el agua marciana?",
+          "expected_references": [
+            "https://doi.org/10.1126/science.adz5646",
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC13251866/",
+            "https://scientificamerican.com/article/oldest-known-mars-rock-is-a-rosetta-stone-for-the-red-planets-watery-past/",
+            "https://www.nasa.gov/solar-system/planets/mars/nasa-funded-study-details-one-of-oldest-mars-meteorites-ever-found/"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué edades y muestras corresponden a estudios distintos?",
+          "expected_references": [
+            "https://doi.org/10.1126/science.adz5646",
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC13251866/",
+            "https://scientificamerican.com/article/oldest-known-mars-rock-is-a-rosetta-stone-for-the-red-planets-watery-past/",
+            "https://www.nasa.gov/solar-system/planets/mars/nasa-funded-study-details-one-of-oldest-mars-meteorites-ever-found/"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Cómo se estimó la edad de Teghaza?",
+          "expected_references": [
+            "https://doi.org/10.1126/science.adz5646"
+          ]
+        },
+        {
+          "id": "context",
+          "question": "¿Qué se sabía del agua en otras muestras?",
+          "expected_references": [
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC13251866/",
+            "https://www.nasa.gov/solar-system/planets/mars/nasa-funded-study-details-one-of-oldest-mars-meteorites-ever-found/"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-1309",
+      "split": "development",
+      "study_key": "esports",
+      "date": "2026-08-28",
+      "discipline": "Salud",
+      "stratum": "linajes",
+      "source_ids": [
+        "https://theconversation.com/professional-gaming-is-brutal-on-the-body-inside-the-growing-field-of-treating-esports-injuries-288253"
+      ],
+      "field": "content",
+      "chars": 7074,
+      "input_digest": "sha256:083f600de0e31f35525309f8292c4b61edf5a5c0d89bd386eeced0ef7e4d7c4d",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué síntomas registraron las encuestas?",
+          "expected_references": [
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC8506853/",
+            "https://doi.org/10.1186/s40798-026-01083-0",
+            "https://theconversation.com/professional-gaming-is-brutal-on-the-body-inside-the-growing-field-of-treating-esports-injuries-288253"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Permiten inferir causalidad?",
+          "expected_references": [
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC8506853/",
+            "https://doi.org/10.1186/s40798-026-01083-0",
+            "https://theconversation.com/professional-gaming-is-brutal-on-the-body-inside-the-growing-field-of-treating-esports-injuries-288253"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Cómo se recogieron los síntomas?",
+          "expected_references": [
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC8506853/",
+            "https://doi.org/10.1186/s40798-026-01083-0"
+          ]
+        },
+        {
+          "id": "comparison",
+          "question": "¿Qué poblaciones comparan las investigaciones?",
+          "expected_references": [
+            "https://pmc.ncbi.nlm.nih.gov/articles/PMC8506853/",
+            "https://doi.org/10.1186/s40798-026-01083-0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-11569",
+      "split": "development",
+      "study_key": "rostros",
+      "date": "2026-12-21",
+      "discipline": "Salud",
+      "stratum": "estudio",
+      "source_ids": [
+        "https://medicalxpress.com/news/2026-12-global-patient-ai-rare-genetic.html"
+      ],
+      "field": "content",
+      "chars": 626,
+      "input_digest": "sha256:1a08b1b024f5561d033f1a5810d476659c37bbc9243326edb6a169412768ea39",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Cómo varió el acierto por grupo?",
+          "expected_references": [
+            "https://medicalxpress.com/news/2026-12-global-patient-ai-rare-genetic.html",
+            "https://www.nature.com/articles/s41588-026-02868-5"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué población quedó representada?",
+          "expected_references": [
+            "https://medicalxpress.com/news/2026-12-global-patient-ai-rare-genetic.html",
+            "https://www.nature.com/articles/s41588-026-02868-5"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Cómo se evaluó el rendimiento por procedencia?",
+          "expected_references": [
+            "https://www.nature.com/articles/s41588-026-02868-5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-11365",
+      "split": "development",
+      "study_key": "hebra",
+      "date": "2026-12-18",
+      "discipline": "Tecnología",
+      "stratum": "estudio",
+      "source_ids": [
+        "https://arstechnica.com/science/2026/12/edible-battery-noodles-used-to-power-implants/"
+      ],
+      "field": "content",
+      "chars": 8244,
+      "input_digest": "sha256:090c1ce1c2a2dd39e5620af31bf299edb64ed0302cf886d33d1669dd73ab44fb",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Cómo alimenta la hebra un implante?",
+          "expected_references": [
+            "https://arstechnica.com/science/2026/12/edible-battery-noodles-used-to-power-implants/",
+            "https://doi.org/10.1126/science.aec8672"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿En qué animales se ensayó?",
+          "expected_references": [
+            "https://arstechnica.com/science/2026/12/edible-battery-noodles-used-to-power-implants/",
+            "https://doi.org/10.1126/science.aec8672"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Cómo se comprobó el suministro de energía?",
+          "expected_references": [
+            "https://doi.org/10.1126/science.aec8672"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-11482",
+      "split": "development",
+      "study_key": "desi1917",
+      "date": "2026-12-22",
+      "discipline": "Astronomía",
+      "stratum": "estudio",
+      "source_ids": [
+        "https://eso.org/public/chile/news/eso2616/"
+      ],
+      "field": "content",
+      "chars": 21890,
+      "input_digest": "sha256:fccf0b325d4004d895be18282a003af2c0efba9f72064e62e2e9de01841bce4a",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué abundancias se midieron?",
+          "expected_references": [
+            "https://www.eso.org/public/chile/news/eso2616/",
+            "https://doi.org/10.3847/2041-8213/aec841"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué parte de la historia química es hipótesis?",
+          "expected_references": [
+            "https://www.eso.org/public/chile/news/eso2616/",
+            "https://doi.org/10.3847/2041-8213/aec841"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Cómo se determinó la composición de la estrella?",
+          "expected_references": [
+            "https://doi.org/10.3847/2041-8213/aec841"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-10127",
+      "split": "development",
+      "study_key": "exolunas",
+      "date": "2026-12-09",
+      "discipline": "Astronomía",
+      "stratum": "estudio",
+      "source_ids": [
+        "https://scientificamerican.com/article/exomoons-at-last-astronomers-spy-three-candidates-around-a-single-world/"
+      ],
+      "field": "content",
+      "chars": 10523,
+      "input_digest": "sha256:1626af0dab0cc6b7bfead9065ae6cf61b89c3e289f0953d8456af4581663a706",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué señal registró Webb?",
+          "expected_references": [
+            "https://www.scientificamerican.com/article/exomoons-at-last-astronomers-spy-three-candidates-around-a-single-world/",
+            "https://www.nature.com/articles/s41586-026-10751-w",
+            "https://science.nasa.gov/exoplanets/"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué falta para confirmar satélites?",
+          "expected_references": [
+            "https://www.scientificamerican.com/article/exomoons-at-last-astronomers-spy-three-candidates-around-a-single-world/",
+            "https://www.nature.com/articles/s41586-026-10751-w",
+            "https://science.nasa.gov/exoplanets/"
+          ]
+        },
+        {
+          "id": "method",
+          "question": "¿Cómo se analizaron las variaciones de luz?",
+          "expected_references": [
+            "https://www.nature.com/articles/s41586-026-10751-w"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-8265",
+      "split": "development",
+      "study_key": "nova-roja",
+      "date": "2026-12-23",
+      "discipline": "Astronomía",
+      "stratum": "comunicado",
+      "source_ids": [
+        "https://caltech.edu/about/news/one-big-star-ate-another-erupting-in-spectacular-cosmic-show"
+      ],
+      "field": "content",
+      "chars": 4294,
+      "input_digest": "sha256:5cff7d32bf0325513d38cfb0dac582899925a8ba2f3a47873d1bc1a63aff313f",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué secuencia observó Caltech?",
+          "expected_references": [
+            "https://www.caltech.edu/about/news/one-big-star-ate-another-erupting-in-spectacular-cosmic-show"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué parte de la fusión se infiere?",
+          "expected_references": [
+            "https://www.caltech.edu/about/news/one-big-star-ate-another-erupting-in-spectacular-cosmic-show"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-12029",
+      "split": "development",
+      "study_key": "ump-dla",
+      "date": "2026-12-22",
+      "discipline": "Astronomía",
+      "stratum": "comunicado",
+      "source_ids": [
+        "https://noirlab.edu/public/es/news/noirlab2632/"
+      ],
+      "field": "content",
+      "chars": 11922,
+      "input_digest": "sha256:4615395b776f3da37563359e37dfa3c6239b635e2681a92d61dc1cd23657f5c6",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Cómo se detectó el carbono?",
+          "expected_references": [
+            "https://noirlab.edu/public/es/news/noirlab2632/"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Con qué entorno se compara la abundancia?",
+          "expected_references": [
+            "https://noirlab.edu/public/es/news/noirlab2632/"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-11833",
+      "split": "development",
+      "study_key": "bateria",
+      "date": "2026-12-22",
+      "discipline": "Tecnología",
+      "stratum": "comunicado",
+      "source_ids": [
+        "https://engineering.yale.edu/news-and-events/news/better-battery-help-parasitic-reactions"
+      ],
+      "field": "content",
+      "chars": 3910,
+      "input_digest": "sha256:3ab04b5226098eb3b3ac9c27a6c58f828b283275dfe27fde4d974ed9df46313c",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Cómo se alcanzaron 2,2 voltios?",
+          "expected_references": [
+            "https://engineering.yale.edu/news-and-events/news/better-battery-help-parasitic-reactions"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué se sabe sobre duración?",
+          "expected_references": [
+            "https://engineering.yale.edu/news-and-events/news/better-battery-help-parasitic-reactions"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-8533",
+      "split": "development",
+      "study_key": "nanorrobots",
+      "date": "2026-11-25",
+      "discipline": "Salud",
+      "stratum": "comunicado",
+      "source_ids": [
+        "https://caltech.edu/about/news/tiny-robots-deliver-treatments-to-the-brain"
+      ],
+      "field": "content",
+      "chars": 5729,
+      "input_digest": "sha256:5d0bb625a280043f18dc101438c7d61342a5e1ad240b69cf19411eb8b018ca99",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Cómo cambió la entrega del fármaco?",
+          "expected_references": [
+            "https://www.caltech.edu/about/news/tiny-robots-deliver-treatments-to-the-brain"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Se estudió en humanos?",
+          "expected_references": [
+            "https://www.caltech.edu/about/news/tiny-robots-deliver-treatments-to-the-brain"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-4797",
+      "split": "development",
+      "study_key": "apple-cmf",
+      "date": "2026-10-29",
+      "discipline": "Tecnología",
+      "stratum": "breve",
+      "source_ids": [
+        "https://theverge.com/1022347/apple-macbook-supports-new-cmf"
+      ],
+      "field": "summary",
+      "chars": 341,
+      "input_digest": "sha256:146291314adc282fccab2d8814da93ee7f817718d2b46ef5d2c637438265c3e6",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué calibra Apple CMF?",
+          "expected_references": [
+            "https://theverge.com/1022347/apple-macbook-supports-new-cmf",
+            "https://support.apple.com/es-es/105101"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Se adapta al ojo de cada usuario?",
+          "expected_references": [
+            "https://theverge.com/1022347/apple-macbook-supports-new-cmf",
+            "https://support.apple.com/es-es/105101"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-8960",
+      "split": "development",
+      "study_key": "halagos",
+      "date": "2026-11-30",
+      "discipline": "Tecnología",
+      "stratum": "breve",
+      "source_ids": [
+        "https://schneier.com/blog/archives/2026/11/reclaiming-ai-for-the-public-good.html"
+      ],
+      "field": "summary",
+      "chars": 552,
+      "input_digest": "sha256:440f0d55ba13b93c324bc0ae9aae895cf161d1d00744d25194020852857352c3",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Cómo explica el autor la complacencia?",
+          "expected_references": [
+            "https://schneier.com/blog/archives/2026/11/reclaiming-ai-for-the-public-good.html",
+            "https://thereader.mitpress.mit.edu/six-experts-on-reclaiming-ai-for-the-public-good/",
+            "https://mitpress.mit.edu/9780262049948/rewiring-democracy/"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Es una tesis o una medición?",
+          "expected_references": [
+            "https://schneier.com/blog/archives/2026/11/reclaiming-ai-for-the-public-good.html",
+            "https://thereader.mitpress.mit.edu/six-experts-on-reclaiming-ai-for-the-public-good/",
+            "https://mitpress.mit.edu/9780262049948/rewiring-democracy/"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-1030",
+      "split": "development",
+      "study_key": "eclipse",
+      "date": "2026-08-28",
+      "discipline": "Astronomía",
+      "stratum": "breve",
+      "source_ids": [
+        "https://newscientist.com/article/2586640-where-and-when-to-see-2027s-solar-eclipse-of-the-century/"
+      ],
+      "field": "summary",
+      "chars": 173,
+      "input_digest": "sha256:ecfb863ff9a39857a6a69e634bd1e09cf5a523d4e7e48d26f2a07e9a80d3641c",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Cuánto durará la totalidad máxima?",
+          "expected_references": [
+            "https://eclipse.gsfc.nasa.gov/SEgoogle/SEgoogle2001/SE2027Aug02Tgoogle.html",
+            "https://eclipse.gsfc.nasa.gov/SEcat5/SE2001-2100.html",
+            "https://science.nasa.gov/eclipses/safety/",
+            "https://newscientist.com/article/2586640-where-and-when-to-see-2027s-solar-eclipse-of-the-century/"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Dónde aplica esa duración?",
+          "expected_references": [
+            "https://eclipse.gsfc.nasa.gov/SEgoogle/SEgoogle2001/SE2027Aug02Tgoogle.html",
+            "https://eclipse.gsfc.nasa.gov/SEcat5/SE2001-2100.html",
+            "https://science.nasa.gov/eclipses/safety/",
+            "https://newscientist.com/article/2586640-where-and-when-to-see-2027s-solar-eclipse-of-the-century/"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dev-10880",
+      "split": "development",
+      "study_key": "alquraishi",
+      "date": "2026-12-14",
+      "discipline": "Ciencia",
+      "stratum": "breve",
+      "source_ids": [
+        "https://quantamagazine.org/a-protein-folding-expert-would-like-a-word-with-mathematicians-20261214/"
+      ],
+      "field": "summary",
+      "chars": 289,
+      "input_digest": "sha256:d16dfb7d7327ad0d406a357fc40587291ccbc00195f7e72cf40bc827406ec5eb",
+      "questions": [
+        {
+          "id": "finding",
+          "question": "¿Qué experiencia relata el biólogo?",
+          "expected_references": [
+            "https://www.quantamagazine.org/a-protein-folding-expert-would-like-a-word-with-mathematicians-20261214/",
+            "https://systemsbiology.columbia.edu/faculty/mohammed-alquraishi",
+            "https://quantamagazine.org/a-protein-folding-expert-would-like-a-word-with-mathematicians-20261214/"
+          ]
+        },
+        {
+          "id": "limit",
+          "question": "¿Qué predicción sobre matemáticas sigue abierta?",
+          "expected_references": [
+            "https://www.quantamagazine.org/a-protein-folding-expert-would-like-a-word-with-mathematicians-20261214/",
+            "https://systemsbiology.columbia.edu/faculty/mohammed-alquraishi",
+            "https://quantamagazine.org/a-protein-folding-expert-would-like-a-word-with-mathematicians-20261214/"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "c1f4becfe6466841dab96aa7",
+      "split": "holdout",
+      "input_digest": "sha256:04a2f2895feb0933175904d75332d4c9823fc9715244f9b182eb906417268053"
+    },
+    {
+      "id": "6f2d0051f01e16b66e84fb6d",
+      "split": "holdout",
+      "input_digest": "sha256:b15ee92e2adbe38ef085104df312493cd07abffd3e18a412f5e61079dfd251f2"
+    },
+    {
+      "id": "07da83591559a05a47f9f9ef",
+      "split": "holdout",
+      "input_digest": "sha256:2e8c4883ab62e1794e704859b09a88106d6f26065fa2104cd431796658b6d5ff"
+    },
+    {
+      "id": "86f0c77d66892fb9d4337396",
+      "split": "holdout",
+      "input_digest": "sha256:d9c5c5248c943f3f270df8743762c1ef0a05d22823a57ef4e9f979303749699c"
+    },
+    {
+      "id": "601d368a0ac787a6292a2f0e",
+      "split": "holdout",
+      "input_digest": "sha256:8b309b4d6ea00711f41ad0eb016cfbbf401cd5b37d09440f68303b34f77fb1e0"
+    },
+    {
+      "id": "bbaa7d1fc52ed5cfb62d2fc9",
+      "split": "holdout",
+      "input_digest": "sha256:90221a667f3627e3e7bebe0582c2c1611e0fcce969cbd66bd289f200372a5e13"
+    }
+  ]
+}

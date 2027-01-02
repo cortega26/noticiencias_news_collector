@@ -190,6 +190,8 @@ def _fixture_raw_text(*, include_source_metadata: bool = True) -> dict:
         raw_text["url"] = "https://example.com/smoke-test-ci-fixture-source"
         raw_text["source_name"] = "Noticiencias CI Smoke Test"
         raw_text["source_id"] = "smoke-test-ci-fixture-source"
+        # The synthetic CI report describes its own test, not third-party news.
+        raw_text["source_first_party"] = True
     return raw_text
 
 

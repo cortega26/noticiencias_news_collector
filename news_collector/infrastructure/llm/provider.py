@@ -70,6 +70,7 @@ class OllamaProvider:
         self.timeout = timeout
         self.max_retries = max_retries
         self.num_ctx = num_ctx
+        self.max_tokens: int | None = None
         self.think = think
 
         if self.model is not None:
@@ -168,6 +169,8 @@ class OllamaProvider:
             # multiplies latency. Non-thinking models ignore the flag.
             "think": self.think,
         }
+        if self.max_tokens is not None:
+            payload["options"]["num_predict"] = self.max_tokens
         if system:
             payload["system"] = system
         if json_mode:
